@@ -1,49 +1,48 @@
-"""The MCP server exposes the discovery tools over the dummy profiles."""
+"""Discovery through the MCP server, against the dummy profiles and a running simulator."""
+
+from __future__ import annotations
 
 import asyncio
-import json
-import pathlib
-
-import pytest
-
-from embedmcp.core.host import HostContext
-from embedmcp.core.lab import Lab
-from embedmcp.frontends.mcp_server.server import create_server
-
-REPO_PROFILES = pathlib.Path(__file__).resolve().parents[2] / "profiles"
 
 
-@pytest.fixture
-def server():
-    return create_server(Lab(REPO_PROFILES, ctx=HostContext(os="darwin"), env={}))
-
-
-def call(server, name, **args):
-    result = asyncio.run(server.call_tool(name, args))
-    assert not result.is_error, result
-    if result.structured_content is not None:
-        return result.structured_content.get("result", result.structured_content)
-    return json.loads(result.content[0].text)
-
-
-def test_lists_discovery_tools(server):
-    tools = {t.name: t for t in asyncio.run(server.list_tools())}
+def test_discovery_tools_are_read_only(mcp):
+    tools = {t.name: t for t in asyncio.run(mcp.server.list_tools())}
     assert {"target_list", "target_describe", "bench_status"} <= set(tools)
     assert tools["target_list"].annotations.read_only_hint is True
 
 
-def test_target_list_and_describe(server):
-    listing = call(server, "target_list")
-    assert listing["ok"] and listing["data"]["targets"][0]["name"] == "dummy-device"
-    described = call(server, "target_describe", target="dummy-device")
-    assert described["data"]["capabilities"]["flash"]["selected"] == "dummy"
+def test_describe_dummy_target(mcp):
+    listing = mcp("target_list")
+    assert listing["ok"] and [t["name"] for t in listing["data"]["targets"]] == ["dummy-device"]
+
+    out = mcp("target_describe", target="dummy-device")
+    assert out["ok"], out["summary"]
+    d = out["data"]
+    caps = d["capabilities"]
+    assert caps["flash"]["selected"] == "dummy"
+    assert caps["reset"]["via"] == "flash" and caps["reset"]["selected"] == "dummy"
+    # not implemented yet: the factory says why
+    assert caps["build"]["rejected"][0]["reason"].startswith("not installed")
+    assert caps["update"]["selected"] is None
+    assert "transport 'http' unavailable" in d["interfaces"]["rest"]["problem"]
+    assert {o["name"] for o in d["operations"]} == {"get_version", "get_status", "set_mode", "measurement"}
+    assert d["default_interface"] == "rest"
 
 
-def test_unknown_target_returns_structured_error(server):
-    out = call(server, "target_describe", target="nope")
+def test_unknown_target_is_a_structured_error(mcp):
+    out = mcp("target_describe", target="dummy-devise")
     assert out["ok"] is False and out["error"]["code"] == "unknown_target"
+    assert "did you mean dummy-device" in out["summary"]
 
 
-def test_bench_status(server):
-    out = call(server, "bench_status", bench="dummy")
-    assert out["data"]["benches"]["dummy"]["probe"]["status"] == "ok"
+def test_bench_status_sees_the_simulator(mcp, sim):
+    res = mcp("bench_status", bench="dummy")["data"]["benches"]["dummy"]
+    assert res["probe"]["status"] == "ok"
+    assert res["uart-con"]["status"] == "ok"
+    assert res["uart-api"]["status"] == "unresolved"  # the text-command API arrives in M2
+
+    sim.stop()
+    res = mcp("bench_status", bench="dummy")["data"]["benches"]["dummy"]
+    assert res["probe"]["status"] == "unavailable" and "not reachable" in res["probe"]["detail"]
+    flash = mcp("target_describe", target="dummy-device")["data"]["capabilities"]["flash"]
+    assert flash["selected"] is None and "not reachable" in flash["rejected"][0]["reason"]

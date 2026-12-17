@@ -14,7 +14,7 @@ def test_targets(capsys):
 def test_describe_json(capsys):
     assert main(["--profiles", PROFILES, "--json", "describe", "dummy-device"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["data"]["capabilities"]["flash"]["selected"] == "dummy"
+    assert out["data"]["name"] == "dummy-device" and "capabilities" in out["data"]
 
 
 def test_unknown_target_exit_code(capsys):

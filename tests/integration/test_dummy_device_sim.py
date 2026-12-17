@@ -1,56 +1,24 @@
-"""The simulator on its own, through its wire interfaces only: probe socket and console pty."""
+"""The simulator through its wire interfaces (probe socket, console pty), and the dummy
+backend driving it."""
 
 from __future__ import annotations
 
 import base64
 import json
-import os
-import re
-import select
 import socket
-import time
-import tty
 
-import pytest
+from ptyio import Pty
 
-from embedmcp.simulators.dummy_device import DummyDeviceSimulator
+from embedmcp.bench.backends.dummy import DummyBackend
+from embedmcp.core.host import HostContext
 from embedmcp.simulators.dummy_device.cli import main as sim_cli
 from embedmcp.simulators.dummy_device.image import build_image, parse_image
-
-
-class Pty:
-    def __init__(self, path: str) -> None:
-        self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY)
-        tty.setraw(self.fd)
-        self.buf = ""
-
-    def expect(self, pattern: str, timeout: float = 2.0) -> re.Match:
-        deadline = time.monotonic() + timeout
-        while True:
-            m = re.search(pattern, self.buf)
-            if m:
-                self.buf = self.buf[m.end() :]
-                return m
-            left = deadline - time.monotonic()
-            if left <= 0:
-                raise AssertionError(f"{pattern!r} not seen; got {self.buf[-300:]!r}")
-            if select.select([self.fd], [], [], left)[0]:
-                self.buf += os.read(self.fd, 4096).decode(errors="replace")
-
-    def send(self, text: str) -> None:
-        os.write(self.fd, text.encode())
 
 
 def probe(port: int, **req) -> dict:
     with socket.create_connection(("127.0.0.1", port), timeout=2) as s:
         s.sendall(json.dumps(req).encode() + b"\n")
         return json.loads(s.makefile().readline())
-
-
-@pytest.fixture
-def sim():
-    with DummyDeviceSimulator() as s:
-        yield s
 
 
 def test_boot_flash_shell_and_bad_image(sim):
@@ -88,3 +56,24 @@ def test_image_cli(tmp_path, capsys):
     assert parse_image(out.read_bytes()).version == "2.0.0"
     assert sim_cli(["image", "--out", str(out), "--version", ""]) == 2
     assert "invalid version" in capsys.readouterr().err
+
+
+def test_dummy_backend_flashes_and_resets_the_simulator(sim, tmp_path):
+    config = {"resource": {"host": "127.0.0.1", "port": str(sim.probe.port)}}
+    assert DummyBackend.check_available(HostContext.current(), config) is None
+    backend = DummyBackend(config, HostContext.current())
+    con = Pty(sim.env()["DUMMY_DEVICE_CONSOLE_PTY"])
+    a, b = tmp_path / "a.bin", tmp_path / "b.bin"
+    a.write_bytes(build_image("1.5.0"))
+    b.write_bytes(build_image("1.6.0"))
+
+    report = backend.flash(a)
+    assert report.verified and backend.matches(a) is True and backend.matches(b) is False
+    backend.reset("hard")
+    con.expect(r"ready \(fw 1\.5\.0\)")
+    backend.reset("halt")
+    assert probe(sim.probe.port, cmd="info")["state"] == "halted"
+
+    sim.stop()
+    reason = DummyBackend.check_available(HostContext.current(), config)
+    assert reason and "not reachable" in reason

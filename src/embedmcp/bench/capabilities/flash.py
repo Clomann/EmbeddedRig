@@ -23,3 +23,10 @@ class Flasher(ABC):
     @abstractmethod
     def erase(self) -> None:
         """Erase the whole flash. Dangerous: callers gate it through core.safety."""
+
+    def matches(self, image: Path) -> bool | None:
+        """Whether the target already holds ``image``; ``None`` if this flasher can't tell.
+
+        ``ensure_image`` flashes only when this is not ``True``.
+        """
+        return None
