@@ -1,0 +1,33 @@
+# Architecture
+
+![EmbeddedMCP architecture](images/architecture.png)
+
+The source of the diagram is [images/architecture.drawio](images/architecture.drawio). Edit it in draw.io and re-export the PNG:
+
+```sh
+drawio -x -f png -s 2 -b 10 -o doc/images/architecture.png doc/images/architecture.drawio
+```
+
+## Layers
+
+| Layer | Role |
+|---|---|
+| **Front ends** | MCP server, pytest plugin and CLI. They contain no logic of their own and call the same core library, so an agent session can be replayed as a test. |
+| **Core library** | Targets and states, leases, resource sessions, config loading, journal, actions and safety gating, result and error types, plus the factories that pick concrete implementations. |
+| **Bench capabilities** | How we reach the board: flashing, reset, debug, console, build and instruments. Generic interfaces sit on top; tool-specific backends sit below. |
+| **Device interfaces** | What the product itself offers: device API operations and the updater, on top of protocols (REST/JSON, text commands), on top of transports (HTTP, serial). |
+| **Hardware** | Bench hardware, the real target and the dummy device simulator. |
+
+## Extension points
+
+Factories choose every implementation from the YAML profiles, the host OS and what is
+available. New backends, transports, protocols, API providers and updaters register as Python
+entry points. Adding a board, tool or interface is new configuration and possibly a plugin; the
+core and the MCP tools don't change.
+
+## Dummy target
+
+Everything target-specific is a dummy for now: board facts, REST endpoints, the IAP flow, text
+command format and wiring. Development runs against the dummy device simulator (local REST + IAP
+server and a pty text-command responder with fault injection) and the `dummy` backends. A real
+target only adds profiles. See [PLAN.md](../PLAN.md) for details.

@@ -1,0 +1,451 @@
+# EmbeddedMCP – Plan
+
+Generic MCP server for automating embedded integration tests (bare-metal / RTOS targets).
+Modular and extensible: every tool-, vendor- or host-specific implementation sits behind a
+generic interface and is created by a factory.
+
+## Scope and context
+
+- **Targets:** bare-metal and RTOS MCUs (e.g. STM32 via ST-Link).
+- **Instruments:** Saleae logic analyzer, oscilloscope (SCPI), later PSU, DMM, power switching.
+- **Device interfaces:** the DUT itself exposes interfaces. Today that is a **REST API** over the network, plus **text commands** over serial as the test API. Bluetooth LE, CAN, USB and binary protocols are possible later, so the layers stay open for extension. The interfaces are used for software update, control commands and status reads, and they are test objects in their own right.
+- **Software update:** today **IAP** (in-application programming): the application receives the image through the REST API, writes it to flash itself and then activates it.
+- **Lab:** home lab with the hardware attached to the dev machine (macOS). Remote or shared use must remain possible without redesign.
+- **Test framework:** none yet. This plan adopts **pytest** and ships its own plugin.
+
+## Guiding principles
+
+1. **MCP is a front end, not the product.** The core library is driven by three thin front ends: the MCP server, a pytest plugin and a CLI. Anything an agent does through MCP can be replayed as a deterministic test without an LLM.
+2. **Interfaces first, implementations behind factories.** Front ends and tests only see capability interfaces. Concrete drivers are chosen by a factory from configuration, host platform and tool availability.
+3. **Signals, not channels.** The agent and tests refer to `I2C_SCL` or `PWM_OUT`. A wiring map resolves these names to `saleae.ch2` or `scope.ch1`.
+4. **Small, stable MCP tool surface.** Tools take a `target` parameter. Per-board tools are not generated; board-specific behaviour enters through *actions*, *states* and *device API operations* declared in config. Optional later: an opt-in flag that exposes selected operations as dedicated, namespaced MCP tools (`dummy_device__set_mode`) so the model sees their schema directly.
+5. **Safe by default.** Destructive operations are opt-in per profile and need explicit confirmation.
+
+## Architecture
+
+```
+ MCP server        pytest plugin        CLI                ← front ends
+      └──────────────┬──────────────────┘
+               ┌─────▼──────┐
+               │    Core    │  Target, config loader, DriverFactory, leases,
+               │            │  journal, result/error types, state machine
+               └─────┬──────┘
+          capability interfaces (ABCs)
+   Flasher · Resetter · Debugger · Console · BuildSystem · TestRunner ·
+   LogicAnalyzer · Oscilloscope · PowerSupply · PowerSwitch · Gpio
+               ┌─────┴───────────────────────────────┐
+          Backends (one per physical tool / session)
+   probe-rs · openocd · stm32cubeprog · jlink · pyserial · saleae-logic2 ·
+   scpi(rigol|siglent|keysight…) · sigrok · cmake · command · mock · sim
+               │
+          Resources (physical things on the bench: probe S/N, USB serial,
+                     instrument address, BLE adapter, CAN adapter)
+```
+
+The device's own interfaces are a second stack, with every layer behind its own factory:
+
+```
+   Device API        operations: commands, reads, events, update   ← declared per product
+        │
+   Protocol/codec    rest-json · text-commands          ← first
+        │            framed-binary · protobuf · CBOR · MCUmgr/SMP ·
+        │            GATT-struct · Modbus · custom plugin  ← later / plugins
+        │
+   Transport         http(s) · serial                    ← first
+        │            ble-gatt · tcp/udp · can · usb · rtt  ← later / plugins
+        │
+   Resources         device network endpoint, uart-b, host BLE adapter, can0, …
+```
+
+The details are in the "Device interfaces" section below.
+
+### Resources → Backends → Capabilities
+
+- A **resource** is a physical thing described in the bench config, such as an ST-Link with S/N `066D…`, a USB-UART identified by VID/PID/serial, a Saleae device, or a scope at `TCPIP::192.0.2.50::INSTR`.
+- A **backend** owns the session to one resource or tool. One probe-rs session can provide *several* capabilities (Flasher, Resetter, Debugger, RTT Console). This matters because a probe can't be opened twice concurrently.
+- A **capability** is a facet that a backend exposes, typed by its interface.
+
+### Factory
+
+```python
+@register_backend(
+    name="probe-rs",
+    provides={"flash", "reset", "debug", "console.rtt"},
+    hosts={"darwin", "linux", "win32"},
+    requires_exe=["probe-rs"],
+)
+class ProbeRsBackend(Backend):
+    Config = ProbeRsConfig                     # pydantic model, validated at load time
+
+    @classmethod
+    def check_available(cls, ctx: HostContext) -> Availability: ...
+    def capability(self, kind: str) -> Capability: ...
+```
+
+`DriverFactory.create(kind, spec, ctx)`:
+1. Candidate list = `spec.driver`, or for `driver: auto` the profile's `prefer:` list, or the built-in default order for that kind.
+2. Filter by host OS, by the resource type the backend supports, and by `check_available` (executable present, device enumerated, app API reachable).
+3. Reuse an existing backend session for the same resource if one exists. Otherwise instantiate one.
+4. If no candidate is left, raise `NoDriverAvailable` with a reason per rejected candidate, so the agent can explain what's missing.
+
+Plugins register through Python entry points (`embedmcp.backends`). The built-ins use the same mechanism and are installed as extras: `pip install embedmcp[stlink,saleae,scpi]`.
+
+Instrument dialects follow the same pattern one level down. The `scpi` oscilloscope backend uses a sub-factory keyed by `model` (Rigol DS1000Z, Siglent SDS, Keysight…), with a generic SCPI fallback.
+
+## Device interfaces
+
+The DUT's own interfaces are kept separate from bench capabilities. The probe and the instruments
+are how *we* reach the device. Device interfaces are what the *product* offers, and they are part
+of what is being tested.
+
+### Layers
+
+| Layer | Responsibility | Factory selects by |
+|---|---|---|
+| **Transport** | Move bytes or messages: open/close, send/receive, connection state, reconnect | `transport:` + resource type + host OS |
+| **Protocol / codec** | Framing, encoding, request/response correlation, async notifications | `protocol:` |
+| **Device API** | Named, typed operations with JSON-schema arguments and results | `api:` provider (YAML declaration, protobuf, Python module) |
+
+A transport is opened lazily and kept open for the lease. Reconnection (for example after a
+reset or a BLE disconnect) belongs to the transport. The protocol is told about it so it can
+discard pending requests.
+
+### First implementations
+
+**`http` transport + `rest-json` protocol**
+- Transport: base URL, device address resolution (static IP, DHCP reservation or mDNS name),
+  timeouts, retries for idempotent reads, optional auth (basic or token) and TLS (including
+  self-signed device certificates). A health probe (`GET /api/health` or similar) tells
+  "device reachable" apart from "operation failed".
+- Protocol: maps an operation to method, path, query, JSON body template and status-code
+  handling, and maps the response to the result through JSONPath selectors.
+- If the firmware has (or can generate) an **OpenAPI** description, operations are generated
+  from it instead of being written by hand.
+
+**`serial` transport + `text-commands` protocol**
+- The protocol is configurable rather than hard-coded:
+  - line terminator
+  - echo suppression
+  - end of response (prompt, terminator line or quiet timeout)
+  - an error pattern (e.g. `^ERR (?P<code>\d+)`)
+- Responses are parsed by regex with named groups, as `key=value` pairs or as embedded JSON.
+- Unsolicited lines that match an event pattern become events instead of responses.
+
+Any other protocol is a class implementing the `Protocol` interface, registered under the
+`embedmcp.protocols` entry point. Neither the core nor the MCP layer changes.
+
+### Operation kinds
+
+- **command**: a control action with an optional result (`set_mode`, `start_measurement`, `reboot`).
+- **read**: a status or property read (`get_status`, `get_version`, `read_sensor`). Reads are side-effect free, so they are safe to retry and to poll.
+- **event**: an asynchronous notification (BLE notify, unsolicited frames, log records). Events go into a cursor-based buffer, like the console.
+- **update**: a software-update workflow (see below).
+
+The same logical operation can be bound to several interfaces, for example `get_version` over the
+REST API **and** over the serial test API. Callers pick one with `via:`; without it, the profile's default is
+used. Tests can be parameterized over all bindings, which lets them check that the interfaces
+behave the same.
+
+### Device API declaration (per product, reusable across boards)
+
+```yaml
+# profiles/apis/dummy-device.yaml
+api: dummy-device
+operations:
+  get_version:
+    kind: read
+    result: { type: object, properties: { fw: { type: string }, hw: { type: integer } } }
+    bindings:
+      rest:     { method: GET, path: /api/version, result: { fw: $.firmware, hw: $.hw_rev } }
+      test_api: { send: "version", parse: 'fw=(?P<fw>\S+) hw=(?P<hw>\d+)' }
+  set_mode:
+    kind: command
+    args: { mode: { enum: [idle, measure, sleep] } }
+    bindings:
+      rest:     { method: PUT, path: /api/mode, body: { mode: "{mode}" }, ok_status: [200, 204] }
+      test_api: { send: "mode {mode}", expect: '^OK' }
+  get_status:
+    kind: read
+    result: { type: object }            # free-form; the full JSON is returned
+    bindings:
+      rest:     { method: GET, path: /api/status, result: $ }
+      test_api: { send: "status", parse: key_value }
+  measurement:
+    kind: event
+    bindings:
+      test_api: { match: '^EVT meas t=(?P<temp>-?\d+) h=(?P<hum>\d+)' }
+```
+
+Protocols that are too complex for a declaration (custom binary formats, stateful handshakes,
+authentication) are Python plugins registered under `embedmcp.protocols`. Existing definitions
+should be imported, not retyped: OpenAPI, `.proto` files, a GATT dump, a JSON schema.
+
+### Software update
+
+`Updater` is a capability with its own backends, separate from `Flasher`:
+
+- **Flasher**: development programming through the debug probe. Used to get the target into a known state.
+- **Updater**: the product's own update path, which is under test.
+
+An update always runs through the same phases, and each phase reports progress:
+
+```
+prepare → upload → verify → activate → wait for reconnect → check version
+```
+
+What each phase *does* comes from the backend. The first backend is **`step-updater`**: a
+declarative updater whose phases are device API operations or raw interface requests. It covers
+the REST + IAP path without product-specific code:
+
+```yaml
+update:
+  driver: step-updater
+  interface: rest
+  image: { artifact: image_bin, version_from: build }      # or an explicit path + version
+  phases:                                                   # dummy endpoints until the real IAP flow is known
+    prepare:  { method: POST, path: /api/fw/begin, body: { size: "{image.size}", crc32: "{image.crc32}" } }
+    upload:   { method: POST, path: /api/fw/data, body: raw, chunk_size: 4096,
+                headers: { Content-Range: "bytes {offset}-{end}/{image.size}" } }   # or one multipart POST
+    verify:   { poll: { method: GET, path: /api/fw/status }, until: '$.state == "verified"',
+                fail_if: '$.state == "error"', interval: 0.5, timeout: 30 }
+    activate: { method: POST, path: /api/fw/activate }      # app reboots, bootloader copies or jumps
+    reconnect: { health: { method: GET, path: /api/health }, down_first: true, timeout: 90 }
+    check:    { op: get_version, expect: { fw: "{image.version}" } }
+```
+
+`down_first: true` makes the updater wait until the device has actually gone away before it
+accepts the health check. Otherwise the old firmware could answer and pass as the new one.
+
+More backends plug in behind the same factory: IAP over serial (YMODEM, as in ST's IAP
+application notes), MCUmgr/SMP (MCUboot), the STM32 ROM bootloader (`stm32flash`), vendor BLE
+DFU, or custom Python plugins.
+
+The update path lends itself to negative tests, which the journal can turn into regression tests:
+- corrupted or truncated image
+- image for the wrong board or hardware revision
+- connection drop mid-upload
+- `activate` without a verified image
+- power loss during upload or activation (needs a power switch, M7)
+
+## Dummy target (placeholder for everything target-specific)
+
+Until a real board and firmware are chosen, **everything target-dependent is a dummy**. That
+covers the board facts, REST endpoints, the IAP flow, text command conventions, wiring and
+image format. Generic code (core, factories, transports, protocols, `step-updater`, MCP tools)
+is real and is developed and tested against the dummy. A real target later only adds YAML
+profiles (and plugins if needed); generic code doesn't change.
+
+The dummy consists of:
+
+| Part | What it does |
+|---|---|
+| `dummy` board/target/API profiles | `profiles/{benches,boards,targets,apis}/dummy*.yaml`. All example configs in this plan use them. |
+| **Dummy device simulator** (`embedmcp.simulators.dummy_device`) | One process that behaves like a DUT: a local HTTP server with the dummy REST API (`/api/version`, `/api/status`, `/api/mode`, `/api/health`, `/api/fw/{begin,data,status,activate}`) and a simulated IAP state machine. It checks size and CRC, simulates a reboot as a short outage, and reports the new version after activation. It also runs a text-command responder on a pseudo-terminal (pty) that pyserial opens like a real port, and emits periodic `EVT` lines. Fault injection (corrupt CRC, drop connection, slow responses, refuse activation) can be switched on through a control endpoint for negative tests. |
+| `dummy` backends | Flasher, Resetter, Console, Debugger, LogicAnalyzer and Oscilloscope that return plausible, deterministic data. They are wired to the simulator: "flash" sets its firmware version, "reset" restarts it. |
+| `dummy` bench | Resources point at the simulator: `127.0.0.1:<port>` and the pty path. |
+
+The `mock` implementations are a separate thing: in-process test doubles for unit tests. The
+dummy is a running stand-in device for end-to-end use through MCP and pytest.
+
+## Configuration (three layers)
+
+The examples below show the structure. All target-specific values in them are **dummies**
+(see above).
+
+**Bench**: what's physically on the desk (`benches/home.yaml`):
+
+```yaml
+bench: home
+resources:
+  stlink-a: { type: debug_probe, vendor: stlink, serial: "000000000000000000000000" }
+  uart-a:   { type: serial_port, match: { vid: 0x0483, pid: 0x374b, serial: "000000000000000000000000" } }
+  uart-b:   { type: serial_port, match: { vid: 0x0403, pid: 0x6001, serial: "A10K3XYZ" } }   # FTDI on test-API UART
+  dut-net:  { type: network_endpoint, host: dummy-device.local, fallback_ip: 192.0.2.80 }   # mDNS name or IP
+  saleae:   { type: logic_analyzer, backend: saleae-logic2, api_port: 10430 }
+  scope:    { type: oscilloscope, backend: scpi, model: rigol-ds1054z, address: "TCPIP::192.0.2.50::INSTR" }
+```
+
+Serial ports are matched by USB IDs, not by `/dev/cu.*` path, because those paths change between replugs on macOS.
+
+**Board**: reusable hardware facts (`boards/dummy-board.yaml`):
+
+```yaml
+board: dummy-board
+mcu: { family: dummy-cortex-m, part: DUMMY0001 }          # dummy until a real board is chosen
+memory: { flash: { base: 0x08000000, size: 2M }, ram: { base: 0x20000000, size: 192K } }
+```
+
+**Target**: project + board + bench + wiring (`targets/dummy-device.yaml`):
+
+```yaml
+target: dummy-device
+board: dummy-board
+bench: home
+uses: { probe: stlink-a, uart: uart-a }
+api: dummy-device                # device API declaration (see "Device interfaces")
+
+capabilities:
+  build:   { driver: cmake, preset: dummy,
+             artifacts: { elf: build/app.elf, image: build/app.hex, image_bin: build/app.bin } }
+  flash:   { driver: auto, prefer: [probe-rs, openocd, stm32cubeprog] }
+  reset:   { via: flash }
+  debug:   { driver: auto, prefer: [probe-rs, openocd] }
+  console: { driver: serial, resource: uart, baud: 115200 }
+  update:  { driver: step-updater, ... }   # full example under "Software update"
+
+interfaces:                   # device interfaces: transport + protocol per binding name
+  rest:     { transport: http, resource: dut-net, base: /, timeout: 3.0,
+              auth: { type: token, env: DUMMY_DEVICE_TOKEN }, protocol: rest-json }
+  test_api: { transport: serial, resource: uart-b, baud: 115200, protocol: text-commands,
+              eol: "\r\n", echo: true, end: { prompt: '> ' }, error: '^ERR (?P<code>\d+)',
+              timeout: 1.0 }
+  default:  rest
+
+wiring:                       # signal name → instrument channel(s)
+  UART_TX: { la: saleae.ch0 }
+  I2C_SCL: { la: saleae.ch2 }
+  I2C_SDA: { la: saleae.ch3 }
+  PWM_OUT: { la: saleae.ch4, scope: scope.ch1 }
+  VDD_3V3: { scope: scope.ch2 }
+
+states:                       # state machine for ensure_state
+  app_shell:
+    - flash.ensure_image      # flash only if image hash differs
+    - reset.hard
+    - console.expect: { pattern: '> ', timeout: 5 }
+
+actions:
+  set_pwm:
+    description: Set PWM duty cycle via shell
+    args: { duty: { type: integer, minimum: 0, maximum: 100 } }
+    steps:
+      - console.send: "pwm set {duty}\n"
+      - console.expect: { pattern: "ok", timeout: 2 }
+
+safety:
+  allow: [flash.erase_all]    # opt-in for dangerous ops (option bytes, RDP, OTP stay forbidden)
+```
+
+## MCP tool surface
+
+| Group | Tools |
+|---|---|
+| Discovery | `target_list`, `target_describe` (capabilities, chosen backends, actions, states, signals, lease holder), `bench_status` (which resources are connected or available) |
+| Lifecycle | `target_acquire`, `target_release`, `ensure_state` |
+| Build / flash | `build`, `flash(image?, erase?, verify)`, `erase` (gated) |
+| Control | `reset(hard\|soft\|halt)`, `power(on\|off\|cycle)` (when a PowerSwitch exists) |
+| Console | `console_send`, `console_read(since_cursor)`, `console_expect(pattern, timeout)`. A background reader keeps a ring buffer, so no output is lost between calls |
+| Device API | `device_call(op, args, via?)` for commands and reads (arguments validated against the operation's schema; `target_describe` lists operations with their schemas). `device_events(op?, since_cursor)` reads buffered notifications. `device_interfaces` shows connection state per interface |
+| Update | `device_update(image, via?, confirm?)` runs the update steps with progress. `update_status` reports the running version and the update state the device reports (e.g. pending image, last error) |
+| Raw access (exploration) | `http_request(iface, method, path, body?)`, `iface_send_raw(iface, hex\|text)`, `iface_receive(iface, timeout)`; later `ble_scan`, `ble_gatt_dump`. Used to discover undocumented behaviour; the findings then go into the API declaration. Writes through raw access are journaled like everything else |
+| Debug | `debug_halt`, `debug_resume`, `read_mem`, `write_mem`, `read_regs`, `backtrace`, `breakpoint`, `read_symbol`, `write_symbol` |
+| ELF (no hardware) | `symbolize(addr)`, `decode_fault` (Cortex-M CFSR/HFSR + stacked frame), `size_report` |
+| Signals | `signal_capture(signals, duration, trigger, decoders)` → per-signal stats (freq, duty, edge count, pulse widths) plus decoded frames (UART/I2C/SPI/CAN), truncated, with the full CSV as a resource. `signal_measure(signal, quantity)` routes analog quantities (Vpp, Vrms, rise time, ripple) to the scope and digital ones to the LA. `scope_screenshot` returns image content the model can look at |
+| Tests | `test_run(suite, filter)` → structured results from JUnit |
+| Extensibility | `action_run(name, args)` |
+| Journal | `journal_export(format=pytest)` |
+
+**Result convention:** every tool returns `{ok, summary, data, artifacts[], warnings[]}`. Errors are typed (`TargetBusy`, `NoDriverAvailable`, `Timeout`, `ExpectMismatch` with log tail, `SafetyRefused`).
+
+**Bulky data** (full logs, captures, waveforms, build output) goes into MCP resources such as `embedmcp://dummy-device/console` or `embedmcp://captures/<id>.csv`. The tool result only carries a summary.
+
+## Cross-cutting concerns
+
+- **Leases:** each target and each resource can be acquired exclusively, with a timeout. Tools that mutate state require the lease. A single home lab can work with auto-acquire, but the mechanism should exist from day one.
+- **Long operations:** builds, flashing and long captures report MCP progress notifications. Background-task support comes later.
+- **Safety:** `dangerous` operations are refused unless the target profile allows them. They also need an explicit `confirm: true` argument (or MCP elicitation). Option bytes, readout protection and OTP are excluded by default.
+- **Journal:** every call is recorded with its arguments, results, durations and artifact references. `journal_export` produces a pytest file that uses the plugin's fixtures.
+- **Transport:** stdio for local use. Streamable HTTP for later remote use: the server runs on the lab host next to the hardware.
+- **Testing the tool itself:** `mock` backends for every capability, `pyvisa-sim` for SCPI, and Renode/QEMU `sim` backends later.
+
+## Host notes (macOS)
+
+- ST-Link: probe-rs and OpenOCD both work on macOS. STM32CubeProgrammer CLI works as a fallback.
+- Saleae: the Logic 2 automation API (`logic2-automation`, gRPC) needs the Logic 2 app running with the automation server enabled. `check_available` should probe that port.
+- Scope: use SCPI over LAN (`pyvisa-py`). USBTMC on macOS needs libusb and is unreliable, so prefer LAN.
+- Network DUT: resolve `.local` names with `zeroconf` (Bonjour works natively). Recent macOS versions ask for "Local Network" permission for the app that runs the server (terminal or VS Code); a missing grant looks like a timeout, so `bench_status` should report it as a separate cause.
+- BLE (later): use `bleak` (CoreBluetooth). macOS doesn't expose peer MAC addresses, only per-host UUIDs, so match devices by advertised name, service UUID or manufacturer data, never by address. The terminal or app running the server needs the Bluetooth permission.
+- CAN (later): `python-can`. On macOS, use gs_usb/candleLight or slcan adapters; SocketCAN is Linux-only.
+
+## Repository layout
+
+The folders mirror the architecture diagram ([doc/arch.md](doc/arch.md)): one folder per layer,
+with interfaces at the top of each layer and implementations below them.
+
+```
+pyproject.toml                    # package, extras, entry points for built-in plugins
+doc/                              # arch.md, images/architecture.drawio + .png
+src/embedmcp/
+  frontends/                      # ── Front ends (no logic of their own)
+    mcp_server/                   #    server.py, tools/*.py, resources.py
+    pytest_plugin/                #    plugin.py, fixtures.py
+    cli/                          #    main.py
+  core/                           # ── Core library
+    target.py states.py actions.py safety.py leases.py sessions.py
+    journal.py results.py errors.py host.py
+    config/                       #    models.py (pydantic), loader.py
+    factory/                      #    registry.py, factory.py, entrypoints.py
+  bench/                          # ── Bench capabilities
+    capabilities/                 #    interfaces: flash, reset, debug, console, build, logic, scope, power, gpio
+    backends/                     #    one folder per tool: dummy/, command/, serial_console/,
+                                  #    probe_rs/, openocd/, saleae/, scpi/{dialects/}
+  device/                         # ── Device interfaces
+    api/                          #    operation model, binding resolver, providers/{yaml,openapi}
+    protocols/                    #    base.py, rest_json/, text_commands/
+    transports/                   #    base.py, http/, serial/
+    updaters/                     #    base.py, step_updater/
+  simulators/                     # ── Stand-in hardware
+    dummy_device/                 #    REST + IAP server, pty text commands, fault injection
+  testing/                        # in-process mocks of every interface (for unit tests and plugin authors)
+profiles/                         # YAML profiles (data, not code)
+  benches/ boards/ targets/ apis/ #    dummy-* first
+tests/
+  unit/                           # mirrors src
+  integration/                    # end to end against the dummy simulator (CI)
+  hardware/                       # real bench, marked and skipped by default
+```
+
+- **Bench backends are grouped by tool**, because one tool session (e.g. probe-rs) provides
+  several capabilities. **Device layers are grouped by layer**, because transports, protocols and
+  updaters are combined freely in YAML.
+- The **`dummy` backends** are ordinary backends registered through the factory. The **dummy
+  device simulator** stands in for hardware, so it lives under `simulators/`.
+- **`testing/`** holds mocks (in-process doubles); **`simulators/`** holds running fakes.
+- **`mcp_server`**, not `mcp`, so the package isn't confused with the MCP SDK's `mcp`.
+- **Dependency rule:** imports only point downward, `frontends → core → bench / device`.
+  Backends, transports, protocols and updaters may import `core.results` and `core.errors`, nothing
+  above that. CI checks this with `import-linter`.
+- Built-in plugins register through entry points in `pyproject.toml`, the same way external
+  plugin packages do.
+
+## Milestones
+
+| Phase | Scope | Exit criterion |
+|---|---|---|
+| **M0** | Core types, config loader (bench/board/target/api), factories and registries (backends, transports, protocols, API providers), mock implementations of each, dummy profiles, MCP server with `target_list`, `target_describe` and `bench_status`, result/error conventions | MCP client can inspect the dummy target, including its device API; factory explains rejected drivers |
+| **M1** | Dummy device simulator (pty console part) and dummy backends; `command` build; serial console with expect; `ensure_state`; leases. probe-rs and OpenOCD backends implemented against the generic interfaces and tested with stubbed executables | Agent can "build", flash, reset and assert on the boot log of the dummy target |
+| **M2** | Simulator REST part. Device API: `http` transport + `rest-json`, `serial` transport + `text-commands`, YAML API provider (OpenAPI import if available), `device_call`, `device_events`, `http_request` and raw serial tools | Agent can read status and send commands to the dummy device over REST and over serial, with schema validation, and compare the two |
+| **M3** | Simulator IAP state machine and fault injection. `Updater` interface, `step-updater` backend, reconnect handling, version check, progress reporting | Agent can update the dummy device over REST, confirm the new version, and run negative tests (corrupt image, dropped connection, refused activation) |
+| **M4** | Saleae backend, SCPI scope backend (generic + one dialect), wiring map, `signal_capture`, `signal_measure`, `scope_screenshot` | Agent can check that a `set_mode` command shows up on a signal (PWM frequency/duty, I2C traffic) |
+| **M5** | pytest plugin, journal, `journal_export`, `test_run` with JUnit; tests parameterized over interface bindings | An agent session becomes a CI-runnable test |
+| **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding | Agent can diagnose a HardFault to a source line |
+| **M7** | PSU/DMM/power switch (enables power-fail update tests), safety gating with elicitation, BLE/CAN/USB transports, more updater backends, MCP over HTTP for remote use, Renode sim backend | Full bench automation, remote-capable |
+
+The order of M2–M6 is open; it follows what you need first. A real target can be added after any
+milestone: write its profiles (bench resources, board, API bindings, `step-updater` phases) and
+run the same tools and tests against it.
+
+## Open decisions
+
+- probe-rs vs OpenOCD as the default for `driver: auto` on STM32. Proposal: probe-rs (simpler, Rust-native RTT), OpenOCD as fallback.
+- Which oscilloscope model to target first (determines the first SCPI dialect).
+- Whether to wrap labgrid and pytest-embedded concepts or stay standalone. Current proposal: standalone core, borrowing labgrid's resource/driver/strategy ideas, because macOS support matters and the scope is MCU-only.
+
+## Deferred until a real target exists (dummies until then)
+
+- Board and MCU, and the probe target name.
+- Device REST API: endpoints and payloads, auth, and whether an OpenAPI description exists or can be generated.
+- How the device is addressed on the network: static IP, DHCP reservation or mDNS.
+- IAP details: image format (raw `.bin`, header/CRC, signature), single or chunked upload, activation (bootloader copy, dual bank, jump), rollback.
+- Text command conventions on the serial test API: prompt, terminators, error format.
+- Wiring of signals to logic analyzer and scope channels.

@@ -4,6 +4,9 @@ Generic MCP server and test library for embedded integration tests: build, flash
 device APIs (REST, text commands), software update and bench instruments, all behind
 replaceable, factory-selected implementations.
 
+- Plan: [PLAN.md](PLAN.md)
+- Architecture: [doc/arch.md](doc/arch.md)
+
 Status: skeleton (start of M0). Everything target-specific is a dummy for now.
 
 ```sh
