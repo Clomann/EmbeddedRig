@@ -29,6 +29,7 @@ from embedmcp.core.leases import LeaseManager, default_state_dir
 from embedmcp.core.resources import probe_resource
 from embedmcp.core.results import Artifact, Result
 from embedmcp.core.runtime import TargetRuntime
+from embedmcp.core.states import parse_step
 from embedmcp.core.target import Target, TargetRegistry
 
 # capability kind -> registry group (everything else is a bench backend)
@@ -165,6 +166,7 @@ class Lab:
     def build(self, name: str, variant: str | None = None) -> Result:
         """Run the target's build; the artifacts become the default image for ``flash``."""
         rt = self._runtime(name)
+        rt.state = None
         builder = self._capability(rt, "build")
         report = builder.build(variant)
         log = self._write_log(name, "build", report.log)
@@ -194,6 +196,7 @@ class Lab:
                 hint="add 'flash.erase_all' to safety.allow in the target profile",
             )
         path = self._resolve_image(rt, image)
+        rt.state = None
         flasher = self._capability(rt, "flash")
         warnings = self._mark_console(rt)
         report = flasher.flash(path, erase=erase, verify=verify)
@@ -213,6 +216,7 @@ class Lab:
         if kind not in ("hard", "soft", "halt"):
             raise InvalidArgument(f"unknown reset kind '{kind}'", available=["hard", "soft", "halt"])
         rt = self._runtime(name)
+        rt.state = None
         resetter = self._capability(rt, "reset")
         warnings = self._mark_console(rt)
         resetter.reset(kind)
@@ -227,6 +231,7 @@ class Lab:
         rt = self._runtime(name)
         console = self._capability(rt, "console")
         eol = str(rt.target.profile.capabilities["console"].params.get("eol", "\r"))
+        rt.state = None
         self._mark_console(rt)
         console.send(data + (eol if newline else ""))
         return Result.success(f"{name}: sent {len(data)} character(s)", {"console_cursor": rt.console_mark})
@@ -262,6 +267,68 @@ class Lab:
         return Result.success(
             f"{name}: matched {m.text.strip()[:80]!r}", {"match": m.text, "groups": m.groups, "end": m.end}
         )
+
+    # -- states ------------------------------------------------------------------------
+    @_guarded
+    def ensure_state(self, name: str, state: str, force: bool = False) -> Result:
+        """Run the steps of a state from the target profile. If the target reached this state
+        and nothing was done to it since, nothing runs (unless ``force``)."""
+        rt = self._runtime(name)
+        steps = rt.target.profile.states.get(state)
+        if steps is None:
+            raise InvalidArgument(f"{name} has no state '{state}'", available=sorted(rt.target.profile.states))
+        if rt.state == state and not force:
+            return Result.success(f"{name}: already in state '{state}'", {"state": state, "skipped": True, "steps": []})
+        parsed = [parse_step(step) for step in steps]
+        done: list[dict[str, Any]] = []
+        warnings: list[str] = []
+        artifacts = []
+        for step, args in parsed:
+            result = self._run_step(rt, step, args)
+            done.append({"step": step, "ok": result.ok, "summary": result.summary, "skipped": _skipped(result)})
+            warnings += result.warnings
+            artifacts += result.artifacts
+            if not result.ok:
+                error = {**(result.error or {})}
+                error["details"] = {**error.get("details", {}), "state": state, "failed_step": step, "steps": done}
+                return Result(
+                    ok=False,
+                    summary=f"{name}: state '{state}' failed at {step}: {result.summary}",
+                    error=error,
+                    artifacts=artifacts,
+                    warnings=warnings,
+                )
+        rt.state = state
+        ran = [d["step"] for d in done if not d["skipped"]]
+        summary = f"{name}: in state '{state}' ({len(ran)}/{len(done)} steps ran)"
+        return Result.success(
+            summary, {"state": state, "skipped": False, "steps": done}, artifacts=artifacts, warnings=warnings
+        )
+
+    def _run_step(self, rt: TargetRuntime, step: str, args: Any) -> Result:
+        name, opts = rt.target.name, args if isinstance(args, dict) else {}
+        if step == "build":
+            return self.build(name, opts.get("variant"))
+        if step == "flash":
+            return self.flash(name, opts.get("image"))
+        if step == "flash.ensure_image":
+            return self._ensure_image(rt, opts.get("image"))
+        if step.startswith("reset."):
+            return self.reset(name, step.split(".", 1)[1])
+        if step == "console.send":
+            data = args if isinstance(args, str) else str(opts.get("data", ""))
+            return self.console_send(name, data, bool(opts.get("newline", True)))
+        if step == "console.expect":
+            pattern = args if isinstance(args, str) else str(opts.get("pattern", ""))
+            return self.console_expect(name, pattern, float(opts.get("timeout", 5.0)))
+        raise ConfigError(f"unknown state step '{step}'")
+
+    @_guarded
+    def _ensure_image(self, rt: TargetRuntime, image: str | None) -> Result:
+        path = self._resolve_image(rt, image)
+        if self._capability(rt, "flash").matches(path) is True:
+            return Result.success(f"{rt.target.name}: {path.name} already on target", {"skipped": True})
+        return self.flash(rt.target.name, image)
 
     # -- runtime helpers ---------------------------------------------------------------
     def _capability(self, rt: TargetRuntime, kind: str) -> Any:
@@ -436,3 +503,7 @@ class Lab:
 
 def _file_artifact(name: str, path: Path) -> Artifact:
     return Artifact(name=name, uri=path.resolve().as_uri(), size=path.stat().st_size if path.exists() else None)
+
+
+def _skipped(result: Result) -> bool:
+    return bool(result.ok and isinstance(result.data, dict) and result.data.get("skipped"))

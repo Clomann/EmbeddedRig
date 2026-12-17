@@ -42,6 +42,7 @@ wiring:
 
 states:
   app:
+    - build
     - flash.ensure_image
     - reset.hard
     - console.expect: { pattern: 'dummy-device ready', timeout: 5 }

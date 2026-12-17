@@ -42,3 +42,11 @@ def register(server: MCPServer, lab: Lab) -> None:
         """Close the target's ports and probe sessions and release its lease, so other
         sessions or test runs can use it."""
         return lab.release(target).to_dict()
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=True, open_world_hint=False))
+    def ensure_state(target: str, state: str, force: bool = False) -> dict[str, Any]:
+        """Bring the target into a named state from its profile (e.g. 'app': build, flash if
+        the image differs, reset, wait for the boot banner). Does nothing if the target is
+        already there and untouched since; ``force`` runs the steps anyway. The result lists
+        every step; on failure, which step failed and why."""
+        return lab.ensure_state(target, state, force).to_dict()

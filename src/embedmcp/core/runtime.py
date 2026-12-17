@@ -27,6 +27,7 @@ class TargetRuntime:
         self.console_mark = 0  # output after the last action that triggers output
         self.expect_end = 0  # end of the last console_expect match
         self.read_end: int | None = None  # end of the last console_read
+        self.state: str | None = None  # state reached by ensure_state, until the next action
 
     def close(self) -> list[str]:
         """Close every session, then release the lease; return close errors."""
