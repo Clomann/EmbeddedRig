@@ -1,0 +1,84 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "embedmcp"
+version = "0.0.1"
+description = "Generic MCP server and test library for embedded integration tests"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.0",
+    "pydantic>=2.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+serial = ["pyserial>=3.5"]
+http = ["httpx>=0.27", "zeroconf>=0.130"]
+saleae = ["logic2-automation>=1.0"]
+scpi = ["pyvisa>=1.13", "pyvisa-py>=0.7"]
+dev = ["pytest>=8.0", "import-linter>=2.0", "ruff>=0.5"]
+
+[project.scripts]
+embedmcp = "embedmcp.frontends.cli.main:main"
+
+[project.entry-points.pytest11]
+embedmcp = "embedmcp.frontends.pytest_plugin.plugin"
+
+# Built-in implementations register in the same entry point groups as external
+# plugins. They are added here as they are implemented (M0+). Example:
+#
+# [project.entry-points."embedmcp.backends"]
+# dummy = "embedmcp.bench.backends.dummy:DummyBackend"
+#
+# Groups: embedmcp.backends, embedmcp.transports, embedmcp.protocols,
+#         embedmcp.api_providers, embedmcp.updaters
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/embedmcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "hardware: needs the real bench; skipped unless --run-hardware is given",
+]
+
+[tool.ruff]
+line-length = 100
+src = ["src"]
+
+# Layering rules, checked with `lint-imports`. See doc/arch.md.
+[tool.importlinter]
+root_package = "embedmcp"
+
+[[tool.importlinter.contracts]]
+name = "Layers: frontends -> core -> bench/device"
+type = "layers"
+layers = [
+    "embedmcp.frontends",
+    "embedmcp.core",
+    "embedmcp.bench | embedmcp.device",
+]
+# Implementations may use the core's result and error types.
+# (No such imports exist yet in the skeleton, so unmatched ignores are not an error.)
+unmatched_ignored_imports_alerting = "none"
+ignored_imports = [
+    "embedmcp.bench.** -> embedmcp.core.results",
+    "embedmcp.bench.** -> embedmcp.core.errors",
+    "embedmcp.device.** -> embedmcp.core.results",
+    "embedmcp.device.** -> embedmcp.core.errors",
+]
+
+[[tool.importlinter.contracts]]
+name = "Simulators speak wire protocols only"
+type = "forbidden"
+source_modules = ["embedmcp.simulators"]
+forbidden_modules = [
+    "embedmcp.frontends",
+    "embedmcp.core",
+    "embedmcp.bench",
+    "embedmcp.device",
+    "embedmcp.testing",
+]

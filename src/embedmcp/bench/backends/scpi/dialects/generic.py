@@ -1,0 +1,1 @@
+"""Generic SCPI dialect (fallback)."""
