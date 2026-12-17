@@ -51,8 +51,15 @@ Folders mirror the architecture: `frontends/`, `core/`, `bench/`, `device/`, `si
 
 ## Tests
 
-- `tests/unit/` mirrors `src/`; use the mocks in `embedmcp.testing`.
-- `tests/integration/` runs end to end against the dummy simulator.
+Prefer few end-to-end and A/B tests over many unit tests; the maintainer has to keep track of
+them all.
+
+- `tests/integration/` is the main suite: scenarios through the MCP tools (or `Lab`) against the
+  dummy device simulator, which doubles as the regression bench. Every feature gets a scenario.
+- A/B tests run one scenario on two variants and compare (two firmware builds, two interfaces,
+  before/after an update).
+- `tests/unit/` only for logic that is hard to reach end to end (factory selection, config
+  validation, parsers); use the mocks in `embedmcp.testing`. Don't mirror every module.
 - `tests/hardware/` is marked `hardware` and skipped by default.
 
 ## Commits

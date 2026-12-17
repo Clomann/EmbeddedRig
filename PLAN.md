@@ -356,7 +356,7 @@ safety:
 - **Safety:** `dangerous` operations are refused unless the target profile allows them. They also need an explicit `confirm: true` argument (or MCP elicitation). Option bytes, readout protection and OTP are excluded by default.
 - **Journal:** every call is recorded with its arguments, results, durations and artifact references. `journal_export` produces a pytest file that uses the plugin's fixtures.
 - **Transport:** stdio for local use. Streamable HTTP for later remote use: the server runs on the lab host next to the hardware.
-- **Testing the tool itself:** `mock` backends for every capability, `pyvisa-sim` for SCPI, and Renode/QEMU `sim` backends later.
+- **Testing the tool itself:** the dummy device simulator is the regression bench. Tests are mostly end-to-end scenarios and A/B comparisons (two builds, two interfaces, before/after an update) through the MCP tools; unit tests only where logic is hard to reach end to end. `mock` backends, `pyvisa-sim` for SCPI, and Renode/QEMU `sim` backends later.
 
 ## Host notes (macOS)
 
@@ -400,8 +400,8 @@ src/embedmcp/
 profiles/                         # YAML profiles (data, not code)
   benches/ boards/ targets/ apis/ #    dummy-* first
 tests/
-  unit/                           # mirrors src
-  integration/                    # end to end against the dummy simulator (CI)
+  unit/                           # only logic that is hard to reach end to end
+  integration/                    # main suite: E2E and A/B against the dummy simulator (CI)
   hardware/                       # real bench, marked and skipped by default
 ```
 
