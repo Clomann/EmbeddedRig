@@ -1,1 +1,100 @@
-"""Pydantic models for the profile files."""
+"""Pydantic models for the profile files.
+
+Unknown keys are kept as implementation parameters (``params``); they are validated by the
+implementation the factory selects, not here.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class _WithParams(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    @property
+    def params(self) -> dict[str, Any]:
+        return dict(self.model_extra or {})
+
+
+class Resource(_WithParams):
+    """A physical thing on the bench (probe, serial port, instrument, network endpoint)."""
+
+    type: str
+    backend: str | None = None
+
+
+class BenchProfile(BaseModel):
+    bench: str
+    description: str = ""
+    resources: dict[str, Resource] = Field(default_factory=dict)
+
+
+class BoardProfile(_WithParams):
+    board: str
+    description: str = ""
+    mcu: dict[str, Any] = Field(default_factory=dict)
+    memory: dict[str, Any] = Field(default_factory=dict)
+
+
+class CapabilitySpec(_WithParams):
+    """How a target gets one capability: a driver (or ``auto``), or ``via`` another capability."""
+
+    driver: str | None = None
+    prefer: list[str] = Field(default_factory=list)
+    resource: str | None = None
+    via: str | None = None
+
+    @model_validator(mode="after")
+    def _via_is_exclusive(self) -> CapabilitySpec:
+        if self.via and (self.driver or self.prefer):
+            raise ValueError("'via' cannot be combined with 'driver' or 'prefer'")
+        return self
+
+
+class InterfaceSpec(_WithParams):
+    """A device interface: transport + protocol, e.g. http + rest-json."""
+
+    transport: str
+    protocol: str
+    resource: str | None = None
+
+
+class ActionSpec(_WithParams):
+    description: str = ""
+    args: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    steps: list[Any] = Field(default_factory=list)
+    dangerous: bool = False
+
+
+class TargetProfile(BaseModel):
+    target: str
+    description: str = ""
+    board: str
+    bench: str
+    api: str | None = None
+    uses: dict[str, str] = Field(default_factory=dict)  # alias -> bench resource name
+    capabilities: dict[str, CapabilitySpec] = Field(default_factory=dict)
+    interfaces: dict[str, InterfaceSpec] = Field(default_factory=dict)
+    default_interface: str | None = None
+    wiring: dict[str, dict[str, str]] = Field(default_factory=dict)  # signal -> {la: "res.ch0", ...}
+    states: dict[str, list[Any]] = Field(default_factory=dict)
+    actions: dict[str, ActionSpec] = Field(default_factory=dict)
+    safety: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _split_default_interface(cls, data: Any) -> Any:
+        """``interfaces: {default: rest}`` is written inline in YAML; store it separately."""
+        if isinstance(data, dict) and isinstance(data.get("interfaces"), dict):
+            interfaces = dict(data["interfaces"])
+            default = interfaces.pop("default", None)
+            if isinstance(default, str):
+                data = {**data, "interfaces": interfaces, "default_interface": default}
+        return data
+
+    def resource_name(self, ref: str) -> str:
+        """Resolve a resource reference through the ``uses`` aliases."""
+        return self.uses.get(ref, ref)

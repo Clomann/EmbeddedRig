@@ -1,0 +1,113 @@
+import pathlib
+import textwrap
+
+import pytest
+
+from embedmcp.core.config import load_profiles
+from embedmcp.core.config.models import CapabilitySpec, TargetProfile
+from embedmcp.core.factory import Registry
+from embedmcp.device.api.providers.yaml_provider import YamlApiProvider
+
+REPO_PROFILES = pathlib.Path(__file__).resolve().parents[3] / "profiles"
+
+
+@pytest.fixture
+def registry():
+    reg = Registry()
+    reg.register("api_providers", "yaml", YamlApiProvider)
+    return reg
+
+
+def write(root: pathlib.Path, rel: str, text: str) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(textwrap.dedent(text))
+
+
+def test_repo_dummy_profiles_load_cleanly(registry):
+    ps = load_profiles(REPO_PROFILES, registry, env={})
+    assert ps.errors == []
+    assert ps.target_problems == {}
+    t = ps.targets["dummy-device"]
+    assert t.default_interface == "rest"
+    assert set(t.interfaces) == {"rest", "test_api"}
+    assert t.capabilities["reset"].via == "flash"
+    assert t.capabilities["update"].params["interface"] == "rest"
+    assert "dummy-device" in ps.apis
+    # the simulator's pty paths are only known at runtime
+    assert any("DUMMY_DEVICE_CONSOLE_PTY" in w for w in ps.warnings)
+
+
+def test_env_expansion_with_default(tmp_path, registry):
+    write(tmp_path, "benches/b.yaml", """
+        bench: b
+        resources:
+          uart: { type: serial_port, path: "${PORT}" }
+          net:  { type: network_endpoint, host: "${HOST:-127.0.0.1}" }
+    """)
+    ps = load_profiles(tmp_path, registry, env={"PORT": "/dev/cu.x"})
+    res = ps.benches["b"].resources
+    assert res["uart"].params["path"] == "/dev/cu.x"
+    assert res["net"].params["host"] == "127.0.0.1"
+    assert ps.warnings == []
+
+
+def test_broken_references_are_reported_per_target(tmp_path, registry):
+    write(tmp_path, "benches/b.yaml", "bench: b\nresources: { uart: { type: serial_port } }\n")
+    write(tmp_path, "targets/t.yaml", """
+        target: t
+        board: missing-board
+        bench: b
+        api: missing-api
+        uses: { console_port: uart }
+        capabilities:
+          console: { driver: serial_console, resource: console_port }
+          flash:   { driver: dummy, resource: probe }
+          reset:   { via: debug }
+        interfaces:
+          rest: { transport: http, protocol: rest-json, resource: net }
+          default: ble
+        wiring:
+          PWM: { la: saleae.ch0 }
+    """)
+    ps = load_profiles(tmp_path, registry, env={})
+    assert ps.errors == []
+    problems = ps.target_problems["t"]
+    assert "board 'missing-board' not found" in problems
+    assert "api 'missing-api' not found" in problems
+    assert any("capabilities.flash: resource 'probe'" in p for p in problems)
+    assert any("capabilities.reset: via 'debug'" in p for p in problems)
+    assert any("interfaces.rest: resource 'net'" in p for p in problems)
+    assert any("interfaces.default: 'ble'" in p for p in problems)
+    assert any("wiring.PWM.la: resource 'saleae'" in p for p in problems)
+    assert not any("capabilities.console" in p for p in problems)  # alias resolved via uses
+
+
+def test_bad_files_do_not_hide_good_ones(tmp_path, registry):
+    write(tmp_path, "boards/good.yaml", "board: good\n")
+    write(tmp_path, "boards/bad.yaml", "board: [unclosed\n")
+    write(tmp_path, "boards/list.yaml", "- a\n")
+    write(tmp_path, "boards/dup.yaml", "board: good\n")
+    write(tmp_path, "apis/x.yaml", "api: x\nprovider: openapi\n")
+    ps = load_profiles(tmp_path, registry, env={})
+    assert "good" in ps.boards
+    joined = "\n".join(ps.errors)
+    assert "boards/bad.yaml: invalid YAML" in joined
+    assert "boards/list.yaml: expected a mapping" in joined
+    assert "duplicate board 'good'" in joined
+    assert "API provider 'openapi' not installed (installed: yaml)" in joined
+
+
+def test_missing_root_is_an_error(tmp_path, registry):
+    ps = load_profiles(tmp_path / "nope", registry, env={})
+    assert ps.errors and "not found" in ps.errors[0]
+
+
+def test_via_cannot_be_combined_with_driver():
+    with pytest.raises(ValueError, match="via"):
+        CapabilitySpec(via="flash", driver="x")
+
+
+def test_target_requires_board_and_bench():
+    with pytest.raises(ValueError):
+        TargetProfile.model_validate({"target": "t"})
