@@ -1,0 +1,62 @@
+# AGENTS.md
+
+Guidance for coding agents (and humans) working in this repository.
+
+## What this is
+
+EmbeddedMCP is a generic automation layer for embedded integration tests: build, flash, console,
+device APIs (REST, text commands), software update and bench instruments. A core library is
+driven by three thin front ends: an MCP server, a pytest plugin and a CLI.
+
+- Plan and milestones: [PLAN.md](PLAN.md)
+- Architecture: [doc/arch.md](doc/arch.md) (diagram source: `doc/images/architecture.drawio`)
+
+## Commands
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # setup
+.venv/bin/pip install -e .          # re-run after changing entry points in pyproject.toml
+.venv/bin/pytest -q                 # tests (hardware tests skipped; --run-hardware to include)
+.venv/bin/lint-imports              # layering rules
+.venv/bin/ruff check src tests      # lint
+```
+
+All three checks must pass before every commit.
+
+## Layout and layering
+
+Folders mirror the architecture: `frontends/`, `core/`, `bench/`, `device/`, `simulators/`,
+`testing/`; YAML profiles live in `profiles/`. Rules (enforced by `lint-imports`):
+
+- Imports point downward only: `frontends → core → bench | device`.
+- Implementations (`bench/`, `device/`) may import only `core.results`, `core.errors` and
+  `core.host` from the core.
+- `simulators/` never imports other embedmcp packages; simulators speak wire protocols only.
+
+## Conventions
+
+- Python ≥ 3.11, `from __future__ import annotations`, type hints everywhere.
+- Interfaces are ABCs at the top of each layer (`bench/capabilities/`, `device/*/base.py`).
+- Implementations are registered through entry points in `pyproject.toml`
+  (`embedmcp.backends`, `.transports`, `.protocols`, `.api_providers`, `.updaters`) and declare
+  their metadata as class attributes (`PROVIDES`, `HOSTS`, `REQUIRES_EXE`, ...), not via core
+  imports. Optional `check_available(ctx, config) -> str | None` returns a reason when unusable.
+- Front-end-facing operations return `core.results.Result`; failures raise subclasses of
+  `core.errors.EmbedMCPError` with a stable `code`.
+- Front ends contain no logic; add behaviour to the core (`core/lab.py`) and expose it.
+- Config models are pydantic; profiles are YAML in `profiles/{benches,boards,targets,apis}`.
+- Everything target-specific is a **dummy** for now (`dummy-*` profiles, `dummy` backend,
+  dummy device simulator). Don't invent real board details.
+- MCP SDK is v2: `from mcp.server.mcpserver import MCPServer` (not `FastMCP`).
+
+## Tests
+
+- `tests/unit/` mirrors `src/`; use the mocks in `embedmcp.testing`.
+- `tests/integration/` runs end to end against the dummy simulator.
+- `tests/hardware/` is marked `hardware` and skipped by default.
+
+## Commits
+
+Follow the commit skill in [.agents/skills/commit/SKILL.md](.agents/skills/commit/SKILL.md):
+Conventional Commits, smallest semantically coherent change per commit, every commit passes the
+checks above. `.claude/skills` is a symlink to `.agents/skills` for harnesses that look there.
