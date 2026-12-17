@@ -7,23 +7,35 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 from embedmcp.bench.capabilities import CAPABILITY_INTERFACES
 from embedmcp.core.config.loader import load_profiles
-from embedmcp.core.errors import ConfigError, EmbedMCPError
+from embedmcp.core.errors import (
+    BuildFailed,
+    ConfigError,
+    EmbedMCPError,
+    InvalidArgument,
+    NoDriverAvailable,
+    NotSupported,
+    SafetyRefused,
+)
 from embedmcp.core.factory import Factory, Registry, Selection
 from embedmcp.core.host import HostContext
 from embedmcp.core.leases import LeaseManager, default_state_dir
 from embedmcp.core.resources import probe_resource
-from embedmcp.core.results import Result
+from embedmcp.core.results import Artifact, Result
 from embedmcp.core.runtime import TargetRuntime
 from embedmcp.core.target import Target, TargetRegistry
 
 # capability kind -> registry group (everything else is a bench backend)
 _CAPABILITY_GROUPS = {"update": "updaters"}
+# artifact names tried, in order, when flash gets no image
+_IMAGE_ARTIFACTS = ("image", "image_bin", "hex", "elf")
+_LOG_TAIL_LINES = 30
 
 
 def _guarded(fn: Callable[..., Result]) -> Callable[..., Result]:
@@ -54,7 +66,8 @@ class Lab:
         self.ctx = ctx or HostContext.current()
         self.factory = Factory(self.registry, self.ctx)
         self._env = env
-        self.leases = LeaseManager(Path(state_dir or default_state_dir()) / "leases")
+        self.state_dir = Path(state_dir or default_state_dir())
+        self.leases = LeaseManager(self.state_dir / "leases")
         self.holder = holder or f"{Path(sys.argv[0]).name or 'embedmcp'}:{os.getpid()}"
         self._runtimes: dict[str, TargetRuntime] = {}
         self.reload()
@@ -146,6 +159,172 @@ class Lab:
         data = self.registry.describe()
         total = sum(len(v) for k, v in data.items() if k != "load_errors")
         return Result.success(f"{total} implementation(s) installed", data, warnings=self._profile_warnings())
+
+    # -- build, flash, reset ----------------------------------------------------------
+    @_guarded
+    def build(self, name: str, variant: str | None = None) -> Result:
+        """Run the target's build; the artifacts become the default image for ``flash``."""
+        rt = self._runtime(name)
+        builder = self._capability(rt, "build")
+        report = builder.build(variant)
+        log = self._write_log(name, "build", report.log)
+        tail = "\n".join(report.log.rstrip().splitlines()[-_LOG_TAIL_LINES:])
+        if not report.ok:
+            raise BuildFailed(f"{name}: build failed", log_tail=tail, log=str(log), variant=variant)
+        rt.artifacts = dict(report.artifacts)
+        missing = sorted(set(builder.artifacts()) - set(report.artifacts))
+        artifacts = [_file_artifact(k, p) for k, p in report.artifacts.items()] + [_file_artifact("build.log", log)]
+        data = {
+            "variant": variant,
+            "duration_s": round(report.duration_s, 3),
+            "artifacts": {k: str(p) for k, p in report.artifacts.items()},
+            "log_tail": tail,
+        }
+        warnings = [f"declared artifact '{k}' was not produced" for k in missing]
+        summary = f"{name}: build ok in {report.duration_s:.1f} s ({', '.join(report.artifacts) or 'no artifacts'})"
+        return Result.success(summary, data, artifacts=artifacts, warnings=warnings)
+
+    @_guarded
+    def flash(self, name: str, image: str | None = None, erase: bool = False, verify: bool = True) -> Result:
+        """Program an image: an artifact name, a path, or (default) the last build's image."""
+        rt = self._runtime(name)
+        if erase and "flash.erase_all" not in (rt.target.profile.safety.get("allow") or []):
+            raise SafetyRefused(
+                f"{name}: erasing the whole flash is not allowed by the target profile",
+                hint="add 'flash.erase_all' to safety.allow in the target profile",
+            )
+        path = self._resolve_image(rt, image)
+        flasher = self._capability(rt, "flash")
+        warnings = self._mark_console(rt)
+        report = flasher.flash(path, erase=erase, verify=verify)
+        data = {
+            "image": str(report.image),
+            "bytes": report.bytes_written,
+            "verified": report.verified,
+            "duration_s": round(report.duration_s, 3),
+        }
+        check = "verified" if report.verified else "not verified"
+        summary = f"{name}: flashed {path.name} ({report.bytes_written} bytes, {check})"
+        return Result.success(summary, data, warnings=warnings)
+
+    @_guarded
+    def reset(self, name: str, kind: str = "hard") -> Result:
+        """Reset the target: ``hard``, ``soft`` or ``halt`` (stay halted after reset)."""
+        if kind not in ("hard", "soft", "halt"):
+            raise InvalidArgument(f"unknown reset kind '{kind}'", available=["hard", "soft", "halt"])
+        rt = self._runtime(name)
+        resetter = self._capability(rt, "reset")
+        warnings = self._mark_console(rt)
+        resetter.reset(kind)
+        return Result.success(
+            f"{name}: {kind} reset", {"kind": kind, "console_cursor": rt.console_mark}, warnings=warnings
+        )
+
+    # -- console -----------------------------------------------------------------------
+    @_guarded
+    def console_send(self, name: str, data: str, newline: bool = True) -> Result:
+        """Send text; with ``newline`` the profile's ``eol`` (default carriage return) is added."""
+        rt = self._runtime(name)
+        console = self._capability(rt, "console")
+        eol = str(rt.target.profile.capabilities["console"].params.get("eol", "\r"))
+        self._mark_console(rt)
+        console.send(data + (eol if newline else ""))
+        return Result.success(f"{name}: sent {len(data)} character(s)", {"console_cursor": rt.console_mark})
+
+    @_guarded
+    def console_read(self, name: str, since: int | None = None, max_chars: int = 4000) -> Result:
+        """Output after cursor ``since`` (default: since the previous read), at most the last
+        ``max_chars`` characters."""
+        rt = self._runtime(name)
+        console = self._capability(rt, "console")
+        chunk = console.read(since if since is not None else rt.read_end)
+        rt.read_end = chunk.end
+        text = chunk.text[-max_chars:] if max_chars > 0 else chunk.text
+        data = {
+            "text": text,
+            "start": chunk.start,
+            "end": chunk.end,
+            "truncated": len(chunk.text) - len(text),
+            "dropped": chunk.dropped,
+        }
+        warnings = [f"{chunk.dropped} character(s) were lost to the buffer limit"] if chunk.dropped else []
+        return Result.success(f"{name}: {len(chunk.text)} character(s) of console output", data, warnings=warnings)
+
+    @_guarded
+    def console_expect(self, name: str, pattern: str, timeout: float = 5.0, since: int | None = None) -> Result:
+        """Wait for a regex in the console output. Without ``since`` the search starts after the
+        last reset, flash, send or match, whichever is latest."""
+        rt = self._runtime(name)
+        console = self._capability(rt, "console")
+        start = since if since is not None else max(rt.console_mark, rt.expect_end)
+        m = console.expect(pattern, timeout, since=start)
+        rt.expect_end = m.end
+        return Result.success(
+            f"{name}: matched {m.text.strip()[:80]!r}", {"match": m.text, "groups": m.groups, "end": m.end}
+        )
+
+    # -- runtime helpers ---------------------------------------------------------------
+    def _capability(self, rt: TargetRuntime, kind: str) -> Any:
+        """Instantiate (or reuse) the session that provides ``kind`` and return its capability."""
+        spec = rt.target.profile.capabilities.get(kind)
+        if spec is None:
+            raise NotSupported(
+                f"{rt.target.name} has no '{kind}' capability", available=sorted(rt.target.profile.capabilities)
+            )
+        base_kind = spec.via or kind
+        base = rt.target.profile.capabilities.get(base_kind)
+        if base is None or base.via:
+            raise ConfigError(f"{rt.target.name}: capability '{kind}' has an invalid via '{spec.via}'")
+        sel = self._select_capability(rt.target, base_kind)
+        if sel.implementation is None:
+            raise NoDriverAvailable(base_kind, sel.rejections)
+        impl = sel.implementation
+        res_name, resource = rt.target.resource(base.resource) if base.resource else (None, None)
+        config = {**base.params, "resource": resource.model_dump() if resource else None}
+        session = rt.sessions.get_or_create((impl.name, res_name or base_kind), lambda: impl.cls(config, self.ctx))
+        return session.capability(kind)
+
+    def _mark_console(self, rt: TargetRuntime) -> list[str]:
+        """Remember where console output starts before an action that triggers output.
+
+        Opens the console if the target has one, so output of the action is not lost.
+        """
+        if "console" not in rt.target.profile.capabilities:
+            return []
+        try:
+            rt.console_mark = self._capability(rt, "console").cursor
+        except EmbedMCPError as err:
+            return [f"console not captured: {err}"]
+        return []
+
+    def _resolve_image(self, rt: TargetRuntime, image: str | None) -> Path:
+        declared: dict[str, Path] = {}
+        if "build" in rt.target.profile.capabilities:
+            try:
+                declared = self._capability(rt, "build").artifacts()
+            except EmbedMCPError:
+                declared = {}
+        known = {**declared, **rt.artifacts}
+        if image is not None:
+            path = known.get(image) or Path(image).expanduser()
+            if not path.is_file():
+                raise InvalidArgument(f"image '{image}' not found", artifacts=sorted(known))
+            return path.resolve()
+        flash_spec = rt.target.profile.capabilities.get("flash")
+        preferred = flash_spec.params.get("image") if flash_spec else None
+        for key in ([preferred] if preferred else []) + list(_IMAGE_ARTIFACTS):
+            if key in known and known[key].is_file():
+                return known[key]
+        raise InvalidArgument(
+            f"{rt.target.name}: no image to flash; run build first or pass image", artifacts=sorted(known)
+        )
+
+    def _write_log(self, name: str, kind: str, text: str) -> Path:
+        directory = self.state_dir / "logs" / name
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{kind}-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 1_000_000:06d}.log"
+        path.write_text(text)
+        return path
 
     # -- lifecycle ---------------------------------------------------------------------
     @_guarded
@@ -253,3 +432,7 @@ class Lab:
         if problems:
             out["problem"] = "; ".join(problems)
         return out
+
+
+def _file_artifact(name: str, path: Path) -> Artifact:
+    return Artifact(name=name, uri=path.resolve().as_uri(), size=path.stat().st_size if path.exists() else None)

@@ -10,6 +10,7 @@ from mcp.server.mcpserver import MCPServer
 
 from embedmcp import __version__
 from embedmcp.core.lab import Lab
+from embedmcp.frontends.mcp_server.tools import build_flash, console
 from embedmcp.frontends.mcp_server.tools import target as target_tools
 
 INSTRUCTIONS = """\
@@ -28,6 +29,8 @@ def default_profiles_root() -> Path:
 def create_server(lab: Lab) -> MCPServer:
     server = MCPServer(name="embedmcp", version=__version__, instructions=INSTRUCTIONS)
     target_tools.register(server, lab)
+    build_flash.register(server, lab)
+    console.register(server, lab)
     return server
 
 

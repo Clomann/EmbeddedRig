@@ -1,7 +1,8 @@
-"""Live state of one target in this process: its lease and the sessions opened under it."""
+"""Live state of one target in this process: its lease, open sessions and console cursors."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from embedmcp.core.leases import Lease, LeaseManager
@@ -22,6 +23,10 @@ class TargetRuntime:
         self.target = target
         self.lease: Lease = leases.acquire(lease_keys(target), holder)
         self.sessions = SessionPool()
+        self.artifacts: dict[str, Path] = {}  # from the last successful build
+        self.console_mark = 0  # output after the last action that triggers output
+        self.expect_end = 0  # end of the last console_expect match
+        self.read_end: int | None = None  # end of the last console_read
 
     def close(self) -> list[str]:
         """Close every session, then release the lease; return close errors."""

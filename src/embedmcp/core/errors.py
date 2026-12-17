@@ -86,6 +86,12 @@ class OperationTimeout(EmbedMCPError):
     code = "timeout"
 
 
+class BuildFailed(EmbedMCPError):
+    """The build command failed; ``details`` carries the log tail and the full log's path."""
+
+    code = "build_failed"
+
+
 class ExpectMismatch(EmbedMCPError):
     """An expected pattern did not appear; ``details`` carries the output tail."""
 
