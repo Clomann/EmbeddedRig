@@ -21,8 +21,9 @@ def test_describe_dummy_target(mcp):
     caps = d["capabilities"]
     assert caps["flash"]["selected"] == "dummy"
     assert caps["reset"]["via"] == "flash" and caps["reset"]["selected"] == "dummy"
+    assert caps["build"]["selected"] == "command"
     # not implemented yet: the factory says why
-    assert caps["build"]["rejected"][0]["reason"].startswith("not installed")
+    assert caps["console"]["rejected"][0]["reason"].startswith("not installed")
     assert caps["update"]["selected"] is None
     assert "transport 'http' unavailable" in d["interfaces"]["rest"]["problem"]
     assert {o["name"] for o in d["operations"]} == {"get_version", "get_status", "set_mode", "measurement"}

@@ -34,6 +34,7 @@ embedmcp = "embedmcp.frontends.pytest_plugin.plugin"
 
 [project.entry-points."embedmcp.backends"]
 dummy = "embedmcp.bench.backends.dummy:DummyBackend"
+command = "embedmcp.bench.backends.command:CommandBackend"
 
 [project.entry-points."embedmcp.api_providers"]
 yaml = "embedmcp.device.api.providers.yaml_provider:YamlApiProvider"

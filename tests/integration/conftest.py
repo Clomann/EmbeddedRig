@@ -25,9 +25,9 @@ def sim():
 
 
 @pytest.fixture
-def env(sim) -> dict[str, str]:
-    """Environment the dummy profiles are expanded with."""
-    return dict(sim.env())
+def env(sim, tmp_path) -> dict[str, str]:
+    """Environment the dummy profiles are expanded with; builds go to a temporary directory."""
+    return {**sim.env(), "DUMMY_DEVICE_WORKDIR": str(tmp_path / "work")}
 
 
 @pytest.fixture

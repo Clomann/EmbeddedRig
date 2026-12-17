@@ -6,7 +6,14 @@ bench: dummy
 api: dummy-device
 
 capabilities:
-  build:   { driver: command, cmd: "echo dummy build", artifacts: { image_bin: build/dummy.bin } }
+  build:
+    driver: command
+    cmd: "embedmcp-dummy-device image --out build/dummy.bin"   # version: $DUMMY_FW_VERSION or 1.0.0
+    cwd: "${DUMMY_DEVICE_WORKDIR:-.}"
+    artifacts: { image_bin: build/dummy.bin }
+    variants:                                     # for A/B and negative tests
+      v2:     { env: { DUMMY_FW_VERSION: 2.0.0 } }
+      broken: { env: { DUMMY_FW_VERSION: not-a-version } }
   flash:   { driver: dummy, resource: probe }
   reset:   { via: flash }
   console: { driver: serial_console, resource: uart-con, baud: 115200 }

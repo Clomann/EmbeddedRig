@@ -18,3 +18,7 @@ class BuildReport:
 class BuildSystem(ABC):
     @abstractmethod
     def build(self, variant: str | None = None) -> BuildReport: ...
+
+    def artifacts(self) -> dict[str, Path]:
+        """Declared artifact paths (absolute), whether or not they exist yet."""
+        return {}
