@@ -9,6 +9,10 @@ from embedmcp.device.api.operations import ApiSpec
 
 
 class ApiProvider(ABC):
+    def __init__(self, config: dict[str, Any] | None = None, ctx: Any = None) -> None:
+        self.config = config or {}
+        self.ctx = ctx
+
     @abstractmethod
     def load(self, data: dict[str, Any], source: str) -> ApiSpec:
         """Build the spec from a parsed API profile (``source`` names it in error messages)."""
