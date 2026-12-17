@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
 
 from embedmcp.core.lab import Lab
+from embedmcp.frontends.mcp_server.tools._progress import with_progress
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False)
 
@@ -44,9 +45,9 @@ def register(server: MCPServer, lab: Lab) -> None:
         return lab.release(target).to_dict()
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=True, open_world_hint=False))
-    def ensure_state(target: str, state: str, force: bool = False) -> dict[str, Any]:
+    async def ensure_state(target: str, state: str, ctx: Context, force: bool = False) -> dict[str, Any]:
         """Bring the target into a named state from its profile (e.g. 'app': build, flash if
         the image differs, reset, wait for the boot banner). Does nothing if the target is
         already there and untouched since; ``force`` runs the steps anyway. The result lists
         every step; on failure, which step failed and why."""
-        return lab.ensure_state(target, state, force).to_dict()
+        return await with_progress(ctx, lab.ensure_state, target, state, force)

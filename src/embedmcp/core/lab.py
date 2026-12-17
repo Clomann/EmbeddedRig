@@ -27,6 +27,8 @@ from embedmcp.core.errors import (
 from embedmcp.core.factory import Factory, Registry, Selection
 from embedmcp.core.host import HostContext
 from embedmcp.core.leases import LeaseManager, default_state_dir
+from embedmcp.core.progress import HEARTBEAT_S, Progress, heartbeat
+from embedmcp.core.progress import report as report_progress
 from embedmcp.core.resources import probe_resource
 from embedmcp.core.results import Artifact, Result
 from embedmcp.core.runtime import TargetRuntime
@@ -72,6 +74,7 @@ class Lab:
         self.leases = LeaseManager(self.state_dir / "leases")
         self.holder = holder or f"{Path(sys.argv[0]).name or 'embedmcp'}:{os.getpid()}"
         self._runtimes: dict[str, TargetRuntime] = {}
+        self.progress_interval = HEARTBEAT_S
         self.reload()
 
     def reload(self) -> None:
@@ -164,12 +167,13 @@ class Lab:
 
     # -- build, flash, reset ----------------------------------------------------------
     @_guarded
-    def build(self, name: str, variant: str | None = None) -> Result:
+    def build(self, name: str, variant: str | None = None, *, progress: Progress | None = None) -> Result:
         """Run the target's build; the artifacts become the default image for ``flash``."""
         rt = self._runtime(name)
         rt.state = None
         builder = self._capability(rt, "build")
-        report = builder.build(variant)
+        with heartbeat(progress, f"{name}: building", interval=self.progress_interval):
+            report = builder.build(variant)
         log = self._write_log(name, "build", report.log)
         tail = "\n".join(report.log.rstrip().splitlines()[-_LOG_TAIL_LINES:])
         if not report.ok:
@@ -188,7 +192,15 @@ class Lab:
         return Result.success(summary, data, artifacts=artifacts, warnings=warnings)
 
     @_guarded
-    def flash(self, name: str, image: str | None = None, erase: bool = False, verify: bool = True) -> Result:
+    def flash(
+        self,
+        name: str,
+        image: str | None = None,
+        erase: bool = False,
+        verify: bool = True,
+        *,
+        progress: Progress | None = None,
+    ) -> Result:
         """Program an image: an artifact name, a path, or (default) the last build's image."""
         rt = self._runtime(name)
         if erase and "flash.erase_all" not in (rt.target.profile.safety.get("allow") or []):
@@ -200,7 +212,8 @@ class Lab:
         rt.state = None
         flasher = self._capability(rt, "flash")
         warnings = self._mark_console(rt)
-        report = flasher.flash(path, erase=erase, verify=verify)
+        with heartbeat(progress, f"{name}: flashing {path.name}", interval=self.progress_interval):
+            report = flasher.flash(path, erase=erase, verify=verify)
         data = {
             "image": str(report.image),
             "bytes": report.bytes_written,
@@ -257,13 +270,22 @@ class Lab:
         return Result.success(f"{name}: {len(chunk.text)} character(s) of console output", data, warnings=warnings)
 
     @_guarded
-    def console_expect(self, name: str, pattern: str, timeout: float = 5.0, since: int | None = None) -> Result:
+    def console_expect(
+        self,
+        name: str,
+        pattern: str,
+        timeout: float = 5.0,
+        since: int | None = None,
+        *,
+        progress: Progress | None = None,
+    ) -> Result:
         """Wait for a regex in the console output. Without ``since`` the search starts after the
         last reset, flash, send or match, whichever is latest."""
         rt = self._runtime(name)
         console = self._capability(rt, "console")
         start = since if since is not None else max(rt.console_mark, rt.expect_end)
-        m = console.expect(pattern, timeout, since=start)
+        with heartbeat(progress, f"{name}: waiting for {pattern!r}", interval=self.progress_interval):
+            m = console.expect(pattern, timeout, since=start)
         rt.expect_end = m.end
         return Result.success(
             f"{name}: matched {m.text.strip()[:80]!r}", {"match": m.text, "groups": m.groups, "end": m.end}
@@ -271,7 +293,9 @@ class Lab:
 
     # -- states ------------------------------------------------------------------------
     @_guarded
-    def ensure_state(self, name: str, state: str, force: bool = False) -> Result:
+    def ensure_state(
+        self, name: str, state: str, force: bool = False, *, progress: Progress | None = None
+    ) -> Result:
         """Run the steps of a state from the target profile. If the target reached this state
         and nothing was done to it since, nothing runs (unless ``force``)."""
         rt = self._runtime(name)
@@ -284,8 +308,11 @@ class Lab:
         done: list[dict[str, Any]] = []
         warnings: list[str] = []
         artifacts = []
-        for step, args in parsed:
-            result = self._run_step(rt, step, args)
+        for i, (step, args) in enumerate(parsed):
+            message = f"{name}: {state} step {i + 1}/{len(parsed)}: {step}"
+            report_progress(progress, i, len(parsed), message)
+            with heartbeat(progress, message, step=i, total=len(parsed), interval=self.progress_interval):
+                result = self._run_step(rt, step, args)
             done.append({"step": step, "ok": result.ok, "summary": result.summary, "skipped": _skipped(result)})
             warnings += result.warnings
             artifacts += result.artifacts
@@ -300,6 +327,7 @@ class Lab:
                     warnings=warnings,
                 )
         rt.state = state
+        report_progress(progress, len(parsed), len(parsed), f"{name}: in state '{state}'")
         ran = [d["step"] for d in done if not d["skipped"]]
         summary = f"{name}: in state '{state}' ({len(ran)}/{len(done)} steps ran)"
         return Result.success(

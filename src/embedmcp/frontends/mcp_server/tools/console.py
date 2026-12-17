@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
 
 from embedmcp.core.lab import Lab
+from embedmcp.frontends.mcp_server.tools._progress import with_progress
 
 _READS = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
@@ -27,8 +28,10 @@ def register(server: MCPServer, lab: Lab) -> None:
         return lab.console_read(target, since, max_chars).to_dict()
 
     @server.tool(annotations=_READS)
-    def console_expect(target: str, pattern: str, timeout: float = 5.0, since: int | None = None) -> dict[str, Any]:
+    async def console_expect(
+        target: str, pattern: str, ctx: Context, timeout: float = 5.0, since: int | None = None
+    ) -> dict[str, Any]:
         """Wait until a regex appears in the console output; named groups are returned. By
         default only output after the last reset, flash, send or match is searched. On timeout
         the error carries the output tail."""
-        return lab.console_expect(target, pattern, timeout, since).to_dict()
+        return await with_progress(ctx, lab.console_expect, target, pattern, timeout, since)
