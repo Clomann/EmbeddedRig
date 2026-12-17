@@ -78,6 +78,7 @@ def _probe_rs(argv: list[str]) -> int:
         s.add_argument("--speed", type=int)
         if name in ("download", "verify"):
             s.add_argument("--binary-format", default="elf")
+            s.add_argument("--verify", action="store_true")
             s.add_argument("--base-address", type=lambda v: int(v, 0))
             s.add_argument("path")
     args = p.parse_args(argv)
@@ -99,6 +100,8 @@ def _probe_rs(argv: list[str]) -> int:
         data = _read_image(args.path)
         if args.command == "download":
             _probe("flash", data=base64.b64encode(data).decode())
+            if args.verify and not _matches(data):
+                raise ToolError("Verification failed")
             print(f"      Finished in 0.1s ({len(data)} bytes)", file=sys.stderr)
             return 0
         if _matches(data):
@@ -177,9 +180,10 @@ def _openocd(argv: list[str]) -> int:
         addresses = [int(w, 0) for w in rest if w[:1].isdigit()]
         if not state["init"]:
             state["init"] = True  # 'program' runs init itself
+        if not path.endswith(".bin"):
+            raise ToolError(f"fake openocd reads only raw .bin images, not {path}")
         data = _read_image(path)
-        if path.endswith(".bin"):
-            _check_address(addresses[0] if addresses else None)
+        _check_address(addresses[0] if addresses else None)
         if "preverify" in options and _matches(data):
             print("** Contents match: skipping programming **", file=sys.stderr)
         else:
