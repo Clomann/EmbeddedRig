@@ -4,8 +4,10 @@ backend driving it."""
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import socket
+import subprocess
 
 from helpers import Pty
 
@@ -77,3 +79,29 @@ def test_dummy_backend_flashes_and_resets_the_simulator(sim, tmp_path):
     sim.stop()
     reason = DummyBackend.check_available(HostContext.current(), config)
     assert reason and "not reachable" in reason
+
+
+def test_fake_tools_flash_through_the_probe_port(sim, tmp_path):
+    bindir = sim.install_fake_tools(tmp_path / "bin")
+    image = tmp_path / "fw.bin"
+    image.write_bytes(build_image("3.0.0"))
+
+    def run(tool: str, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([str(bindir / tool), *args], capture_output=True, text=True, check=False)
+
+    bad = run("probe-rs", "download", "--chip", "STM32X", "--binary-format", "bin", str(image))
+    assert bad.returncode == 1 and "chip 'STM32X' not found" in bad.stderr
+    no_address = run("probe-rs", "download", "--chip", "DUMMY0001", "--binary-format", "bin", str(image))
+    assert no_address.returncode == 1 and "flash base address" in no_address.stderr
+    ok = run("probe-rs", "download", "--chip", "DUMMY0001", "--binary-format", "bin",
+             "--base-address", "0x08000000", str(image))
+    assert ok.returncode == 0, ok.stderr
+    assert probe(sim.probe.port, cmd="info")["flash_sha256"] == hashlib.sha256(image.read_bytes()).hexdigest()
+
+    ocd = run("openocd", "-f", "interface/dummy.cfg", "-c", "init", "-c", f"verify_image {{{image}}} 0x08000000",
+              "-c", "reset halt", "-c", "shutdown")
+    assert ocd.returncode == 0, ocd.stderr
+    assert probe(sim.probe.port, cmd="info")["state"] == "halted"
+    assert run("openocd", "-f", "x.cfg", "-c", "bogus").stderr.strip() == 'Error: invalid command name "bogus"'
+    calls = [json.loads(line) for line in (bindir / "calls.jsonl").read_text().splitlines()]
+    assert [c["tool"] for c in calls] == ["probe-rs"] * 3 + ["openocd"] * 2

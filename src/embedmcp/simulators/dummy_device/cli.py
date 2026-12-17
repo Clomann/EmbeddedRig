@@ -1,4 +1,5 @@
-"""``embedmcp-dummy-device``: run the simulator, or build a dummy firmware image."""
+"""``embedmcp-dummy-device``: run the simulator, build a dummy firmware image, or install fake
+``probe-rs`` / ``openocd`` executables that flash it."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ import time
 from pathlib import Path
 
 from embedmcp.simulators.dummy_device import FACTORY_VERSION, DummyDeviceSimulator
+from embedmcp.simulators.dummy_device.fake_tools import install_fake_tools
 from embedmcp.simulators.dummy_device.image import build_image
 
 DEFAULT_PROBE_PORT = 4555
@@ -29,6 +31,9 @@ def _parser() -> argparse.ArgumentParser:
         help="firmware version (default: $DUMMY_FW_VERSION or 1.0.0)",
     )
     image.add_argument("--size", type=int, default=16 * 1024)
+    fake = sub.add_parser("fake-tools", help="write fake probe-rs and openocd wrappers (POSIX)")
+    fake.add_argument("--dir", type=Path, required=True, help="put this directory first on PATH")
+    fake.add_argument("--probe-port", type=int, default=DEFAULT_PROBE_PORT)
     return p
 
 
@@ -43,6 +48,11 @@ def main(argv: list[str] | None = None) -> int:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_bytes(data)
         print(f"wrote {args.out} (fw {args.version}, {len(data)} bytes)")
+        return 0
+
+    if args.command == "fake-tools":
+        directory = install_fake_tools(args.dir.resolve(), args.probe_port)
+        print(f'export PATH="{directory}:$PATH"')
         return 0
 
     probe_port = getattr(args, "probe_port", DEFAULT_PROBE_PORT)
