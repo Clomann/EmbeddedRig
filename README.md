@@ -60,6 +60,14 @@ embedmcp console dummy-device read --duration 2
 Each command leases the target while it runs; it fails with `target_busy` while an MCP
 session holds the target. `--json` prints the full result.
 
+The simulator also serves the dummy device API: REST on `$DUMMY_DEVICE_HTTP_PORT` and a
+text-command test API on `$DUMMY_DEVICE_API_PTY`. Through MCP, `device_call` runs an
+operation from the API profile on either interface (`via: rest` or `via: test_api`),
+`device_events` reads what the device sends on its own, and `http_request`,
+`iface_send` and `iface_receive` give raw access for exploring. For probe tools without a
+probe, `embedmcp-dummy-device fake-tools --dir DIR` writes fake `probe-rs` and `openocd`
+executables that flash the simulator.
+
 ## Connect an MCP client
 
 `embedmcp serve` is an MCP server on stdio and works with any MCP client. Most clients take a

@@ -21,6 +21,8 @@ to see a target's capabilities, device interfaces and operations. Every tool ret
 for this session; call target_release when done so tests or other sessions can use it. A
 lease is also released after a while without operations on the target (target_describe
 shows how long); the next operation takes it again if nobody else has.
+Device API operations (target_describe lists them with schemas) run with device_call on any
+interface the profile binds them to; pass via to pick one, e.g. to compare REST and serial.
 """
 
 LEASE_IDLE_S = 300.0

@@ -434,10 +434,15 @@ tests/
 ### Status
 
 - **M0** done: `15c045d`..`770447a`.
-- **M1** in progress: simulator console and probe port `e4995f9`, dummy backend on the
-  simulator `edac219`, `command` build `72500cf`, serial console `e8b9c5f`, leases `df837ef`,
-  build/flash/reset/console tools `b9dbb86`, `ensure_state` `ae2626e`. The exit criterion is
-  met. Open: probe-rs and OpenOCD backends with stubbed executables.
+- **M1** done: simulator console and probe port `e4995f9`, dummy backend on the simulator
+  `edac219`, `command` build `72500cf`, serial console `e8b9c5f`, leases `df837ef`,
+  build/flash/reset/console tools `b9dbb86`, `ensure_state` `ae2626e`, fake probe tools
+  `8429b04` `e5e84d1`, probe-rs and OpenOCD backends `dea152a`. Follow-ups: CLI target commands
+  `9b7cdd4`, MCP progress `70f3cc6`, idle lease release `9a39093`.
+- **M2** done: simulator REST API and test API `cffe03c`, `device_call` over REST with schema
+  checks plus `device_interfaces` and `http_request` `3747a1f`, serial `text-commands` with
+  events, `device_events`, `iface_send`/`iface_receive` and the REST/serial A/B test `2a01706`.
+  Open: OpenAPI import (waits for a real API description).
 
 The order of M2–M6 is open; it follows what you need first. A real target can be added after any
 milestone: write its profiles (bench resources, board, API bindings, `step-updater` phases) and
