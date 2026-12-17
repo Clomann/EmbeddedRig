@@ -1,1 +1,32 @@
 """Discovery and lifecycle tools: target_list, target_describe, bench_status, acquire/release, ensure_state."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
+
+from embedmcp.core.lab import Lab
+
+_READ_ONLY = ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False)
+
+
+def register(server: MCPServer, lab: Lab) -> None:
+    @server.tool(annotations=_READ_ONLY)
+    def target_list() -> dict[str, Any]:
+        """List all configured targets (board, bench, device API, number of config problems)."""
+        return lab.list_targets().to_dict()
+
+    @server.tool(annotations=_READ_ONLY)
+    def target_describe(target: str) -> dict[str, Any]:
+        """Describe a target: capabilities with the selected implementation (or why none
+        fits), device interfaces, device API operations with argument schemas, states,
+        actions and signal wiring."""
+        return lab.describe_target(target).to_dict()
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
+    def bench_status(bench: str | None = None) -> dict[str, Any]:
+        """Check which bench resources (ports, endpoints, instruments) are present.
+        Omit ``bench`` to check all benches."""
+        return lab.bench_status(bench).to_dict()
