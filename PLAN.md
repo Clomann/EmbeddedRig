@@ -413,8 +413,8 @@ tests/
 - **`testing/`** holds mocks (in-process doubles); **`simulators/`** holds running fakes.
 - **`mcp_server`**, not `mcp`, so the package isn't confused with the MCP SDK's `mcp`.
 - **Dependency rule:** imports only point downward, `frontends → core → bench / device`.
-  Backends, transports, protocols and updaters may import `core.results` and `core.errors`, nothing
-  above that. CI checks this with `import-linter`.
+  Backends, transports, protocols and updaters may import `core.results`, `core.errors` and
+  `core.host` (plain data types), nothing above that. CI checks this with `import-linter`.
 - Built-in plugins register through entry points in `pyproject.toml`, the same way external
   plugin packages do.
 

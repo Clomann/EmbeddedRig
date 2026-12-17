@@ -61,14 +61,16 @@ layers = [
     "embedmcp.core",
     "embedmcp.bench | embedmcp.device",
 ]
-# Implementations may use the core's result and error types.
+# Implementations may use the core's result, error and host-context types.
 # (No such imports exist yet in the skeleton, so unmatched ignores are not an error.)
 unmatched_ignored_imports_alerting = "none"
 ignored_imports = [
     "embedmcp.bench.** -> embedmcp.core.results",
     "embedmcp.bench.** -> embedmcp.core.errors",
+    "embedmcp.bench.** -> embedmcp.core.host",
     "embedmcp.device.** -> embedmcp.core.results",
     "embedmcp.device.** -> embedmcp.core.errors",
+    "embedmcp.device.** -> embedmcp.core.host",
 ]
 
 [[tool.importlinter.contracts]]
