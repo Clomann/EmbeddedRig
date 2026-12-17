@@ -17,27 +17,9 @@ from typing import Any
 from embedmcp.bench.backends.base import Backend
 from embedmcp.bench.capabilities.console import Console, ConsoleChunk, ExpectMatch
 from embedmcp.core.errors import ExpectMismatch, InvalidArgument, ResourceUnavailable
-from embedmcp.core.host import HostContext
+from embedmcp.core.host import HostContext, find_serial_port
 
 _TAIL = 1000
-
-
-def _find_port(resource: dict[str, Any]) -> tuple[str | None, str | None]:
-    """Return (device path, None) or (None, reason)."""
-    path, match = resource.get("path"), resource.get("match")
-    if path:
-        if "${" in str(path):
-            return None, f"unset environment variable in {path}"
-        return (str(path), None) if os.path.exists(str(path)) else (None, f"{path} does not exist")
-    if match:
-        from serial.tools import list_ports
-
-        keys = {"serial": "serial_number"}
-        for port in list_ports.comports():
-            if all(str(getattr(port, keys.get(k, k), None)).lower() == str(v).lower() for k, v in match.items()):
-                return port.device, None
-        return None, f"no USB serial port matching {match}"
-    return None, "serial_port resource needs 'path' or 'match'"
 
 
 class SerialConsoleBackend(Backend, Console):
@@ -48,7 +30,7 @@ class SerialConsoleBackend(Backend, Console):
         super().__init__(config, ctx)
         import serial
 
-        path, reason = _find_port(config.get("resource") or {})
+        path, reason = find_serial_port(config.get("resource") or {})
         if path is None:
             raise ResourceUnavailable(f"console port unavailable: {reason}")
         self.path = path
@@ -77,7 +59,7 @@ class SerialConsoleBackend(Backend, Console):
         resource = config.get("resource")
         if resource is None:
             return None  # nothing to check before a resource is known
-        return _find_port(resource)[1]
+        return find_serial_port(resource)[1]
 
     # -- Console ---------------------------------------------------------------------
     def send(self, data: str) -> None:
