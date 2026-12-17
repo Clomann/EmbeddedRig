@@ -34,8 +34,14 @@ def state_dir(tmp_path):
 
 
 @pytest.fixture
-def lab(env, state_dir):
-    lab = Lab(REPO_PROFILES, env=env, state_dir=state_dir, holder="test-lab")
+def profiles():
+    """Profile root the lab loads; a test module overrides this for variants."""
+    return REPO_PROFILES
+
+
+@pytest.fixture
+def lab(profiles, env, state_dir):
+    lab = Lab(profiles, env=env, state_dir=state_dir, holder="test-lab")
     yield lab
     lab.close()
 

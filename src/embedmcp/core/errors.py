@@ -92,6 +92,12 @@ class BuildFailed(EmbedMCPError):
     code = "build_failed"
 
 
+class ToolFailed(EmbedMCPError):
+    """An external tool (probe-rs, OpenOCD, ...) failed; ``details`` carries command and output."""
+
+    code = "tool_failed"
+
+
 class ExpectMismatch(EmbedMCPError):
     """An expected pattern did not appear; ``details`` carries the output tail."""
 

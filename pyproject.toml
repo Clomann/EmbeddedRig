@@ -36,6 +36,8 @@ embedmcp = "embedmcp.frontends.pytest_plugin.plugin"
 dummy = "embedmcp.bench.backends.dummy:DummyBackend"
 command = "embedmcp.bench.backends.command:CommandBackend"
 serial_console = "embedmcp.bench.backends.serial_console:SerialConsoleBackend"
+probe-rs = "embedmcp.bench.backends.probe_rs:ProbeRsBackend"
+openocd = "embedmcp.bench.backends.openocd:OpenOcdBackend"
 
 [project.entry-points."embedmcp.api_providers"]
 yaml = "embedmcp.device.api.providers.yaml_provider:YamlApiProvider"

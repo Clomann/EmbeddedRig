@@ -14,6 +14,7 @@ from typing import Any
 
 from embedmcp.bench.capabilities import CAPABILITY_INTERFACES
 from embedmcp.core.config.loader import load_profiles
+from embedmcp.core.config.models import CapabilitySpec
 from embedmcp.core.errors import (
     BuildFailed,
     ConfigError,
@@ -346,8 +347,8 @@ class Lab:
         if sel.implementation is None:
             raise NoDriverAvailable(base_kind, sel.rejections)
         impl = sel.implementation
-        res_name, resource = rt.target.resource(base.resource) if base.resource else (None, None)
-        config = {**base.params, "resource": resource.model_dump() if resource else None}
+        res_name = rt.target.profile.resource_name(base.resource) if base.resource else None
+        config = _capability_config(rt.target, base)
         session = rt.sessions.get_or_create((impl.name, res_name or base_kind), lambda: impl.cls(config, self.ctx))
         return session.capability(kind)
 
@@ -462,7 +463,7 @@ class Lab:
         spec = t.profile.capabilities[kind]
         group = _CAPABILITY_GROUPS.get(kind, "backends")
         resource = t.resource(spec.resource)[1] if spec.resource else None
-        config = {**spec.params, "resource": resource.model_dump() if resource else None}
+        config = _capability_config(t, spec)
         return self.factory.select(
             group,
             kind=kind if group == "backends" else None,
@@ -507,3 +508,13 @@ def _file_artifact(name: str, path: Path) -> Artifact:
 
 def _skipped(result: Result) -> bool:
     return bool(result.ok and isinstance(result.data, dict) and result.data.get("skipped"))
+
+
+def _capability_config(t: Target, spec: CapabilitySpec) -> dict[str, Any]:
+    """What an implementation receives: its parameters, its bench resource and the board."""
+    resource = t.resource(spec.resource)[1] if spec.resource else None
+    return {
+        **spec.params,
+        "resource": resource.model_dump() if resource else None,
+        "board": t.board.model_dump(include={"mcu", "memory"}) if t.board else None,
+    }
