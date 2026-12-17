@@ -35,4 +35,10 @@ class Console(ABC):
 
     @abstractmethod
     def expect(self, pattern: str, timeout: float, since: int | None = None) -> ExpectMatch:
-        """Wait for regex ``pattern``; raise ``ExpectMismatch`` with the output tail on timeout."""
+        """Wait for regex ``pattern`` in output after ``since`` (``None``: after the previous
+        match); raise ``ExpectMismatch`` with the output tail on timeout."""
+
+    @property
+    def cursor(self) -> int:
+        """Cursor at the end of the output received so far."""
+        return self.read().end

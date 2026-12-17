@@ -19,7 +19,7 @@ serial = ["pyserial>=3.5"]
 http = ["httpx>=0.27", "zeroconf>=0.130"]
 saleae = ["logic2-automation>=1.0"]
 scpi = ["pyvisa>=1.13", "pyvisa-py>=0.7"]
-dev = ["pytest>=8.0", "import-linter>=2.0", "ruff>=0.5"]
+dev = ["pytest>=8.0", "import-linter>=2.0", "ruff>=0.5", "pyserial>=3.5"]
 
 [project.scripts]
 embedmcp = "embedmcp.frontends.cli.main:main"
@@ -35,6 +35,7 @@ embedmcp = "embedmcp.frontends.pytest_plugin.plugin"
 [project.entry-points."embedmcp.backends"]
 dummy = "embedmcp.bench.backends.dummy:DummyBackend"
 command = "embedmcp.bench.backends.command:CommandBackend"
+serial_console = "embedmcp.bench.backends.serial_console:SerialConsoleBackend"
 
 [project.entry-points."embedmcp.api_providers"]
 yaml = "embedmcp.device.api.providers.yaml_provider:YamlApiProvider"

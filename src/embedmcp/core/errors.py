@@ -36,6 +36,12 @@ class UnknownTarget(EmbedMCPError):
     code = "unknown_target"
 
 
+class InvalidArgument(EmbedMCPError):
+    """A caller passed an argument that cannot be used (e.g. a malformed regex)."""
+
+    code = "invalid_argument"
+
+
 class NotSupported(EmbedMCPError):
     """The target or implementation does not offer the requested operation."""
 
