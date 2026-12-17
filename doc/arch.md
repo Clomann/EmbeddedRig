@@ -21,7 +21,8 @@ drawio -x -f png -s 2 -b 10 -o doc/images/architecture.png doc/images/architectu
 ## Extension points
 
 Factories choose every implementation from the YAML profiles, the host OS and what is
-available. New backends, transports, protocols, API providers and updaters register as Python
+available. In the diagram, each green bar is a factory, and the stack of cards below it holds the
+interchangeable implementations it chooses from, several per layer and one per target or tool. New backends, transports, protocols, API providers and updaters register as Python
 entry points. Adding a board, tool or interface is new configuration and possibly a plugin; the
 core and the MCP tools don't change.
 
