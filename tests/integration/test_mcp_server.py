@@ -26,8 +26,7 @@ def test_describe_dummy_target(mcp):
     # not implemented yet: the factory says why
     assert caps["update"]["selected"] is None
     assert caps["update"]["rejected"][0]["reason"].startswith("not installed")
-    assert d["interfaces"]["rest"]["usable"]
-    assert "transport 'serial' unavailable" in d["interfaces"]["test_api"]["problem"]
+    assert d["interfaces"]["rest"]["usable"] and d["interfaces"]["test_api"]["usable"]
     assert {o["name"] for o in d["operations"]} == {"get_version", "get_status", "set_mode", "measurement"}
     assert d["default_interface"] == "rest"
 

@@ -28,6 +28,8 @@ class TargetRuntime:
         self.expect_end = 0  # end of the last console_expect match
         self.read_end: int | None = None  # end of the last console_read
         self.state: str | None = None  # state reached by ensure_state, until the next action
+        self.event_end: dict[str, int] = {}  # interface -> cursor after the last device_events
+        self.raw_end: dict[str, int] = {}  # interface -> cursor after the last iface_receive
 
     def close(self) -> list[str]:
         """Close every session, then release the lease; return close errors."""

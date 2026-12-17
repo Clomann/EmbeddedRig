@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -18,7 +19,11 @@ from embedmcp.simulators.dummy_device import DummyDeviceSimulator
 
 @pytest.fixture
 def sim():
+    """A running simulator whose app has booted."""
     with DummyDeviceSimulator() as s:
+        deadline = time.monotonic() + 3
+        while not s.device.running and time.monotonic() < deadline:
+            time.sleep(0.01)
         yield s
 
 

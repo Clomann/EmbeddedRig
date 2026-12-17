@@ -4,6 +4,7 @@ against the operation schemas from the API profile."""
 from __future__ import annotations
 
 import shutil
+import time
 
 import yaml
 from helpers import REPO_PROFILES
@@ -64,3 +65,49 @@ def test_answer_that_breaks_the_result_schema(env, state_dir, tmp_path):
         assert "does not match '^1\\\\.'" in out.summary
     finally:
         lab.close()
+
+
+def call(mcp, op: str, via: str, **args) -> dict:
+    return result(mcp("device_call", target="dummy-device", op=op, via=via, **({"args": args} if args else {})))
+
+
+def test_rest_and_serial_test_api_agree(mcp):
+    """A/B over interfaces: the same operations give the same typed results."""
+    assert call(mcp, "get_version", "rest") == call(mcp, "get_version", "test_api") == {"fw": "0.9.0", "hw": 1}
+
+    for setter, reader in (("rest", "test_api"), ("test_api", "rest")):
+        mode = "measure" if setter == "rest" else "sleep"
+        assert call(mcp, "set_mode", setter, mode=mode) is None
+        a, b = call(mcp, "get_status", reader), call(mcp, "get_status", setter)
+        assert a.pop("uptime_s") <= b.pop("uptime_s")
+        assert a == b == {"mode": mode, "temp_c": 21, "hum_pct": 40}
+
+    ifaces = mcp("device_interfaces", target="dummy-device")["data"]["interfaces"]
+    assert ifaces["rest"]["reachable"] is True and ifaces["test_api"]["open"] is True
+
+
+def test_events_and_raw_serial_access(mcp):
+    first = mcp("device_events", target="dummy-device", op="measurement")
+    assert first["data"]["via"] == "test_api" and first["data"]["events"] == []
+
+    call(mcp, "set_mode", "rest", mode="measure")
+    time.sleep(0.7)
+    # replies still parse while events arrive in between
+    assert call(mcp, "get_status", "test_api")["mode"] == "measure"
+    events = mcp("device_events", target="dummy-device", op="measurement")["data"]["events"]
+    assert len(events) >= 2 and events[0]["data"] == {"temp": 21, "hum": 40}
+    assert [e["cursor"] for e in events] == list(range(events[0]["cursor"], events[0]["cursor"] + len(events)))
+    call(mcp, "set_mode", "rest", mode="idle")
+    time.sleep(0.3)
+    later = mcp("device_events", target="dummy-device")["data"]["events"]
+    assert all(e["cursor"] > events[-1]["cursor"] for e in later)  # only new ones
+    assert mcp("device_events", target="dummy-device")["data"]["events"] == []  # quiet in idle mode
+
+    # raw access: try a command the profile does not declare
+    mcp("iface_receive", target="dummy-device", iface="test_api", timeout=0)
+    sent = mcp("iface_send", target="dummy-device", iface="test_api", data="6d6f6465207475726266f0d0a", hex=True)
+    assert sent["error"]["code"] == "invalid_argument"  # odd-length hex
+    mcp("iface_send", target="dummy-device", iface="test_api", data="mode turbo\r\n")
+    got = mcp("iface_receive", target="dummy-device", iface="test_api", timeout=1)["data"]["text"]
+    assert got.startswith("ERR 2 invalid mode 'turbo'\r\n")
+    assert mcp("iface_send", target="dummy-device", iface="rest", data="x")["error"]["code"] == "not_supported"

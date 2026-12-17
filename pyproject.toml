@@ -42,9 +42,11 @@ openocd = "embedmcp.bench.backends.openocd:OpenOcdBackend"
 
 [project.entry-points."embedmcp.transports"]
 http = "embedmcp.device.transports.http:HttpTransport"
+serial = "embedmcp.device.transports.serial:SerialTransport"
 
 [project.entry-points."embedmcp.protocols"]
 rest-json = "embedmcp.device.protocols.rest_json:RestJsonProtocol"
+text-commands = "embedmcp.device.protocols.text_commands:TextCommandsProtocol"
 
 [project.entry-points."embedmcp.api_providers"]
 yaml = "embedmcp.device.api.providers.yaml_provider:YamlApiProvider"

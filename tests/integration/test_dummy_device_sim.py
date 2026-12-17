@@ -28,6 +28,7 @@ def probe(port: int, **req) -> dict:
 
 def test_boot_flash_shell_and_bad_image(sim):
     con = Pty(sim.env()["DUMMY_DEVICE_CONSOLE_PTY"])
+    assert probe(sim.probe.port, cmd="reset", kind="hard")["ok"]
     con.expect(r"dummy-device ready \(fw 0\.9\.0\)")
 
     # A/B: flash a new build, the boot log and the shell report the new version
@@ -122,7 +123,6 @@ def http(sim, method: str, path: str, body: dict | None = None) -> tuple[int, di
 
 
 def test_rest_and_test_api_share_the_app_state(sim):
-    Pty(sim.env()["DUMMY_DEVICE_CONSOLE_PTY"]).expect("ready")
     api = Pty(sim.env()["DUMMY_DEVICE_API_PTY"])
 
     assert http(sim, "GET", "/api/version") == (200, {"firmware": "0.9.0", "hw_rev": 1})

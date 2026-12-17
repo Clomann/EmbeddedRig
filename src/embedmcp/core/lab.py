@@ -36,7 +36,7 @@ from embedmcp.core.progress import report as report_progress
 from embedmcp.core.resources import probe_resource
 from embedmcp.core.results import Artifact, Result
 from embedmcp.core.runtime import TargetRuntime
-from embedmcp.core.schema import check_result, validate_args
+from embedmcp.core.schema import check_result, coerce, validate_args
 from embedmcp.core.states import parse_step
 from embedmcp.core.target import Target, TargetRegistry
 from embedmcp.device.api.bindings import resolve_binding
@@ -497,6 +497,64 @@ class Lab:
         reachable = [k for k, v in out.items() if v["reachable"]]
         summary = f"{name}: {len(reachable)}/{len(out)} interface(s) reachable ({', '.join(reachable) or 'none'})"
         return Result.success(summary, {"interfaces": out, "default": rt.target.profile.default_interface})
+
+    @_target_op
+    def device_events(
+        self, name: str, op: str | None = None, via: str | None = None, since: int | None = None
+    ) -> Result:
+        """Events the device sent on its own (e.g. measurements), after cursor ``since``
+        (default: since the previous call). Collecting starts when the interface is opened:
+        by the first call, or by any operation on that interface."""
+        rt = self._runtime(name)
+        t = rt.target
+        events_ops = {o.name: o for o in (t.api.operations.values() if t.api else []) if o.kind is OperationKind.EVENT}
+        if op is not None:
+            operation = self._operation(t, op)
+            if operation.kind is not OperationKind.EVENT:
+                raise InvalidArgument(f"'{op}' is not an event", available=sorted(events_ops))
+            iface = resolve_binding(operation, via, t.profile.default_interface)[0]
+        else:
+            ifaces = sorted({i for o in events_ops.values() for i in o.bindings if i in t.profile.interfaces})
+            if via is None and not ifaces:
+                raise NotSupported(f"{name} declares no events on any interface")
+            iface = via or ifaces[0]
+        events, end = self._interface(rt, iface).protocol.events(rt.event_end.get(iface) if since is None else since)
+        rt.event_end[iface] = end
+        out = []
+        for e in events:
+            if op is not None and e.name != op:
+                continue
+            schema = events_ops[e.name].result if e.name in events_ops else None
+            data = coerce(e.data, schema) if schema else e.data
+            out.append({"name": e.name, "data": data, "cursor": e.cursor, "time": e.timestamp})
+        return Result.success(f"{name}: {len(out)} event(s) via {iface}", {"via": iface, "events": out, "end": end})
+
+    @_target_op
+    def iface_send(self, name: str, iface: str, data: str, hex: bool = False) -> Result:
+        """Raw bytes on a stream interface (``data`` as text, or as hex with ``hex``)."""
+        protocol = self._stream_protocol(self._runtime(name), iface)
+        try:
+            payload = bytes.fromhex(data) if hex else data.encode()
+        except ValueError as exc:
+            raise InvalidArgument(f"not hex: {exc}") from exc
+        protocol.raw_send(payload)
+        return Result.success(f"{name}: sent {len(payload)} byte(s) on {iface}", {"bytes": len(payload)})
+
+    @_target_op
+    def iface_receive(self, name: str, iface: str, timeout: float = 1.0, since: int | None = None) -> Result:
+        """Raw text received on a stream interface after cursor ``since`` (default: since the
+        previous receive); waits up to ``timeout`` for something to arrive."""
+        rt = self._runtime(name)
+        protocol = self._stream_protocol(rt, iface)
+        text, start, end = protocol.raw_read(rt.raw_end.get(iface) if since is None else since, timeout)
+        rt.raw_end[iface] = end
+        return Result.success(f"{name}: {len(text)} character(s) on {iface}", {"text": text, "start": start, "end": end})
+
+    def _stream_protocol(self, rt: TargetRuntime, iface: str) -> Any:
+        protocol = self._interface(rt, iface).protocol
+        if not hasattr(protocol, "raw_send"):
+            raise NotSupported(f"interface '{iface}' has no raw stream access")
+        return protocol
 
     @_target_op
     def http_request(self, name: str, iface: str, method: str, path: str, body: Any = None) -> Result:

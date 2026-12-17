@@ -22,6 +22,27 @@ def register(server: MCPServer, lab: Lab) -> None:
         return lab.device_call(target, op, args, via).to_dict()
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    def device_events(
+        target: str, op: str | None = None, via: str | None = None, since: int | None = None
+    ) -> dict[str, Any]:
+        """Read events the device sent on its own (e.g. 'measurement'), after cursor ``since``
+        (default: since the previous call). Collecting starts when the interface opens, so
+        call it once before the events you want to see."""
+        return lab.device_events(target, op, via, since).to_dict()
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    def iface_send(target: str, iface: str, data: str, hex: bool = False) -> dict[str, Any]:
+        """Send raw text (or hex bytes) on a stream interface such as a serial test API, to
+        explore commands the API profile does not declare yet. Include the line ending."""
+        return lab.iface_send(target, iface, data, hex).to_dict()
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    def iface_receive(target: str, iface: str, timeout: float = 1.0, since: int | None = None) -> dict[str, Any]:
+        """Read raw text from a stream interface: everything after cursor ``since`` (default:
+        since the previous receive), waiting up to ``timeout`` seconds for something."""
+        return lab.iface_receive(target, iface, timeout, since).to_dict()
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     def device_interfaces(target: str) -> dict[str, Any]:
         """Open the target's device interfaces and report for each whether the device answers
         (health check for HTTP, an open port for serial)."""
