@@ -1,0 +1,63 @@
+"""``embedmcp-dummy-device``: run the simulator, or build a dummy firmware image."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+from pathlib import Path
+
+from embedmcp.simulators.dummy_device import FACTORY_VERSION, DummyDeviceSimulator
+from embedmcp.simulators.dummy_device.image import build_image
+
+DEFAULT_PROBE_PORT = 4555
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="embedmcp-dummy-device", description=__doc__)
+    sub = p.add_subparsers(dest="command")
+    run = sub.add_parser("run", help="run the simulator (default)")
+    run.add_argument("--probe-port", type=int, default=DEFAULT_PROBE_PORT, help="0: any free port")
+    run.add_argument("--fw-version", default=FACTORY_VERSION, help="version of the factory image")
+    run.add_argument("--env-file", type=Path, help="also write the environment variables here")
+    image = sub.add_parser("image", help="build a dummy firmware image")
+    image.add_argument("--out", type=Path, required=True)
+    image.add_argument(
+        "--version",
+        default=os.environ.get("DUMMY_FW_VERSION", "1.0.0"),
+        help="firmware version (default: $DUMMY_FW_VERSION or 1.0.0)",
+    )
+    image.add_argument("--size", type=int, default=16 * 1024)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    if args.command == "image":
+        try:
+            data = build_image(args.version, args.size)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_bytes(data)
+        print(f"wrote {args.out} (fw {args.version}, {len(data)} bytes)")
+        return 0
+
+    probe_port = getattr(args, "probe_port", DEFAULT_PROBE_PORT)
+    fw_version = getattr(args, "fw_version", FACTORY_VERSION)
+    with DummyDeviceSimulator(probe_port=probe_port, fw_version=fw_version) as sim:
+        lines = [f"export {k}={v}" for k, v in sim.env().items()]
+        print("\n".join(lines), flush=True)
+        if getattr(args, "env_file", None):
+            args.env_file.write_text("\n".join(lines) + "\n")
+        try:
+            while True:
+                time.sleep(3600)
+        except KeyboardInterrupt:
+            return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

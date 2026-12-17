@@ -23,6 +23,7 @@ dev = ["pytest>=8.0", "import-linter>=2.0", "ruff>=0.5"]
 
 [project.scripts]
 embedmcp = "embedmcp.frontends.cli.main:main"
+embedmcp-dummy-device = "embedmcp.simulators.dummy_device.cli:main"
 
 [project.entry-points.pytest11]
 embedmcp = "embedmcp.frontends.pytest_plugin.plugin"
