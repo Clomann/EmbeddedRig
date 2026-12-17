@@ -45,6 +45,21 @@ embedmcp registry                 # installed implementations
 embedmcp serve                    # MCP server on stdio
 ```
 
+Driving a target (here the dummy device; start `embedmcp-dummy-device` and export what it
+prints first):
+
+```sh
+embedmcp ensure-state dummy-device app                     # build, flash if needed, reset, wait for boot
+embedmcp console dummy-device send version --expect 'fw=\S+'
+embedmcp build dummy-device --variant v2
+embedmcp flash dummy-device                                # the last build's image
+embedmcp reset dummy-device --expect 'ready \(fw 2\.0\.0\)'
+embedmcp console dummy-device read --duration 2
+```
+
+Each command leases the target while it runs; it fails with `target_busy` while an MCP
+session holds the target. `--json` prints the full result.
+
 ## Connect an MCP client
 
 `embedmcp serve` is an MCP server on stdio and works with any MCP client. Most clients take a

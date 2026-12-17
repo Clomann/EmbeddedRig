@@ -1,10 +1,17 @@
-"""embedmcp command-line entry point."""
+"""embedmcp command-line entry point.
+
+Each run is its own process: it leases the target for the duration of the command and
+releases it at exit, so a command fails with ``target_busy`` while an MCP session holds the
+target. Steps that depend on each other (send then expect, reset then wait for the banner)
+are options of one command.
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 from embedmcp import __version__
@@ -29,7 +36,42 @@ def _parser() -> argparse.ArgumentParser:
     status = sub.add_parser("bench-status", help="check bench resources")
     status.add_argument("bench", nargs="?")
     sub.add_parser("registry", help="list installed implementations")
+
+    build = sub.add_parser("build", help="build the target's firmware")
+    build.add_argument("target")
+    build.add_argument("--variant")
+    flash = sub.add_parser("flash", help="flash an image (default: the last build's)")
+    flash.add_argument("target")
+    flash.add_argument("--image", help="artifact name or file path")
+    flash.add_argument("--erase", action="store_true", help="erase the whole flash first (needs safety allow)")
+    flash.add_argument("--no-verify", dest="verify", action="store_false")
+    reset = sub.add_parser("reset", help="reset the target, optionally wait for console output")
+    reset.add_argument("target")
+    reset.add_argument("--kind", choices=["hard", "soft", "halt"], default="hard")
+    _expect_options(reset)
+    state = sub.add_parser("ensure-state", help="bring the target into a named state")
+    state.add_argument("target")
+    state.add_argument("state")
+    state.add_argument("--force", action="store_true", help="run the steps even if the state was reached")
+
+    console = sub.add_parser("console", help="send to, read or wait on the target's console")
+    console.add_argument("target")
+    actions = console.add_subparsers(dest="action", required=True)
+    send = actions.add_parser("send", help="send a line, optionally wait for the reply")
+    send.add_argument("data")
+    send.add_argument("--no-newline", dest="newline", action="store_false")
+    _expect_options(send)
+    expect = actions.add_parser("expect", help="wait for a pattern in new output")
+    expect.add_argument("pattern")
+    expect.add_argument("--timeout", type=float, default=5.0)
+    read = actions.add_parser("read", help="print what the console sends during a while")
+    read.add_argument("--duration", type=float, default=1.0)
     return p
+
+
+def _expect_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--expect", metavar="PATTERN", help="then wait for this regex on the console")
+    p.add_argument("--timeout", type=float, default=5.0, help="for --expect (default: 5 s)")
 
 
 def _print(result: Result, as_json: bool) -> int:
@@ -53,13 +95,51 @@ def main(argv: list[str] | None = None) -> int:
         run(profiles, args.transport)
         return 0
     lab = Lab(profiles)
+    try:
+        return _run(lab, args)
+    finally:
+        lab.close()
+
+
+def _run(lab: Lab, args: argparse.Namespace) -> int:
+    out = args.json
     if args.command == "targets":
-        return _print(lab.list_targets(), args.json)
+        return _print(lab.list_targets(), out)
     if args.command == "describe":
-        return _print(lab.describe_target(args.target), args.json)
+        return _print(lab.describe_target(args.target), out)
     if args.command == "bench-status":
-        return _print(lab.bench_status(args.bench), args.json)
-    return _print(lab.registry_info(), args.json)
+        return _print(lab.bench_status(args.bench), out)
+    if args.command == "registry":
+        return _print(lab.registry_info(), out)
+    if args.command == "build":
+        return _print(lab.build(args.target, args.variant), out)
+    if args.command == "flash":
+        return _print(lab.flash(args.target, args.image, args.erase, args.verify), out)
+    if args.command == "ensure-state":
+        return _print(lab.ensure_state(args.target, args.state, args.force), out)
+    if args.command == "reset":
+        return _then_expect(lab, args, lab.reset(args.target, args.kind))
+    if args.action == "send":
+        return _then_expect(lab, args, lab.console_send(args.target, args.data, args.newline))
+    if args.action == "expect":
+        lab.console_read(args.target)  # open the console; wait for output from now on
+        return _print(lab.console_expect(args.target, args.pattern, args.timeout), out)
+    first = lab.console_read(args.target)
+    if not first.ok:
+        return _print(first, out)
+    time.sleep(args.duration)
+    result = lab.console_read(args.target)
+    if out or not result.ok:
+        return _print(result, out)
+    print(str(first.data["text"]) + str(result.data["text"]), end="")
+    return 0
+
+
+def _then_expect(lab: Lab, args: argparse.Namespace, result: Result) -> int:
+    if not result.ok or not args.expect:
+        return _print(result, args.json)
+    _print(result, args.json)
+    return _print(lab.console_expect(args.target, args.expect, args.timeout), args.json)
 
 
 if __name__ == "__main__":
