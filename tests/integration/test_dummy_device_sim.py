@@ -8,7 +8,10 @@ import hashlib
 import json
 import socket
 import subprocess
+import urllib.error
+import urllib.request
 
+import pytest
 from helpers import Pty
 
 from embedmcp.bench.backends.dummy import DummyBackend
@@ -105,3 +108,43 @@ def test_fake_tools_flash_through_the_probe_port(sim, tmp_path):
     assert run("openocd", "-f", "x.cfg", "-c", "bogus").stderr.strip() == 'Error: invalid command name "bogus"'
     calls = [json.loads(line) for line in (bindir / "calls.jsonl").read_text().splitlines()]
     assert [c["tool"] for c in calls] == ["probe-rs"] * 3 + ["openocd"] * 2
+
+
+def http(sim, method: str, path: str, body: dict | None = None) -> tuple[int, dict | None]:
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"http://127.0.0.1:{sim.rest.port}{path}", data=data, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            raw = resp.read()
+            return resp.status, json.loads(raw) if raw else None
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read())
+
+
+def test_rest_and_test_api_share_the_app_state(sim):
+    Pty(sim.env()["DUMMY_DEVICE_CONSOLE_PTY"]).expect("ready")
+    api = Pty(sim.env()["DUMMY_DEVICE_API_PTY"])
+
+    assert http(sim, "GET", "/api/version") == (200, {"firmware": "0.9.0", "hw_rev": 1})
+    api.send("version\r\n")
+    api.expect(r"^fw=0\.9\.0 hw=1\r\n> ")
+
+    # a mode set over REST shows over serial, and measure mode sends events
+    assert http(sim, "PUT", "/api/mode", {"mode": "measure"}) == (204, None)
+    api.send("status\r\n")
+    api.expect(r"mode=measure uptime_s=\d+ temp_c=21 hum_pct=40\r\n> ")
+    api.expect(r"EVT meas t=21 h=40\r\n")
+    api.send("mode idle\r\n")
+    api.expect(r"OK\r\n> ")
+    assert http(sim, "GET", "/api/status")[1]["mode"] == "idle"
+
+    assert http(sim, "PUT", "/api/mode", {"mode": "turbo"}) == (400, {"error": "invalid mode 'turbo'"})
+    api.send("mode turbo\r\n")
+    api.expect(r"ERR 2 invalid mode 'turbo'\r\n> ")
+    api.send("fly\r\n")
+    api.expect(r"ERR 1 unknown command 'fly'")
+
+    # a halted device does not answer
+    probe(sim.probe.port, cmd="halt")
+    with pytest.raises((urllib.error.URLError, ConnectionError)):
+        http(sim, "GET", "/api/health")

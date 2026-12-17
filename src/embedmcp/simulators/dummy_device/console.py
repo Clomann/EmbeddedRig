@@ -7,34 +7,13 @@ with ``\\r\\n``; the prompt is ``"> "``. Unknown commands answer ``ERR 1 ...``.
 from __future__ import annotations
 
 from embedmcp.simulators.dummy_device.device import HW_REVISION, DummyDevice
-from embedmcp.simulators.dummy_device.pty_port import PtyPort
+from embedmcp.simulators.dummy_device.text_shell import LineShell
 
 COMMANDS = ("help", "version", "status", "reboot")
 
 
-class ConsoleShell:
-    def __init__(self, port: PtyPort | None = None) -> None:
-        self.port = port or PtyPort(self._on_input)
-        self.device: DummyDevice | None = None
-        self._line = b""
-
-    def write(self, text: str) -> None:
-        self.port.write(text.encode())
-
-    def _on_input(self, data: bytes) -> None:
-        for byte in data:
-            ch = bytes([byte])
-            if ch in (b"\r", b"\n"):
-                line, self._line = self._line, b""
-                if line or ch == b"\r":
-                    self._handle(line.decode(errors="replace").strip())
-            else:
-                self._line += ch
-
-    def _handle(self, line: str) -> None:
-        dev = self.device
-        if dev is None or dev.state != "running":
-            return  # nothing listens while booting, halted or in the bootloader
+class ConsoleShell(LineShell):
+    def handle(self, dev: DummyDevice, line: str) -> None:
         if not line:
             self.write("> ")
             return

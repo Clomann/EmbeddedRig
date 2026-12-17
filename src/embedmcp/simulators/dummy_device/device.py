@@ -16,6 +16,8 @@ from embedmcp.simulators.dummy_device.image import ImageInfo, parse_image
 
 BOOTLOADER = "dummy bootloader 0.1"
 HW_REVISION = 1
+MODES = ("idle", "measure", "sleep")
+SENSORS = {"temp_c": 21, "hum_pct": 40}  # constant, so tests can compare interfaces
 
 
 class DummyDevice:
@@ -30,6 +32,7 @@ class DummyDevice:
         self.boot_error: str | None = None
         self.boots = 0
         self._booted_at = 0.0
+        self.mode = "idle"  # application state, back to idle on every boot
 
     # -- probe operations ------------------------------------------------------------
     def flash(self, data: bytes) -> None:
@@ -79,6 +82,19 @@ class DummyDevice:
                 "flash_bytes": len(self.flash_data),
             }
 
+    # -- application (what the REST API and the test API expose) -----------------------
+    @property
+    def running(self) -> bool:
+        return self.state == "running"
+
+    def set_mode(self, mode: str) -> None:
+        if mode not in MODES:
+            raise ValueError(f"invalid mode '{mode}'")
+        self.mode = mode
+
+    def status(self) -> dict[str, Any]:
+        return {"mode": self.mode, "uptime_s": int(self.uptime()), **SENSORS}
+
     def uptime(self) -> float:
         return time.monotonic() - self._booted_at if self.state == "running" else 0.0
 
@@ -124,6 +140,7 @@ class DummyDevice:
         with self._lock:
             if generation == self._generation:
                 self.image, self.boot_error = image, None
+                self.mode = "idle"
                 self.state = "running"
                 self._booted_at = time.monotonic()
                 self._write("> ")

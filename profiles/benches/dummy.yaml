@@ -5,6 +5,6 @@ resources:
   probe:    { type: debug_probe, backend: dummy, host: 127.0.0.1, port: "${DUMMY_DEVICE_PROBE_PORT:-4555}" }
   uart-con: { type: serial_port, path: "${DUMMY_DEVICE_CONSOLE_PTY}" }   # set by the simulator launcher
   uart-api: { type: serial_port, path: "${DUMMY_DEVICE_API_PTY}" }
-  dut-net:  { type: network_endpoint, host: 127.0.0.1, port: 8080 }
+  dut-net:  { type: network_endpoint, host: 127.0.0.1, port: "${DUMMY_DEVICE_HTTP_PORT:-8080}" }
   la:       { type: logic_analyzer, backend: dummy }
   scope:    { type: oscilloscope, backend: dummy }

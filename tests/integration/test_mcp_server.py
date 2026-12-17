@@ -41,10 +41,12 @@ def test_bench_status_sees_the_simulator(mcp, sim):
     res = mcp("bench_status", bench="dummy")["data"]["benches"]["dummy"]
     assert res["probe"]["status"] == "ok"
     assert res["uart-con"]["status"] == "ok"
-    assert res["uart-api"]["status"] == "unresolved"  # the text-command API arrives in M2
+    assert res["uart-api"]["status"] == "ok"
+    assert res["dut-net"]["status"] == "ok"
 
     sim.stop()
     res = mcp("bench_status", bench="dummy")["data"]["benches"]["dummy"]
     assert res["probe"]["status"] == "unavailable" and "not reachable" in res["probe"]["detail"]
+    assert res["dut-net"]["status"] == "unavailable"
     flash = mcp("target_describe", target="dummy-device")["data"]["capabilities"]["flash"]
     assert flash["selected"] is None and "not reachable" in flash["rejected"][0]["reason"]
