@@ -1,9 +1,14 @@
 ---
-name: commit
-description: Commit changes in this repo as Conventional Commits, split into the smallest semantically coherent commits that each build and pass the checks. Use whenever asked to commit, or when a unit of work is finished and should be committed.
+name: commit-notes
+description: Commit rules for this repo (EmbeddedMCP) - Conventional Commits with the repo's scopes, smallest semantically coherent commits that each pass the checks, and how to check them. Use whenever preparing, staging, checking or writing a commit here; together with any personal commit skill, where these rules win for this repo.
 ---
 
-# Commit
+# Commit notes for EmbeddedMCP
+
+Agents may commit in this repo without asking first, once a unit of work is finished and the
+checks pass. Where a personal or global commit skill says otherwise (e.g. "stage only"), this
+file wins here. Never rewrite history that was pushed, and leave the user's unrelated
+uncommitted work alone.
 
 ## 1. Plan the split
 
@@ -22,14 +27,18 @@ Look at `git status` and `git diff` (staged, unstaged, untracked). Group the cha
 For each group, in order:
 
 1. Stage explicit paths: `git add <paths>` (no interactive `-p`).
-2. Check the staged state alone. Stash everything else, run the checks, restore:
+2. Check the staged state alone, in a scratch worktree (never stash the user's work):
    ```sh
-   git stash push --keep-index --include-untracked -m commit-check
-   .venv/bin/pytest -q && .venv/bin/lint-imports && .venv/bin/ruff check src tests
-   git stash pop
+   REPO=$(pwd); WT=$(mktemp -d)/wt
+   git worktree add --detach "$WT" HEAD
+   git diff --cached --binary | (cd "$WT" && git apply --index)
+   (cd "$WT" && export PYTHONPATH=src && "$REPO"/.venv/bin/pytest -q &&
+     "$REPO"/.venv/bin/lint-imports && "$REPO"/.venv/bin/ruff check src tests)
+   git worktree remove --force "$WT"
    ```
    If `pyproject.toml` entry points changed, run `.venv/bin/pip install -e . -q` first.
    If the checks fail, fix the split (or the code) and repeat. Never commit a failing state.
+   For a new test, show once that it fails without the change it covers.
 3. Commit with the message format below.
 
 ## 3. Message format

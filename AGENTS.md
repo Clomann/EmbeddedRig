@@ -64,6 +64,6 @@ them all.
 
 ## Commits
 
-Follow the commit skill in [.agents/skills/commit/SKILL.md](.agents/skills/commit/SKILL.md):
+Follow the commit skill in [.agents/skills/commit-notes/SKILL.md](.agents/skills/commit-notes/SKILL.md):
 Conventional Commits, smallest semantically coherent change per commit, every commit passes the
 checks above. `.claude/skills` is a symlink to `.agents/skills` for harnesses that look there.
