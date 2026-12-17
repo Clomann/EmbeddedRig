@@ -30,6 +30,13 @@ def _parser() -> argparse.ArgumentParser:
 
     serve = sub.add_parser("serve", help="run the MCP server")
     serve.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
+    serve.add_argument(
+        "--lease-idle",
+        type=float,
+        default=300.0,
+        metavar="SECONDS",
+        help="release a target after this long without operations (default: 300; 0: never)",
+    )
     sub.add_parser("targets", help="list targets")
     describe = sub.add_parser("describe", help="describe a target")
     describe.add_argument("target")
@@ -92,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
 
     profiles = args.profiles or default_profiles_root()
     if args.command == "serve":
-        run(profiles, args.transport)
+        run(profiles, args.transport, args.lease_idle or None)
         return 0
     lab = Lab(profiles)
     try:

@@ -18,8 +18,12 @@ Automation for embedded integration tests. Start with target_list, then target_d
 to see a target's capabilities, device interfaces and operations. Every tool returns
 {ok, summary, data, artifacts, warnings, error}; when a capability has no implementation,
 'rejected' lists the reason for each candidate. The first operation on a target leases it
-for this session; call target_release when done so tests or other sessions can use it.
+for this session; call target_release when done so tests or other sessions can use it. A
+lease is also released after a while without operations on the target (target_describe
+shows how long); the next operation takes it again if nobody else has.
 """
+
+LEASE_IDLE_S = 300.0
 
 
 def default_profiles_root() -> Path:
@@ -37,6 +41,10 @@ def create_server(lab: Lab) -> MCPServer:
 def run(
     profiles: Path | None = None,
     transport: Literal["stdio", "streamable-http"] = "stdio",
+    lease_idle_s: float | None = LEASE_IDLE_S,
 ) -> None:
-    lab = Lab(profiles or default_profiles_root())
-    create_server(lab).run(transport)
+    lab = Lab(profiles or default_profiles_root(), lease_idle_s=lease_idle_s)
+    try:
+        create_server(lab).run(transport)
+    finally:
+        lab.close()

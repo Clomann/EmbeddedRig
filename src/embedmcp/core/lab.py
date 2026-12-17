@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +56,21 @@ def _guarded(fn: Callable[..., Result]) -> Callable[..., Result]:
     return wrapper
 
 
+def _target_op(fn: Callable[..., Result]) -> Callable[..., Result]:
+    """A guarded operation on target ``name``: it keeps the target's lease from going idle."""
+
+    def wrapper(self: Lab, name: str, *args: Any, **kwargs: Any) -> Result:
+        with self._activity(name):
+            try:
+                return fn(self, name, *args, **kwargs)
+            except EmbedMCPError as err:
+                return Result.failure(err)
+
+    wrapper.__name__ = fn.__name__
+    wrapper.__doc__ = fn.__doc__
+    return wrapper
+
+
 class Lab:
     def __init__(
         self,
@@ -64,7 +81,10 @@ class Lab:
         env: Mapping[str, str] | None = None,
         state_dir: Path | None = None,
         holder: str | None = None,
+        lease_idle_s: float | None = None,
     ) -> None:
+        """``lease_idle_s``: release a target's lease and sessions after this long without an
+        operation on it (``None``: keep them until ``release`` or ``close``)."""
         self.profiles_root = Path(profiles_root)
         self.registry = registry or Registry.from_entry_points()
         self.ctx = ctx or HostContext.current()
@@ -75,6 +95,12 @@ class Lab:
         self.holder = holder or f"{Path(sys.argv[0]).name or 'embedmcp'}:{os.getpid()}"
         self._runtimes: dict[str, TargetRuntime] = {}
         self.progress_interval = HEARTBEAT_S
+        self.lease_idle_s = lease_idle_s
+        self._lock = threading.RLock()
+        self._busy: dict[str, int] = {}
+        self._last_used: dict[str, float] = {}
+        self._reaper: threading.Thread | None = None
+        self._closed = threading.Event()
         self.reload()
 
     def reload(self) -> None:
@@ -166,7 +192,7 @@ class Lab:
         return Result.success(f"{total} implementation(s) installed", data, warnings=self._profile_warnings())
 
     # -- build, flash, reset ----------------------------------------------------------
-    @_guarded
+    @_target_op
     def build(self, name: str, variant: str | None = None, *, progress: Progress | None = None) -> Result:
         """Run the target's build; the artifacts become the default image for ``flash``."""
         rt = self._runtime(name)
@@ -191,7 +217,7 @@ class Lab:
         summary = f"{name}: build ok in {report.duration_s:.1f} s ({', '.join(report.artifacts) or 'no artifacts'})"
         return Result.success(summary, data, artifacts=artifacts, warnings=warnings)
 
-    @_guarded
+    @_target_op
     def flash(
         self,
         name: str,
@@ -224,7 +250,7 @@ class Lab:
         summary = f"{name}: flashed {path.name} ({report.bytes_written} bytes, {check})"
         return Result.success(summary, data, warnings=warnings)
 
-    @_guarded
+    @_target_op
     def reset(self, name: str, kind: str = "hard") -> Result:
         """Reset the target: ``hard``, ``soft`` or ``halt`` (stay halted after reset)."""
         if kind not in ("hard", "soft", "halt"):
@@ -239,7 +265,7 @@ class Lab:
         )
 
     # -- console -----------------------------------------------------------------------
-    @_guarded
+    @_target_op
     def console_send(self, name: str, data: str, newline: bool = True) -> Result:
         """Send text; with ``newline`` the profile's ``eol`` (default carriage return) is added."""
         rt = self._runtime(name)
@@ -250,7 +276,7 @@ class Lab:
         console.send(data + (eol if newline else ""))
         return Result.success(f"{name}: sent {len(data)} character(s)", {"console_cursor": rt.console_mark})
 
-    @_guarded
+    @_target_op
     def console_read(self, name: str, since: int | None = None, max_chars: int = 4000) -> Result:
         """Output after cursor ``since`` (default: since the previous read), at most the last
         ``max_chars`` characters."""
@@ -269,7 +295,7 @@ class Lab:
         warnings = [f"{chunk.dropped} character(s) were lost to the buffer limit"] if chunk.dropped else []
         return Result.success(f"{name}: {len(chunk.text)} character(s) of console output", data, warnings=warnings)
 
-    @_guarded
+    @_target_op
     def console_expect(
         self,
         name: str,
@@ -292,7 +318,7 @@ class Lab:
         )
 
     # -- states ------------------------------------------------------------------------
-    @_guarded
+    @_target_op
     def ensure_state(
         self, name: str, state: str, force: bool = False, *, progress: Progress | None = None
     ) -> Result:
@@ -423,9 +449,9 @@ class Lab:
         return path
 
     # -- lifecycle ---------------------------------------------------------------------
-    @_guarded
+    @_target_op
     def acquire(self, name: str) -> Result:
-        """Lease a target and its bench resources for this process until ``release``."""
+        """Lease a target and its bench resources until ``release`` (or the idle timeout)."""
         held = name in self._runtimes
         rt = self._runtime(name)
         verb = "already held" if held else "acquired"
@@ -435,7 +461,8 @@ class Lab:
     def release(self, name: str) -> Result:
         """Close the target's sessions (ports, probes) and release its lease."""
         self.targets.get(name)
-        rt = self._runtimes.pop(name, None)
+        with self._lock:
+            rt = self._runtimes.pop(name, None)
         if rt is None:
             return Result.success(f"{name}: no lease held here", {"released": False})
         errors = rt.close()
@@ -445,20 +472,52 @@ class Lab:
 
     def close(self) -> None:
         """Release every lease and session held by this Lab."""
-        for name in list(self._runtimes):
-            self._runtimes.pop(name).close()
+        self._closed.set()
+        with self._lock:
+            for name in list(self._runtimes):
+                self._runtimes.pop(name).close()
 
     def _runtime(self, name: str) -> TargetRuntime:
         """The target's runtime; takes the lease on first use and keeps it."""
-        rt = self._runtimes.get(name)
-        if rt is None or not rt.lease.active:
-            rt = TargetRuntime(self.targets.get(name), self.leases, self.holder)
-            self._runtimes[name] = rt
-        return rt
+        with self._lock:
+            rt = self._runtimes.get(name)
+            if rt is None or not rt.lease.active:
+                rt = TargetRuntime(self.targets.get(name), self.leases, self.holder)
+                self._runtimes[name] = rt
+                self._start_reaper()
+            return rt
+
+    @contextmanager
+    def _activity(self, name: str) -> Iterator[None]:
+        with self._lock:
+            self._busy[name] = self._busy.get(name, 0) + 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._busy[name] -= 1
+                self._last_used[name] = time.monotonic()
+
+    def _start_reaper(self) -> None:
+        if self.lease_idle_s is None or self._reaper is not None:
+            return
+        self._reaper = threading.Thread(target=self._reap, daemon=True, name="lease-reaper")
+        self._reaper.start()
+
+    def _reap(self) -> None:
+        """Release leases of targets that had no operation for ``lease_idle_s``."""
+        assert self.lease_idle_s is not None
+        while not self._closed.wait(min(1.0, self.lease_idle_s / 4)):
+            now = time.monotonic()
+            with self._lock:
+                for name in list(self._runtimes):
+                    idle = now - self._last_used.get(name, now)
+                    if self._busy.get(name, 0) == 0 and idle >= self.lease_idle_s:
+                        self._runtimes.pop(name).close()
 
     def _lease_info(self, name: str) -> dict[str, Any] | None:
         if name in self._runtimes:
-            return self._runtimes[name].info()
+            return {**self._runtimes[name].info(), "idle_release_s": self.lease_idle_s}
         other = self.leases.holder(f"target:{name}")
         return {**other, "held_here": False} if other is not None else None
 

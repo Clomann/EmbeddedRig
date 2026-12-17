@@ -35,7 +35,8 @@ def register(server: MCPServer, lab: Lab) -> None:
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=True, open_world_hint=False))
     def target_acquire(target: str) -> dict[str, Any]:
         """Lease a target and its bench resources for this session. Operations on a target take
-        the lease automatically; acquire it explicitly to fail fast if someone else holds it."""
+        the lease automatically; acquire it explicitly to fail fast if someone else holds it.
+        The lease is released after the server's idle time without operations on the target."""
         return lab.acquire(target).to_dict()
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=True, open_world_hint=False))
