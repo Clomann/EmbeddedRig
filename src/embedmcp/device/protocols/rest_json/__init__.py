@@ -1,1 +1,72 @@
-"""REST/JSON protocol: method, path, body templates, JSONPath results."""
+"""REST/JSON protocol: an operation is a method, a path and a JSON body template.
+
+Binding keys (all strings may contain ``{arg}``)::
+
+    { method: PUT, path: /api/mode, query: { verbose: "{verbose}" },
+      body: { mode: "{mode}" }, headers: {...}, ok_status: [200, 204],
+      result: $.firmware | { fw: $.firmware, hw: $.hw_rev } }
+
+Without ``ok_status`` any 2xx is success. Without ``result`` the whole JSON answer (or
+``None`` for an empty body) is the result.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.parse
+from typing import Any
+
+from embedmcp.core.errors import DeviceError
+from embedmcp.device.protocols.base import DeviceProtocol
+from embedmcp.device.protocols.templates import extract, fill
+from embedmcp.device.transports.base import RequestTransport
+
+
+class RestJsonProtocol(DeviceProtocol):
+    REQUIRES_TRANSPORT = "request"
+
+    def bind(self, transport: RequestTransport) -> None:
+        self.transport = transport
+
+    def call(self, binding: dict[str, Any], args: dict[str, Any], timeout: float | None = None) -> Any:
+        method = str(binding.get("method", "GET")).upper()
+        path = urllib.parse.quote(str(fill(binding.get("path", "/"), args)), safe="/:@")
+        query = {k: v for k, v in (fill(binding.get("query") or {}, args)).items() if v is not None}
+        if query:
+            path += "?" + urllib.parse.urlencode(query)
+        body = None
+        headers = {str(k): str(v) for k, v in (fill(binding.get("headers") or {}, args)).items()}
+        if "body" in binding:
+            body = json.dumps(fill(binding["body"], args)).encode()
+            headers.setdefault("Content-Type", "application/json")
+        resp = self.transport.request(method, path, body=body, headers=headers, timeout=timeout)
+
+        ok = binding.get("ok_status")
+        if not (resp.status in ok if ok else 200 <= resp.status < 300):
+            raise DeviceError(
+                f"{method} {path} returned HTTP {resp.status}",
+                status=resp.status,
+                body=resp.body.decode(errors="replace")[:2000],
+            )
+        if not resp.body.strip():
+            return None
+        try:
+            data = json.loads(resp.body)
+        except ValueError as exc:
+            raise DeviceError(f"{method} {path}: answer is not JSON", body=resp.body[:500].decode(errors="replace")) from exc
+        return extract(data, binding.get("result"))
+
+    def request(self, method: str, path: str, body: Any = None) -> dict[str, Any]:
+        """Raw request for exploration: any method and path, JSON or text body."""
+        data, headers = None, {}
+        if body is not None:
+            data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+            if not isinstance(body, str):
+                headers["Content-Type"] = "application/json"
+        resp = self.transport.request(method.upper(), path, body=data, headers=headers)
+        text = resp.body.decode(errors="replace")
+        try:
+            parsed: Any = json.loads(text) if text.strip() else None
+        except ValueError:
+            parsed = text
+        return {"status": resp.status, "headers": resp.headers, "body": parsed}

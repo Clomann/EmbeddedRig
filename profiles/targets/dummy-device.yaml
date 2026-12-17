@@ -31,7 +31,7 @@ capabilities:
       check:     { op: get_version, expect: { fw: "{image.version}" } }
 
 interfaces:
-  rest:     { transport: http, resource: dut-net, timeout: 3.0, protocol: rest-json }
+  rest:     { transport: http, resource: dut-net, timeout: 3.0, protocol: rest-json, health: /api/health }
   test_api: { transport: serial, resource: uart-api, baud: 115200, protocol: text-commands,
               eol: "\r\n", echo: false, end: { prompt: '> ' }, error: '^ERR (?P<code>\d+)', timeout: 1.0 }
   default:  rest

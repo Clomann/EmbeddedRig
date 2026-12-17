@@ -10,7 +10,7 @@ from mcp.server.mcpserver import MCPServer
 
 from embedmcp import __version__
 from embedmcp.core.lab import Lab
-from embedmcp.frontends.mcp_server.tools import build_flash, console
+from embedmcp.frontends.mcp_server.tools import build_flash, console, device
 from embedmcp.frontends.mcp_server.tools import target as target_tools
 
 INSTRUCTIONS = """\
@@ -35,6 +35,7 @@ def create_server(lab: Lab) -> MCPServer:
     target_tools.register(server, lab)
     build_flash.register(server, lab)
     console.register(server, lab)
+    device.register(server, lab)
     return server
 
 

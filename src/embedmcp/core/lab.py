@@ -5,6 +5,7 @@ Front ends call ``Lab`` methods and pass the returned ``Result`` through unchang
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import threading
@@ -16,7 +17,7 @@ from typing import Any
 
 from embedmcp.bench.capabilities import CAPABILITY_INTERFACES
 from embedmcp.core.config.loader import load_profiles
-from embedmcp.core.config.models import CapabilitySpec
+from embedmcp.core.config.models import CapabilitySpec, InterfaceSpec
 from embedmcp.core.errors import (
     BuildFailed,
     ConfigError,
@@ -28,14 +29,18 @@ from embedmcp.core.errors import (
 )
 from embedmcp.core.factory import Factory, Registry, Selection
 from embedmcp.core.host import HostContext
+from embedmcp.core.interfaces import DeviceInterface
 from embedmcp.core.leases import LeaseManager, default_state_dir
 from embedmcp.core.progress import HEARTBEAT_S, Progress, heartbeat
 from embedmcp.core.progress import report as report_progress
 from embedmcp.core.resources import probe_resource
 from embedmcp.core.results import Artifact, Result
 from embedmcp.core.runtime import TargetRuntime
+from embedmcp.core.schema import check_result, validate_args
 from embedmcp.core.states import parse_step
 from embedmcp.core.target import Target, TargetRegistry
+from embedmcp.device.api.bindings import resolve_binding
+from embedmcp.device.api.operations import Operation, OperationKind
 
 # capability kind -> registry group (everything else is a bench backend)
 _CAPABILITY_GROUPS = {"update": "updaters"}
@@ -448,6 +453,99 @@ class Lab:
         path.write_text(text)
         return path
 
+    # -- device interfaces -------------------------------------------------------------
+    @_target_op
+    def device_call(
+        self,
+        name: str,
+        op: str,
+        args: dict[str, Any] | None = None,
+        via: str | None = None,
+        timeout: float | None = None,
+    ) -> Result:
+        """Run a command or read from the device API on one interface (default: the target's
+        default interface). Arguments and the result are checked against the schemas."""
+        rt = self._runtime(name)
+        operation = self._operation(rt.target, op)
+        if operation.kind not in (OperationKind.COMMAND, OperationKind.READ):
+            raise InvalidArgument(f"'{op}' is an {operation.kind.value} operation; use device_events for events")
+        args = validate_args(operation.args_schema(), args or {}, op)
+        iface, binding = resolve_binding(operation, via, rt.target.profile.default_interface)
+        raw = self._interface(rt, iface).protocol.call(binding, args, timeout)
+        result = check_result(operation.result, raw, op)
+        preview = json.dumps(result, default=str)
+        preview = preview if len(preview) <= 120 else preview[:117] + "..."
+        return Result.success(f"{name}: {op} via {iface}: {preview}", {"op": op, "via": iface, "result": result})
+
+    @_target_op
+    def device_interfaces(self, name: str) -> Result:
+        """Open every device interface and report whether the device answers on it
+        (``reachable``: ``None`` when the interface has no way to tell)."""
+        rt = self._runtime(name)
+        out: dict[str, Any] = {}
+        for iface in rt.target.profile.interfaces:
+            info = self._describe_interface(rt.target, iface)
+            try:
+                opened = self._interface(rt, iface)
+            except EmbedMCPError as err:
+                info.update(open=False, reachable=False, detail=str(err))
+            else:
+                health = getattr(opened.transport, "health", None)
+                reachable, detail = health() if health is not None else (opened.transport.is_open, "")
+                info.update(open=opened.transport.is_open, reachable=reachable, detail=detail)
+            out[iface] = info
+        reachable = [k for k, v in out.items() if v["reachable"]]
+        summary = f"{name}: {len(reachable)}/{len(out)} interface(s) reachable ({', '.join(reachable) or 'none'})"
+        return Result.success(summary, {"interfaces": out, "default": rt.target.profile.default_interface})
+
+    @_target_op
+    def http_request(self, name: str, iface: str, method: str, path: str, body: Any = None) -> Result:
+        """Raw request on a request/response interface, for exploring undocumented behaviour."""
+        rt = self._runtime(name)
+        protocol = self._interface(rt, iface).protocol
+        if not hasattr(protocol, "request"):
+            raise NotSupported(f"interface '{iface}' does not take raw HTTP requests")
+        answer = protocol.request(method, path, body)
+        return Result.success(f"{name}: {method.upper()} {path} via {iface}: HTTP {answer['status']}", answer)
+
+    def _operation(self, t: Target, op: str) -> Operation:
+        ops = t.api.operations if t.api else {}
+        if op not in ops:
+            raise InvalidArgument(f"{t.name} has no device operation '{op}'", available=sorted(ops))
+        return ops[op]
+
+    def _interface(self, rt: TargetRuntime, iface: str) -> DeviceInterface:
+        """Open (or reuse) a device interface: transport and protocol from the factory."""
+        t = rt.target
+        spec = t.profile.interfaces.get(iface)
+        if spec is None:
+            raise NotSupported(f"{t.name} has no interface '{iface}'", available=sorted(t.profile.interfaces))
+
+        def create() -> DeviceInterface:
+            config = _capability_config(t, spec)
+            resource = t.resource(spec.resource)[1] if spec.resource else None
+            rtype = resource.type if resource else None
+            transport = self.factory.create("transports", driver=spec.transport, config=config, resource_type=rtype)
+            protocol = self.factory.create("protocols", driver=spec.protocol, config=config)
+            if getattr(protocol, "REQUIRES_TRANSPORT", transport.KIND) != transport.KIND:
+                raise ConfigError(f"protocol '{spec.protocol}' cannot run on transport '{spec.transport}'")
+            transport.open()
+            try:
+                protocol.bind(transport)
+                events = {
+                    o.name: o.bindings[iface]
+                    for o in (t.api.operations.values() if t.api else [])
+                    if o.kind is OperationKind.EVENT and iface in o.bindings
+                }
+                if events:
+                    protocol.watch(events)
+            except BaseException:
+                transport.close()
+                raise
+            return DeviceInterface(iface, transport, protocol)
+
+        return rt.sessions.get_or_create(("interface", iface), create)
+
     # -- lifecycle ---------------------------------------------------------------------
     @_target_op
     def acquire(self, name: str) -> Result:
@@ -597,7 +695,7 @@ def _skipped(result: Result) -> bool:
     return bool(result.ok and isinstance(result.data, dict) and result.data.get("skipped"))
 
 
-def _capability_config(t: Target, spec: CapabilitySpec) -> dict[str, Any]:
+def _capability_config(t: Target, spec: CapabilitySpec | InterfaceSpec) -> dict[str, Any]:
     """What an implementation receives: its parameters, its bench resource and the board."""
     resource = t.resource(spec.resource)[1] if spec.resource else None
     return {

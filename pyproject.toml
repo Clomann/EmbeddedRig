@@ -9,6 +9,7 @@ description = "Generic MCP server and test library for embedded integration test
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "jsonschema>=4.0",
     "mcp>=2,<3",
     "pydantic>=2.0",
     "pyyaml>=6.0",
@@ -38,6 +39,12 @@ command = "embedmcp.bench.backends.command:CommandBackend"
 serial_console = "embedmcp.bench.backends.serial_console:SerialConsoleBackend"
 probe-rs = "embedmcp.bench.backends.probe_rs:ProbeRsBackend"
 openocd = "embedmcp.bench.backends.openocd:OpenOcdBackend"
+
+[project.entry-points."embedmcp.transports"]
+http = "embedmcp.device.transports.http:HttpTransport"
+
+[project.entry-points."embedmcp.protocols"]
+rest-json = "embedmcp.device.protocols.rest_json:RestJsonProtocol"
 
 [project.entry-points."embedmcp.api_providers"]
 yaml = "embedmcp.device.api.providers.yaml_provider:YamlApiProvider"

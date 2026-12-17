@@ -92,6 +92,18 @@ class BuildFailed(EmbedMCPError):
     code = "build_failed"
 
 
+class DeviceError(EmbedMCPError):
+    """The device answered an operation with an error (HTTP status, ``ERR`` line, no match)."""
+
+    code = "device_error"
+
+
+class ResultInvalid(EmbedMCPError):
+    """The device's answer does not match the operation's result schema."""
+
+    code = "result_invalid"
+
+
 class ToolFailed(EmbedMCPError):
     """An external tool (probe-rs, OpenOCD, ...) failed; ``details`` carries command and output."""
 

@@ -41,6 +41,12 @@ class DeviceProtocol(ABC):
     def call(self, binding: dict[str, Any], args: dict[str, Any], timeout: float | None = None) -> Any:
         """Execute one operation binding and return its decoded result."""
 
-    def events(self, since: int | None = None) -> list[Event]:
-        """Return buffered events after cursor ``since``. Default: no event support."""
-        return []
+    def watch(self, events: dict[str, dict[str, Any]]) -> None:
+        """Collect these events (operation name -> binding) from now on. Default: none."""
+
+    def events(self, since: int | None = None) -> tuple[list[Event], int]:
+        """Buffered events after cursor ``since`` and the cursor after them. Default: none."""
+        return [], 0
+
+    def close(self) -> None:
+        """Stop background work; the transport is closed separately."""

@@ -3,13 +3,20 @@ api: dummy-device
 operations:
   get_version:
     kind: read
-    result: { type: object, properties: { fw: { type: string }, hw: { type: integer } } }
+    result: { type: object, properties: { fw: { type: string }, hw: { type: integer } }, required: [fw, hw] }
     bindings:
       rest:     { method: GET, path: /api/version, result: { fw: $.firmware, hw: $.hw_rev } }
       test_api: { send: "version", parse: 'fw=(?P<fw>\S+) hw=(?P<hw>\d+)' }
   get_status:
     kind: read
-    result: { type: object }
+    result:
+      type: object
+      properties:
+        mode:    { enum: [idle, measure, sleep] }
+        uptime_s: { type: integer }
+        temp_c:  { type: integer }
+        hum_pct: { type: integer }
+      required: [mode, uptime_s, temp_c, hum_pct]
     bindings:
       rest:     { method: GET, path: /api/status, result: $ }
       test_api: { send: "status", parse: key_value }
@@ -21,5 +28,6 @@ operations:
       test_api: { send: "mode {mode}", expect: '^OK' }
   measurement:
     kind: event
+    result: { type: object, properties: { temp: { type: integer }, hum: { type: integer } } }
     bindings:
       test_api: { match: '^EVT meas t=(?P<temp>-?\d+) h=(?P<hum>\d+)' }
