@@ -1,1 +1,92 @@
-"""Typed errors: TargetBusy, NoDriverAvailable, Timeout, ExpectMismatch, SafetyRefused, ..."""
+"""Typed errors: TargetBusy, NoDriverAvailable, Timeout, ExpectMismatch, SafetyRefused, ...
+
+Every error has a stable ``code`` and serializes to a dict, so front ends can report it
+without knowing the concrete type.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any
+
+
+class EmbedMCPError(Exception):
+    """Base class for all errors raised by embedmcp."""
+
+    code = "error"
+
+    def __init__(self, message: str, **details: Any) -> None:
+        super().__init__(message)
+        self.details = details
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"code": self.code, "message": str(self)}
+        if self.details:
+            out["details"] = self.details
+        return out
+
+
+class ConfigError(EmbedMCPError):
+    """A profile is missing, malformed or references something that does not exist."""
+
+    code = "config_error"
+
+
+class UnknownTarget(EmbedMCPError):
+    code = "unknown_target"
+
+
+class NotSupported(EmbedMCPError):
+    """The target or implementation does not offer the requested operation."""
+
+    code = "not_supported"
+
+
+@dataclass(frozen=True)
+class Rejection:
+    """Why the factory did not choose a candidate implementation."""
+
+    name: str
+    reason: str
+
+    def to_dict(self) -> dict[str, str]:
+        return asdict(self)
+
+
+class NoDriverAvailable(EmbedMCPError):
+    """No implementation could be selected; carries one reason per rejected candidate."""
+
+    code = "no_driver_available"
+
+    def __init__(self, what: str, rejections: list[Rejection]) -> None:
+        reasons = "; ".join(f"{r.name}: {r.reason}" for r in rejections) or "no candidates"
+        super().__init__(
+            f"No implementation available for {what} ({reasons})",
+            rejected=[r.to_dict() for r in rejections],
+        )
+        self.what = what
+        self.rejections = rejections
+
+
+class TargetBusy(EmbedMCPError):
+    code = "target_busy"
+
+
+class ResourceUnavailable(EmbedMCPError):
+    code = "resource_unavailable"
+
+
+class OperationTimeout(EmbedMCPError):
+    code = "timeout"
+
+
+class ExpectMismatch(EmbedMCPError):
+    """An expected pattern did not appear; ``details`` carries the output tail."""
+
+    code = "expect_mismatch"
+
+
+class SafetyRefused(EmbedMCPError):
+    """A dangerous operation was refused by the profile's safety settings."""
+
+    code = "safety_refused"
