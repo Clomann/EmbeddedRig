@@ -431,6 +431,14 @@ tests/
 | **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding | Agent can diagnose a HardFault to a source line |
 | **M7** | PSU/DMM/power switch (enables power-fail update tests), safety gating with elicitation, BLE/CAN/USB transports, more updater backends, MCP over HTTP for remote use, Renode sim backend | Full bench automation, remote-capable |
 
+### Status
+
+- **M0** done: `15c045d`..`770447a`.
+- **M1** in progress: simulator console and probe port `e4995f9`, dummy backend on the
+  simulator `edac219`, `command` build `72500cf`, serial console `e8b9c5f`, leases `df837ef`,
+  build/flash/reset/console tools `b9dbb86`, `ensure_state` `ae2626e`. The exit criterion is
+  met. Open: probe-rs and OpenOCD backends with stubbed executables.
+
 The order of M2–M6 is open; it follows what you need first. A real target can be added after any
 milestone: write its profiles (bench resources, board, API bindings, `step-updater` phases) and
 run the same tools and tests against it.
