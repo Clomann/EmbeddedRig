@@ -5,6 +5,8 @@ Front ends call ``Lab`` methods and pass the returned ``Result`` through unchang
 
 from __future__ import annotations
 
+import os
+import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -14,8 +16,10 @@ from embedmcp.core.config.loader import load_profiles
 from embedmcp.core.errors import ConfigError, EmbedMCPError
 from embedmcp.core.factory import Factory, Registry, Selection
 from embedmcp.core.host import HostContext
+from embedmcp.core.leases import LeaseManager, default_state_dir
 from embedmcp.core.resources import probe_resource
 from embedmcp.core.results import Result
+from embedmcp.core.runtime import TargetRuntime
 from embedmcp.core.target import Target, TargetRegistry
 
 # capability kind -> registry group (everything else is a bench backend)
@@ -42,12 +46,17 @@ class Lab:
         registry: Registry | None = None,
         ctx: HostContext | None = None,
         env: Mapping[str, str] | None = None,
+        state_dir: Path | None = None,
+        holder: str | None = None,
     ) -> None:
         self.profiles_root = Path(profiles_root)
         self.registry = registry or Registry.from_entry_points()
         self.ctx = ctx or HostContext.current()
         self.factory = Factory(self.registry, self.ctx)
         self._env = env
+        self.leases = LeaseManager(Path(state_dir or default_state_dir()) / "leases")
+        self.holder = holder or f"{Path(sys.argv[0]).name or 'embedmcp'}:{os.getpid()}"
+        self._runtimes: dict[str, TargetRuntime] = {}
         self.reload()
 
     def reload(self) -> None:
@@ -104,7 +113,7 @@ class Lab:
                 for k, a in t.profile.actions.items()
             },
             "signals": t.profile.wiring,
-            "lease": None,  # leases arrive in M1
+            "lease": self._lease_info(t.name),
         }
         summary = (
             f"{t.name}: {n_caps}/{len(caps)} capabilities and {n_ifaces}/{len(ifaces)} interfaces "
@@ -137,6 +146,46 @@ class Lab:
         data = self.registry.describe()
         total = sum(len(v) for k, v in data.items() if k != "load_errors")
         return Result.success(f"{total} implementation(s) installed", data, warnings=self._profile_warnings())
+
+    # -- lifecycle ---------------------------------------------------------------------
+    @_guarded
+    def acquire(self, name: str) -> Result:
+        """Lease a target and its bench resources for this process until ``release``."""
+        held = name in self._runtimes
+        rt = self._runtime(name)
+        verb = "already held" if held else "acquired"
+        return Result.success(f"{name}: lease {verb} by {self.holder}", rt.info())
+
+    @_guarded
+    def release(self, name: str) -> Result:
+        """Close the target's sessions (ports, probes) and release its lease."""
+        self.targets.get(name)
+        rt = self._runtimes.pop(name, None)
+        if rt is None:
+            return Result.success(f"{name}: no lease held here", {"released": False})
+        errors = rt.close()
+        return Result.success(
+            f"{name}: lease released", {"released": True}, warnings=[f"close: {e}" for e in errors]
+        )
+
+    def close(self) -> None:
+        """Release every lease and session held by this Lab."""
+        for name in list(self._runtimes):
+            self._runtimes.pop(name).close()
+
+    def _runtime(self, name: str) -> TargetRuntime:
+        """The target's runtime; takes the lease on first use and keeps it."""
+        rt = self._runtimes.get(name)
+        if rt is None or not rt.lease.active:
+            rt = TargetRuntime(self.targets.get(name), self.leases, self.holder)
+            self._runtimes[name] = rt
+        return rt
+
+    def _lease_info(self, name: str) -> dict[str, Any] | None:
+        if name in self._runtimes:
+            return self._runtimes[name].info()
+        other = self.leases.holder(f"target:{name}")
+        return {**other, "held_here": False} if other is not None else None
 
     # -- helpers -----------------------------------------------------------------------
     def _describe_capability(self, t: Target, kind: str) -> dict[str, Any]:

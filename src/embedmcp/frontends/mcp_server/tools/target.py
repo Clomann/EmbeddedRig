@@ -30,3 +30,15 @@ def register(server: MCPServer, lab: Lab) -> None:
         """Check which bench resources (ports, endpoints, instruments) are present.
         Omit ``bench`` to check all benches."""
         return lab.bench_status(bench).to_dict()
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=True, open_world_hint=False))
+    def target_acquire(target: str) -> dict[str, Any]:
+        """Lease a target and its bench resources for this session. Operations on a target take
+        the lease automatically; acquire it explicitly to fail fast if someone else holds it."""
+        return lab.acquire(target).to_dict()
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=True, open_world_hint=False))
+    def target_release(target: str) -> dict[str, Any]:
+        """Close the target's ports and probe sessions and release its lease, so other
+        sessions or test runs can use it."""
+        return lab.release(target).to_dict()

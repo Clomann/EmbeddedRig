@@ -16,7 +16,8 @@ INSTRUCTIONS = """\
 Automation for embedded integration tests. Start with target_list, then target_describe
 to see a target's capabilities, device interfaces and operations. Every tool returns
 {ok, summary, data, artifacts, warnings, error}; when a capability has no implementation,
-'rejected' lists the reason for each candidate.
+'rejected' lists the reason for each candidate. The first operation on a target leases it
+for this session; call target_release when done so tests or other sessions can use it.
 """
 
 

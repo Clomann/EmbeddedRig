@@ -7,7 +7,7 @@ import base64
 import json
 import socket
 
-from ptyio import Pty
+from helpers import Pty
 
 from embedmcp.bench.backends.dummy import DummyBackend
 from embedmcp.core.host import HostContext

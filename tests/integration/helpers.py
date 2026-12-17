@@ -1,12 +1,15 @@
-"""Raw pty access for tests, independent of the code under test."""
+"""Shared test helpers: repo paths and raw pty access independent of the code under test."""
 
 from __future__ import annotations
 
 import os
+import pathlib
 import re
 import select
 import time
 import tty
+
+REPO_PROFILES = pathlib.Path(__file__).resolve().parents[2] / "profiles"
 
 
 class Pty:

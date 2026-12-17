@@ -5,17 +5,15 @@ from __future__ import annotations
 
 import asyncio
 import json
-import pathlib
 from collections.abc import Callable
 from typing import Any
 
 import pytest
+from helpers import REPO_PROFILES
 
 from embedmcp.core.lab import Lab
 from embedmcp.frontends.mcp_server.server import create_server
 from embedmcp.simulators.dummy_device import DummyDeviceSimulator
-
-REPO_PROFILES = pathlib.Path(__file__).resolve().parents[2] / "profiles"
 
 
 @pytest.fixture
@@ -31,8 +29,15 @@ def env(sim, tmp_path) -> dict[str, str]:
 
 
 @pytest.fixture
-def lab(env):
-    return Lab(REPO_PROFILES, env=env)
+def state_dir(tmp_path):
+    return tmp_path / "state"
+
+
+@pytest.fixture
+def lab(env, state_dir):
+    lab = Lab(REPO_PROFILES, env=env, state_dir=state_dir, holder="test-lab")
+    yield lab
+    lab.close()
 
 
 @pytest.fixture
