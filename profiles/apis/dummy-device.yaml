@@ -1,0 +1,25 @@
+# Device API of the dummy device. The dummy device simulator implements exactly this.
+api: dummy-device
+operations:
+  get_version:
+    kind: read
+    result: { type: object, properties: { fw: { type: string }, hw: { type: integer } } }
+    bindings:
+      rest:     { method: GET, path: /api/version, result: { fw: $.firmware, hw: $.hw_rev } }
+      test_api: { send: "version", parse: 'fw=(?P<fw>\S+) hw=(?P<hw>\d+)' }
+  get_status:
+    kind: read
+    result: { type: object }
+    bindings:
+      rest:     { method: GET, path: /api/status, result: $ }
+      test_api: { send: "status", parse: key_value }
+  set_mode:
+    kind: command
+    args: { mode: { enum: [idle, measure, sleep] } }
+    bindings:
+      rest:     { method: PUT, path: /api/mode, body: { mode: "{mode}" }, ok_status: [200, 204] }
+      test_api: { send: "mode {mode}", expect: '^OK' }
+  measurement:
+    kind: event
+    bindings:
+      test_api: { match: '^EVT meas t=(?P<temp>-?\d+) h=(?P<hum>\d+)' }

@@ -11,3 +11,14 @@ def test_all_modules_import():
     for name in names:
         importlib.import_module(name)
 
+
+def test_profiles_parse():
+    import pathlib
+
+    import yaml
+
+    root = pathlib.Path(__file__).resolve().parents[2] / "profiles"
+    files = sorted(root.rglob("*.yaml"))
+    assert files
+    for f in files:
+        assert isinstance(yaml.safe_load(f.read_text()), dict), f

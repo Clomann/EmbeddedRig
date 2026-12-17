@@ -1,0 +1,43 @@
+# Dummy target: dummy board on the dummy bench, talking to the dummy device simulator.
+# Draft: the schema is defined in M0 (src/embedmcp/core/config/models.py).
+target: dummy-device
+board: dummy-board
+bench: dummy
+api: dummy-device
+
+capabilities:
+  build:   { driver: command, cmd: "echo dummy build", artifacts: { image_bin: build/dummy.bin } }
+  flash:   { driver: dummy, resource: probe }
+  reset:   { via: flash }
+  console: { driver: serial_console, resource: uart-con, baud: 115200 }
+  update:
+    driver: step-updater
+    interface: rest
+    image: { artifact: image_bin, version_from: build }
+    phases:
+      prepare:   { method: POST, path: /api/fw/begin, body: { size: "{image.size}", crc32: "{image.crc32}" } }
+      upload:    { method: POST, path: /api/fw/data, body: raw, chunk_size: 4096 }
+      verify:    { poll: { method: GET, path: /api/fw/status }, until: '$.state == "verified"',
+                   fail_if: '$.state == "error"', interval: 0.2, timeout: 10 }
+      activate:  { method: POST, path: /api/fw/activate }
+      reconnect: { health: { method: GET, path: /api/health }, down_first: true, timeout: 10 }
+      check:     { op: get_version, expect: { fw: "{image.version}" } }
+
+interfaces:
+  rest:     { transport: http, resource: dut-net, timeout: 3.0, protocol: rest-json }
+  test_api: { transport: serial, resource: uart-api, baud: 115200, protocol: text-commands,
+              eol: "\r\n", echo: false, end: { prompt: '> ' }, error: '^ERR (?P<code>\d+)', timeout: 1.0 }
+  default:  rest
+
+wiring:
+  PWM_OUT: { la: la.ch0, scope: scope.ch1 }
+  VDD:     { scope: scope.ch2 }
+
+states:
+  app:
+    - flash.ensure_image
+    - reset.hard
+    - console.expect: { pattern: 'dummy-device ready', timeout: 5 }
+
+safety:
+  allow: []

@@ -1,0 +1,10 @@
+# Dummy bench: every resource points at the dummy device simulator.
+# Draft: the schema is defined in M0 (src/embedmcp/core/config/models.py).
+bench: dummy
+resources:
+  probe:    { type: debug_probe, backend: dummy }
+  uart-con: { type: serial_port, path: "${DUMMY_DEVICE_CONSOLE_PTY}" }   # set by the simulator launcher
+  uart-api: { type: serial_port, path: "${DUMMY_DEVICE_API_PTY}" }
+  dut-net:  { type: network_endpoint, host: 127.0.0.1, port: 8080 }
+  la:       { type: logic_analyzer, backend: dummy }
+  scope:    { type: oscilloscope, backend: dummy }
