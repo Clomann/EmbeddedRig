@@ -214,7 +214,51 @@ class Lab:
         total = sum(len(v) for k, v in data.items() if k != "load_errors")
         return Result.success(f"{total} implementation(s) installed", data, warnings=self._profile_warnings())
 
-    # -- journal ---------------------------------------------------------------------
+    # -- observation: no lease, no cursor moves, not journaled --------------------------
+    @_guarded
+    def profiles_info(self) -> Result:
+        """The loaded profiles as the core sees them (validated, defaults filled in, ``${VAR}``
+        expanded), each with its source file, plus the problems found while loading."""
+        ps = self.profiles
+
+        def section(folder: str, items: Mapping[str, Any]) -> dict[str, Any]:
+            return {
+                n: {"source": ps.sources.get(f"{folder}/{n}"), "profile": m.model_dump(mode="json")}
+                for n, m in sorted(items.items())
+            }
+
+        data = {
+            "root": str(ps.root),
+            "benches": section("benches", ps.benches),
+            "boards": section("boards", ps.boards),
+            "targets": section("targets", ps.targets),
+            "apis": section("apis", ps.apis),
+            "errors": list(ps.errors),
+            "warnings": list(ps.warnings),
+            "target_problems": dict(ps.target_problems),
+        }
+        counts = ", ".join(f"{len(data[k])} {k}" for k in ("benches", "boards", "targets", "apis"))
+        problems = len(ps.errors) + sum(len(v) for v in ps.target_problems.values())
+        return Result.success(f"{counts} from {ps.root} ({problems} problem(s))", data)
+
+    @_guarded
+    def lease_status(self) -> Result:
+        """Who holds each target and bench resource: this process or any other one that shares
+        the state directory (``None``: free)."""
+        targets = {n: self._lease_info(n) for n in self.targets.names()}
+        resources: dict[str, Any] = {}
+        for bench, profile in sorted(self.profiles.benches.items()):
+            for res in profile.resources:
+                info = self.leases.holder(f"resource:{bench}/{res}")
+                if info is not None:
+                    here = info.get("holder") == self.holder and info.get("pid") == os.getpid()
+                    info = {**info, "held_here": here}
+                resources[f"{bench}/{res}"] = info
+        n_t = sum(1 for v in targets.values() if v)
+        n_r = sum(1 for v in resources.values() if v)
+        summary = f"{n_t}/{len(targets)} target(s) and {n_r}/{len(resources)} resource(s) leased"
+        return Result.success(summary, {"targets": targets, "resources": resources})
+
     @_guarded
     def journal_read(self, since: int | None = None, limit: int = 100, target: str | None = None) -> Result:
         """Operations on the bench by every process sharing the state directory, oldest first:
@@ -227,6 +271,31 @@ class Lab:
         return Result.success(
             f"{n} journal entr{'y' if n == 1 else 'ies'}", {**page, "file": str(self.journal.path)}
         )
+
+    @_guarded
+    def console_peek(self, name: str, since: int | None = None, max_chars: int = 4000) -> Result:
+        """Console output this process has buffered for the target after cursor ``since``
+        (default: all of it), without taking the lease or moving anyone's read cursor. Output is
+        only there once an operation opened the console (``open`` says whether it is)."""
+        self.targets.get(name)
+        with self._lock:
+            rt = self._runtimes.get(name)
+        console = rt.opened.get("console") if rt is not None else None
+        if console is None:
+            return Result.success(
+                f"{name}: console not open in this process", {"open": False, "text": "", "end": since or 0}
+            )
+        chunk = console.read(since)
+        text = chunk.text[-max_chars:] if max_chars > 0 else chunk.text
+        data = {
+            "open": True,
+            "text": text,
+            "start": chunk.start,
+            "end": chunk.end,
+            "truncated": len(chunk.text) - len(text),
+            "dropped": chunk.dropped,
+        }
+        return Result.success(f"{name}: {len(chunk.text)} character(s) of console output", data)
 
     # -- build, flash, reset ----------------------------------------------------------
     @_target_op
@@ -441,7 +510,9 @@ class Lab:
         res_name = rt.target.profile.resource_name(base.resource) if base.resource else None
         config = _capability_config(rt.target, base)
         session = rt.sessions.get_or_create((impl.name, res_name or base_kind), lambda: impl.cls(config, self.ctx))
-        return session.capability(kind)
+        capability = session.capability(kind)
+        rt.opened[kind] = capability
+        return capability
 
     def _mark_console(self, rt: TargetRuntime) -> list[str]:
         """Remember where console output starts before an action that triggers output.
@@ -705,7 +776,9 @@ class Lab:
 
     def _lease_info(self, name: str) -> dict[str, Any] | None:
         if name in self._runtimes:
-            return {**self._runtimes[name].info(), "idle_release_s": self.lease_idle_s}
+            last = self._last_used.get(name)
+            idle = round(time.monotonic() - last, 1) if last is not None and not self._busy.get(name) else 0.0
+            return {**self._runtimes[name].info(), "idle_release_s": self.lease_idle_s, "idle_s": idle}
         other = self.leases.holder(f"target:{name}")
         return {**other, "held_here": False} if other is not None else None
 

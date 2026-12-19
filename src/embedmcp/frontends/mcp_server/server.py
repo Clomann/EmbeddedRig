@@ -10,6 +10,7 @@ from mcp.server.mcpserver import MCPServer
 
 from embedmcp import __version__
 from embedmcp.core.lab import Lab
+from embedmcp.frontends.mcp_server import resources
 from embedmcp.frontends.mcp_server.tools import build_flash, console, device
 from embedmcp.frontends.mcp_server.tools import target as target_tools
 
@@ -23,6 +24,9 @@ lease is also released after a while without operations on the target (target_de
 shows how long); the next operation takes it again if nobody else has.
 Device API operations (target_describe lists them with schemas) run with device_call on any
 interface the profile binds them to; pass via to pick one, e.g. to compare REST and serial.
+Resources show the bench without acting on it: embedmcp://profiles (resolved profiles),
+embedmcp://leases, embedmcp://journal (operations by every session, test run and CLI call) and
+embedmcp://<target>/console (buffered output, without moving the console_read cursor).
 """
 
 LEASE_IDLE_S = 300.0
@@ -38,6 +42,7 @@ def create_server(lab: Lab) -> MCPServer:
     build_flash.register(server, lab)
     console.register(server, lab)
     device.register(server, lab)
+    resources.register(server, lab)
     return server
 
 

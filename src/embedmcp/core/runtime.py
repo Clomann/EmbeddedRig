@@ -23,6 +23,7 @@ class TargetRuntime:
         self.target = target
         self.lease: Lease = leases.acquire(lease_keys(target), holder)
         self.sessions = SessionPool()
+        self.opened: dict[str, Any] = {}  # capability kind -> capability object, once used
         self.artifacts: dict[str, Path] = {}  # from the last successful build
         self.console_mark = 0  # output after the last action that triggers output
         self.expect_end = 0  # end of the last console_expect match

@@ -43,6 +43,8 @@ def _parser() -> argparse.ArgumentParser:
     status = sub.add_parser("bench-status", help="check bench resources")
     status.add_argument("bench", nargs="?")
     sub.add_parser("registry", help="list installed implementations")
+    sub.add_parser("profiles", help="show the loaded profiles after validation and expansion")
+    sub.add_parser("leases", help="show who holds each target and bench resource")
     journal = sub.add_parser("journal", help="show recent operations on the bench")
     journal.add_argument("--target")
     journal.add_argument("--limit", type=int, default=20)
@@ -121,6 +123,10 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(lab.bench_status(args.bench), out)
     if args.command == "registry":
         return _print(lab.registry_info(), out)
+    if args.command == "profiles":
+        return _print(lab.profiles_info(), out)
+    if args.command == "leases":
+        return _print(lab.lease_status(), out)
     if args.command == "journal":
         return _print_journal(lab.journal_read(limit=args.limit, target=args.target), out)
     if args.command == "build":

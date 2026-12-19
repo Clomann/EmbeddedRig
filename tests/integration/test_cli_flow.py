@@ -55,3 +55,5 @@ def test_build_flash_reset_and_console(cli, env, state_dir):
     lines = out.splitlines()
     assert [line.split()[3] for line in lines] == ["acquire", "reset", "reset"]
     assert "agent-session" in lines[0] and "FAIL" in lines[1] and lines[2].split()[1] == "ok"
+    code, out = cli("--json", "leases")
+    assert code == 0 and '"dummy-device": null' in out
