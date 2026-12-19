@@ -42,7 +42,11 @@ embedmcp targets                  # list targets from ./profiles (or --profiles 
 embedmcp describe dummy-device    # capabilities, chosen implementations or why none fits
 embedmcp bench-status             # which bench resources are present
 embedmcp registry                 # installed implementations
+embedmcp profiles                 # profiles after validation and ${VAR} expansion, with source files
+embedmcp leases                   # who holds each target and bench resource
+embedmcp journal --limit 20       # recent operations by every server, test run and CLI call
 embedmcp serve                    # MCP server on stdio
+embedmcp serve --transport streamable-http --port 8000   # over HTTP, for remote clients
 ```
 
 Driving a target (here the dummy device; start `embedmcp-dummy-device` and export what it
@@ -84,3 +88,29 @@ configuration like this; where it lives and the exact keys depend on the client:
   }
 }
 ```
+
+Besides the tools, the server offers resources for watching the bench without acting on it.
+Reading them takes no lease and moves no cursor:
+
+| Resource | Content |
+|---|---|
+| `embedmcp://profiles` | Loaded profiles after validation and `${VAR}` expansion, source files, load problems |
+| `embedmcp://leases` | Holder of each target and bench resource, in this server or another process |
+| `embedmcp://journal{?since,limit,target}` | Operations by every process that shares the state directory |
+| `embedmcp://{target}/console{?since}` | Console output the server has buffered, without moving `console_read` |
+
+## Control panel
+
+`embedmcp-panel` is a terminal UI for one server. It is an ordinary MCP client and imports
+nothing from `embedmcp`, so it can run on another machine than the server:
+
+```sh
+pip install -e '.[panel]'
+embedmcp serve --transport streamable-http          # on the lab host
+embedmcp-panel --url http://127.0.0.1:8000/mcp      # --profiles DIR for the file view
+```
+
+- **Config:** profile tree; each profile resolved (from the server) next to its YAML file.
+- **Run:** every tool, with a form generated from its input schema, progress and the result.
+  Tools marked `*` act on the bench and take the target's lease like any other client.
+- **Console, Journal, Leases:** live views built on the resources above.

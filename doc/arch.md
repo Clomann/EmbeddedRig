@@ -12,7 +12,7 @@ drawio -x -f png -s 2 -b 10 -o doc/images/architecture.png doc/images/architectu
 
 | Layer | Role |
 |---|---|
-| **Front ends** | MCP server, pytest plugin and CLI. They contain no logic of their own and call the same core library, so an agent session can be replayed as a test. |
+| **Front ends** | MCP server, pytest plugin and CLI. They contain no logic of their own and call the same core library, so an agent session can be replayed as a test. Clients of the MCP server, such as the control panel (`embedmcp_panel`), sit above them and reach the core only over MCP. |
 | **Core library** | Targets and states, leases, resource sessions, config loading, journal, actions and safety gating, result and error types, plus the factories that pick concrete implementations. |
 | **Bench capabilities** | How we reach the board: flashing, reset, debug, console, build and instruments. Generic interfaces sit on top; tool-specific backends sit below. |
 | **Device interfaces** | What the product itself offers: device API operations and the updater, on top of protocols (REST/JSON, text commands), on top of transports (HTTP, serial). |

@@ -349,12 +349,14 @@ safety:
 
 **Bulky data** (full logs, captures, waveforms, build output) goes into MCP resources such as `embedmcp://dummy-device/console` or `embedmcp://captures/<id>.csv`. The tool result only carries a summary.
 
+**Observation resources** show the bench without acting on it (no lease, no cursor moves, not journaled): `embedmcp://profiles` (resolved profiles with source files), `embedmcp://leases`, `embedmcp://journal{?since,limit,target}` and `embedmcp://{target}/console{?since}`. Dashboards such as the control panel are built on them.
+
 ## Cross-cutting concerns
 
 - **Leases:** each target and each resource can be acquired exclusively, with a timeout. Tools that mutate state require the lease. A single home lab can work with auto-acquire, but the mechanism should exist from day one.
 - **Long operations:** builds, flashing and long captures report MCP progress notifications. Background-task support comes later.
 - **Safety:** `dangerous` operations are refused unless the target profile allows them. They also need an explicit `confirm: true` argument (or MCP elicitation). Option bytes, readout protection and OTP are excluded by default.
-- **Journal:** every call is recorded with its arguments, results, durations and artifact references. `journal_export` produces a pytest file that uses the plugin's fixtures.
+- **Journal:** every call is recorded with its arguments, results, durations and artifact references. `journal_export` produces a pytest file that uses the plugin's fixtures. Recording is in place: top-level target operations go to `journal.jsonl` in the state directory, shared by every server, test run and CLI call; the export is M5.
 - **Transport:** stdio for local use. Streamable HTTP for later remote use: the server runs on the lab host next to the hardware.
 - **Testing the tool itself:** the dummy device simulator is the regression bench. Tests are mostly end-to-end scenarios and A/B comparisons (two builds, two interfaces, before/after an update) through the MCP tools; unit tests only where logic is hard to reach end to end. `mock` backends, `pyvisa-sim` for SCPI, and Renode/QEMU `sim` backends later.
 
@@ -397,6 +399,7 @@ src/embedmcp/
   simulators/                     # ── Stand-in hardware
     dummy_device/                 #    REST + IAP server, pty text commands, fault injection
   testing/                        # in-process mocks of every interface (for unit tests and plugin authors)
+src/embedmcp_panel/               # control panel: a terminal UI that is only an MCP client of the server
 profiles/                         # YAML profiles (data, not code)
   benches/ boards/ targets/ apis/ #    dummy-* first
 tests/
@@ -443,6 +446,9 @@ tests/
   checks plus `device_interfaces` and `http_request` `3747a1f`, serial `text-commands` with
   events, `device_events`, `iface_send`/`iface_receive` and the REST/serial A/B test `2a01706`.
   Open: OpenAPI import (waits for a real API description).
+- Beyond the milestones: shared operation journal `946bfc9` (recording only; export is M5),
+  observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
+  chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.
 
 The order of M2–M6 is open; it follows what you need first. A real target can be added after any
 milestone: write its profiles (bench resources, board, API bindings, `step-updater` phases) and
