@@ -37,6 +37,8 @@ def _parser() -> argparse.ArgumentParser:
         metavar="SECONDS",
         help="release a target after this long without operations (default: 300; 0: never)",
     )
+    serve.add_argument("--host", default="127.0.0.1", help="for streamable-http (default: 127.0.0.1)")
+    serve.add_argument("--port", type=int, default=8000, help="for streamable-http (default: 8000)")
     sub.add_parser("targets", help="list targets")
     describe = sub.add_parser("describe", help="describe a target")
     describe.add_argument("target")
@@ -104,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
 
     profiles = args.profiles or default_profiles_root()
     if args.command == "serve":
-        run(profiles, args.transport, args.lease_idle or None)
+        run(profiles, args.transport, args.lease_idle or None, args.host, args.port)
         return 0
     lab = Lab(profiles)
     try:
