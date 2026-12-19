@@ -5,6 +5,7 @@ Front ends call ``Lab`` methods and pass the returned ``Result`` through unchang
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import sys
@@ -30,6 +31,7 @@ from embedmcp.core.errors import (
 from embedmcp.core.factory import Factory, Registry, Selection
 from embedmcp.core.host import HostContext
 from embedmcp.core.interfaces import DeviceInterface
+from embedmcp.core.journal import Journal
 from embedmcp.core.leases import LeaseManager, default_state_dir
 from embedmcp.core.progress import HEARTBEAT_S, Progress, heartbeat
 from embedmcp.core.progress import report as report_progress
@@ -62,14 +64,28 @@ def _guarded(fn: Callable[..., Result]) -> Callable[..., Result]:
 
 
 def _target_op(fn: Callable[..., Result]) -> Callable[..., Result]:
-    """A guarded operation on target ``name``: it keeps the target's lease from going idle."""
+    """A guarded operation on target ``name``: it keeps the target's lease from going idle and
+    goes into the journal, unless another operation (e.g. ``ensure_state``) called it."""
+    signature = inspect.signature(fn)
 
     def wrapper(self: Lab, name: str, *args: Any, **kwargs: Any) -> Result:
-        with self._activity(name):
-            try:
-                return fn(self, name, *args, **kwargs)
-            except EmbedMCPError as err:
-                return Result.failure(err)
+        depth = getattr(self._local, "depth", 0)
+        started = time.monotonic()
+        self._local.depth = depth + 1
+        try:
+            with self._activity(name):
+                try:
+                    result = fn(self, name, *args, **kwargs)
+                except EmbedMCPError as err:
+                    result = Result.failure(err)
+        finally:
+            self._local.depth = depth
+        if depth == 0:
+            bound = signature.bind(self, name, *args, **kwargs)
+            bound.apply_defaults()
+            call = {k: v for k, v in bound.arguments.items() if k not in ("self", "name", "progress")}
+            self._record(fn.__name__, name, call, result, time.monotonic() - started)
+        return result
 
     wrapper.__name__ = fn.__name__
     wrapper.__doc__ = fn.__doc__
@@ -106,6 +122,8 @@ class Lab:
         self._last_used: dict[str, float] = {}
         self._reaper: threading.Thread | None = None
         self._closed = threading.Event()
+        self._local = threading.local()  # call depth of operations, per thread
+        self.journal = Journal(self.state_dir / "journal.jsonl", self.holder)
         self.reload()
 
     def reload(self) -> None:
@@ -195,6 +213,20 @@ class Lab:
         data = self.registry.describe()
         total = sum(len(v) for k, v in data.items() if k != "load_errors")
         return Result.success(f"{total} implementation(s) installed", data, warnings=self._profile_warnings())
+
+    # -- journal ---------------------------------------------------------------------
+    @_guarded
+    def journal_read(self, since: int | None = None, limit: int = 100, target: str | None = None) -> Result:
+        """Operations on the bench by every process sharing the state directory, oldest first:
+        at most ``limit`` entries after cursor ``since`` (default: the last ``limit``). ``target``
+        filters the page, so it may hold fewer entries."""
+        page = self.journal.read(since, limit)
+        if target is not None:
+            page["entries"] = [e for e in page["entries"] if e.get("target") == target]
+        n = len(page["entries"])
+        return Result.success(
+            f"{n} journal entr{'y' if n == 1 else 'ies'}", {**page, "file": str(self.journal.path)}
+        )
 
     # -- build, flash, reset ----------------------------------------------------------
     @_target_op
@@ -613,7 +645,7 @@ class Lab:
         verb = "already held" if held else "acquired"
         return Result.success(f"{name}: lease {verb} by {self.holder}", rt.info())
 
-    @_guarded
+    @_target_op
     def release(self, name: str) -> Result:
         """Close the target's sessions (ports, probes) and release its lease."""
         self.targets.get(name)
@@ -678,6 +710,23 @@ class Lab:
         return {**other, "held_here": False} if other is not None else None
 
     # -- helpers -----------------------------------------------------------------------
+    def _record(self, op: str, target: str, args: dict[str, Any], result: Result, duration: float) -> None:
+        entry = {
+            "op": op,
+            "target": target,
+            "args": args,
+            "ok": result.ok,
+            "summary": result.summary,
+            "error": (result.error or {}).get("code"),
+            "duration_s": round(duration, 3),
+            "artifacts": [a.uri for a in result.artifacts],
+            "warnings": len(result.warnings),
+        }
+        try:
+            self.journal.append(entry)
+        except OSError as exc:
+            result.warnings.append(f"not journaled: {exc}")
+
     def _describe_capability(self, t: Target, kind: str) -> dict[str, Any]:
         spec = t.profile.capabilities[kind]
         out: dict[str, Any] = {}

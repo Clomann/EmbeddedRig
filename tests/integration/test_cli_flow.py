@@ -48,3 +48,10 @@ def test_build_flash_reset_and_console(cli, env, state_dir):
     finally:
         holder.close()
     assert cli("reset", "dummy-device")[0] == 0
+
+    # every command above, and the other session's acquire, is in the shared journal
+    code, out = cli("journal", "--limit", "3")
+    assert code == 0, out
+    lines = out.splitlines()
+    assert [line.split()[3] for line in lines] == ["acquire", "reset", "reset"]
+    assert "agent-session" in lines[0] and "FAIL" in lines[1] and lines[2].split()[1] == "ok"

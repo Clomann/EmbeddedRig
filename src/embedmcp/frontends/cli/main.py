@@ -43,6 +43,9 @@ def _parser() -> argparse.ArgumentParser:
     status = sub.add_parser("bench-status", help="check bench resources")
     status.add_argument("bench", nargs="?")
     sub.add_parser("registry", help="list installed implementations")
+    journal = sub.add_parser("journal", help="show recent operations on the bench")
+    journal.add_argument("--target")
+    journal.add_argument("--limit", type=int, default=20)
 
     build = sub.add_parser("build", help="build the target's firmware")
     build.add_argument("target")
@@ -118,6 +121,8 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(lab.bench_status(args.bench), out)
     if args.command == "registry":
         return _print(lab.registry_info(), out)
+    if args.command == "journal":
+        return _print_journal(lab.journal_read(limit=args.limit, target=args.target), out)
     if args.command == "build":
         return _print(lab.build(args.target, args.variant), out)
     if args.command == "flash":
@@ -139,6 +144,16 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
     if out or not result.ok:
         return _print(result, out)
     print(str(first.data["text"]) + str(result.data["text"]), end="")
+    return 0
+
+
+def _print_journal(result: Result, as_json: bool) -> int:
+    if as_json or not result.ok:
+        return _print(result, as_json)
+    for e in result.data["entries"]:
+        stamp = time.strftime("%H:%M:%S", time.localtime(e["time"]))
+        mark = "ok  " if e["ok"] else "FAIL"
+        print(f"{stamp} {mark} {e['holder']:<20} {e['op']:<14} {e['summary']}")
     return 0
 
 
