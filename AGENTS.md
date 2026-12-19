@@ -32,6 +32,9 @@ Folders mirror the architecture: `frontends/`, `core/`, `bench/`, `device/`, `si
 - Implementations (`bench/`, `device/`) may import only `core.results`, `core.errors` and
   `core.host` from the core.
 - `simulators/` never imports other embedmcp packages; simulators speak wire protocols only.
+- `src/embedmcp_panel/` (the control panel) is an MCP client: it and `embedmcp` never import
+  each other. What it needs from the bench comes from tools and resources of the server; add
+  it there (core first) rather than reaching into the library.
 
 ## Conventions
 
