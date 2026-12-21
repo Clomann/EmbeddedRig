@@ -126,10 +126,14 @@ class CliToolBackend(Backend, Flasher, Resetter):
         except OSError as exc:
             raise ToolFailed(f"cannot run {argv[0]}: {exc.strerror or exc}", command=argv) from exc
         if check and proc.returncode != 0:
-            tail = "\n".join(proc.stdout.strip().splitlines()[-15:])
-            last = tail.splitlines()[-1] if tail else f"exit code {proc.returncode}"
-            raise ToolFailed(f"{self.EXE} {op} failed: {last}", command=argv, exit_code=proc.returncode, output=tail)
+            raise self.failure(op, proc)
         return proc
+
+    def failure(self, op: str, proc: subprocess.CompletedProcess[str]) -> ToolFailed:
+        """The error for a failed ``op``: its last line of output, the command and the tail."""
+        tail = "\n".join(proc.stdout.strip().splitlines()[-15:])
+        last = tail.splitlines()[-1] if tail else f"exit code {proc.returncode}"
+        return ToolFailed(f"{self.EXE} {op} failed: {last}", command=proc.args, exit_code=proc.returncode, output=tail)
 
     # Flasher
     def flash(self, image: Path, *, erase: bool = False, verify: bool = True) -> FlashReport:
