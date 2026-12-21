@@ -15,6 +15,9 @@ Resource parameters (bench profile):
   machine.
 - ``sample_rate_hz``: default digital sample rate (10 MS/s, which a Logic 8 offers with any
   number of channels).
+- ``ui_port``: where, on ``host``, the viewer of a Logic 2 UI answers while that UI has the
+  analyzer instead of the automation server (a bench that runs one or the other). With the
+  automation port closed and this one open, the analyzer is reported as in use by the UI.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ from embedmcp.core.errors import (
     InvalidArgument,
     OperationTimeout,
     ResourceUnavailable,
+    TargetBusy,
     ToolFailed,
 )
 from embedmcp.core.host import HostContext
@@ -50,6 +54,19 @@ _INSTALL_HINT = "pip install embedmcp[saleae]"
 def _address(config: dict[str, Any]) -> tuple[str, int]:
     res = config.get("resource") or {}
     return str(res.get("host") or "127.0.0.1"), int(res.get("port") or DEFAULT_PORT)
+
+
+def _ui_open(config: dict[str, Any]) -> str | None:
+    """Why the analyzer is taken, if the bench's Logic 2 UI answers on ``ui_port``."""
+    res = config.get("resource") or {}
+    if not res.get("ui_port"):
+        return None
+    host, port = _address(config)[0], int(res["ui_port"])
+    try:
+        with socket.create_connection((host, port), timeout=1.0):
+            return f"the analyzer is in use by the Logic 2 UI (viewer at {host}:{port})"
+    except OSError:
+        return None
 
 
 class SaleaeBackend(Backend, LogicAnalyzer):
@@ -73,7 +90,7 @@ class SaleaeBackend(Backend, LogicAnalyzer):
             with socket.create_connection((host, port), timeout=1.0):
                 return None
         except OSError as exc:
-            return f"no Logic 2 automation server at {host}:{port}: {exc.strerror or exc}"
+            return _ui_open(config) or f"no Logic 2 automation server at {host}:{port}: {exc.strerror or exc}"
 
     # -- LogicAnalyzer -----------------------------------------------------------------
     def capture(
@@ -172,6 +189,9 @@ class SaleaeBackend(Backend, LogicAnalyzer):
             raise
         except grpc.RpcError as exc:
             self.close()
+            busy = _ui_open(self.config)
+            if busy:
+                raise TargetBusy(f"saleae: {busy}", hint="retry once the UI has closed") from None
             detail = exc.details() if hasattr(exc, "details") else str(exc)
             raise ResourceUnavailable(f"saleae: automation server at {where}: {detail}",
                                       hint="start the Logic 2 automation server") from None

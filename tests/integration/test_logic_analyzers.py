@@ -125,3 +125,15 @@ def test_saleae_reports_what_went_wrong(mcp, lab, profiles):
     assert status["status"] != "ok" and "no Logic 2 automation server" in str(status)
     result = mcp("signal_capture", target="dummy-device", signals=["PWM_OUT"])
     assert result["error"]["code"] == "no_driver_available"
+
+    # no server, but the bench's Logic 2 UI has the analyzer: its viewer answers
+    mcp("target_release", target="dummy-device")
+    with socket.socket() as viewer:
+        viewer.bind(("127.0.0.1", 0))
+        viewer.listen()
+        edit(bench, lambda d: d["resources"]["la"].update(ui_port=viewer.getsockname()[1]))
+        lab.reload()
+        status = mcp("bench_status", bench="dummy")["data"]["benches"]["dummy"]["la"]
+        assert status["status"] != "ok" and "in use by the Logic 2 UI" in status["detail"]
+        result = mcp("signal_capture", target="dummy-device", signals=["PWM_OUT"])
+        assert not result["ok"] and "in use by the Logic 2 UI" in result["summary"]
