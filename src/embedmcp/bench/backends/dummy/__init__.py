@@ -20,7 +20,7 @@ from typing import Any
 from embedmcp.bench.backends.base import Backend
 from embedmcp.bench.capabilities.debug import Debugger
 from embedmcp.bench.capabilities.flash import Flasher, FlashReport
-from embedmcp.bench.capabilities.logic import Capture, LogicAnalyzer
+from embedmcp.bench.capabilities.logic import Capture, LogicAnalyzer, Trigger
 from embedmcp.bench.capabilities.reset import ResetKind, Resetter
 from embedmcp.bench.capabilities.scope import Oscilloscope
 from embedmcp.core.errors import EmbedMCPError, NotSupported, ResourceUnavailable
@@ -32,6 +32,47 @@ _PNG = base64.b64decode(
 )
 
 _SCOPE_VALUES = {"frequency": 1000.0, "duty": 50.0, "vpp": 3.3, "vrms": 1.65, "rise_time": 5e-9}
+
+
+def _square_waves_csv(
+    channels: list[int], waves: dict[int, tuple[float, float]], start: float, duration: float, rising_at_0: bool
+) -> str:
+    """CSV (time_s, ch...) with a row at every change of a square wave per channel.
+
+    ``waves`` maps a channel to (frequency, duty); frequency 0 holds the level (high if
+    duty >= 0.5). Each wave starts a period at 0, or its low phase there if not ``rising_at_0``.
+    """
+
+    def level(c: int, t: float) -> int:
+        freq, duty = waves[c]
+        if freq <= 0:
+            return int(duty >= 0.5)
+        phase = (t * freq) % 1.0
+        if not rising_at_0:
+            phase = (phase + duty) % 1.0
+        return int(phase < duty - 1e-9)
+
+    times = {start, 0.0} if start < 0 else {start}
+    for c in channels:
+        freq, duty = waves[c]
+        if freq <= 0:
+            continue
+        period = 1.0 / freq
+        k = int(start * freq) - 1
+        while k * period <= start + duration:
+            for edge in (0.0, duty if rising_at_0 else 1.0 - duty):
+                t = k * period + edge * period
+                if start <= t <= start + duration:
+                    times.add(round(t, 12))
+            k += 1
+    lines = ["time_s," + ",".join(f"ch{c}" for c in channels)]
+    last = None
+    for t in sorted(times):
+        levels = tuple(level(c, t + 1e-12) for c in channels)
+        if levels != last:
+            lines.append(f"{t:.9f}," + ",".join(map(str, levels)))
+            last = levels
+    return "\n".join(lines) + "\n"
 
 
 def _probe_address(config: dict[str, Any]) -> tuple[str, int] | None:
@@ -131,20 +172,20 @@ class DummyBackend(Backend, Flasher, Resetter, Debugger, LogicAnalyzer, Oscillos
         channels: list[int],
         duration_s: float,
         sample_rate_hz: int | None = None,
-        trigger: dict | None = None,
+        trigger: Trigger | None = None,
     ) -> Capture:
-        """Write a 1 kHz, 50 % square wave on every channel as CSV (time_s, ch...)."""
-        rate = sample_rate_hz or 10_000
-        n = max(1, int(duration_s * rate))
+        """A 1 kHz, 50 % square wave on every channel, as CSV rows at each change.
+
+        With a trigger, the wave has its first edge of that kind at 0."""
+        rate = sample_rate_hz or 10_000_000
+        start = 0.0 - (trigger or {}).get("pre_s", 0.0)
+        rising_first = (trigger or {}).get("edge", "rising") == "rising"
+        waves = {c: (1000.0, 0.5) for c in channels}
         out_dir = Path(tempfile.gettempdir()) / "embedmcp-dummy"
         out_dir.mkdir(exist_ok=True)
         path = out_dir / f"capture-{time.time_ns()}.csv"
-        lines = ["time_s," + ",".join(f"ch{c}" for c in channels)]
-        for i in range(n):
-            level = int((i * 1000 // rate) % 2 == 0) if rate >= 2000 else 1
-            lines.append(f"{i / rate:.6f}," + ",".join(str(level) for _ in channels))
-        path.write_text("\n".join(lines) + "\n")
-        return Capture(path, tuple(channels), rate, duration_s)
+        path.write_text(_square_waves_csv(channels, waves, start, duration_s, rising_first))
+        return Capture(path, tuple(channels), rate, duration_s - start, start)
 
     # Oscilloscope
     def measure(self, channel: int, quantity: str) -> float:

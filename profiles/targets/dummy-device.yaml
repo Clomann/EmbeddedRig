@@ -17,6 +17,7 @@ capabilities:
   flash:   { driver: dummy, resource: probe }
   reset:   { via: flash }
   console: { driver: serial_console, resource: uart-con, baud: 115200 }
+  logic:   { driver: dummy, resource: la }
   update:
     driver: step-updater
     interface: rest

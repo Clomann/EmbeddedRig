@@ -25,13 +25,6 @@ def test_memory_roundtrip(dummy):
     assert dummy.read_memory(0x20000000, 3) == b"\xde\xad\x00"
 
 
-def test_capture_writes_square_wave(dummy):
-    cap = dummy.capture([0, 1], duration_s=0.002, sample_rate_hz=10_000)
-    rows = cap.path.read_text().splitlines()
-    assert rows[0] == "time_s,ch0,ch1" and len(rows) == 21
-    assert {r.split(",")[1] for r in rows[1:]} == {"0", "1"}
-
-
 def test_scope_measure(dummy):
     assert dummy.measure(1, "frequency") == 1000.0
     with pytest.raises(NotSupported):

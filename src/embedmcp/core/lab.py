@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from embedmcp.bench.capabilities import CAPABILITY_INTERFACES
+from embedmcp.bench.capabilities.logic import Trigger
 from embedmcp.core.config.loader import load_profiles
 from embedmcp.core.config.models import CapabilitySpec, InterfaceSpec
 from embedmcp.core.errors import (
@@ -39,6 +40,7 @@ from embedmcp.core.resources import probe_resource
 from embedmcp.core.results import Artifact, Result
 from embedmcp.core.runtime import TargetRuntime
 from embedmcp.core.schema import check_result, coerce, validate_args
+from embedmcp.core.signals import describe, logic_channels, read_capture, summarize, write_capture
 from embedmcp.core.states import parse_step
 from embedmcp.core.target import Target, TargetRegistry
 from embedmcp.device.api.bindings import resolve_binding
@@ -49,6 +51,7 @@ _CAPABILITY_GROUPS = {"update": "updaters"}
 # artifact names tried, in order, when flash gets no image
 _IMAGE_ARTIFACTS = ("image", "image_bin", "hex", "elf")
 _LOG_TAIL_LINES = 30
+_MAX_CAPTURE_S = 60.0
 
 
 def _guarded(fn: Callable[..., Result]) -> Callable[..., Result]:
@@ -369,6 +372,61 @@ class Lab:
         return Result.success(
             f"{name}: {kind} reset", {"kind": kind, "console_cursor": rt.console_mark}, warnings=warnings
         )
+
+    # -- signals -----------------------------------------------------------------------
+    @_target_op
+    def signal_capture(
+        self,
+        name: str,
+        signals: list[str],
+        duration_s: float = 0.1,
+        sample_rate_hz: int | None = None,
+        trigger: str | None = None,
+        edge: str = "rising",
+        pre_trigger_s: float = 0.0,
+        timeout_s: float = 10.0,
+        *,
+        progress: Progress | None = None,
+    ) -> Result:
+        """Record wired signals with the target's logic analyzer and measure each of them.
+
+        With ``trigger`` (a signal), recording starts at its ``edge`` and keeps
+        ``pre_trigger_s`` before it; waiting longer than ``timeout_s`` fails.
+        """
+        if not signals or len(set(signals)) != len(signals):
+            raise InvalidArgument("give each signal once, and at least one")
+        if not 0 < duration_s <= _MAX_CAPTURE_S:
+            raise InvalidArgument(f"duration_s must be above 0 and at most {_MAX_CAPTURE_S:g} s")
+        if edge not in ("rising", "falling"):
+            raise InvalidArgument(f"unknown edge '{edge}'", available=["rising", "falling"])
+        rt = self._runtime(name)
+        names = list(signals) + ([trigger] if trigger and trigger not in signals else [])
+        channels = logic_channels(rt.target, names)
+        spec: Trigger | None = None
+        if trigger:
+            spec = {"channel": channels[names.index(trigger)], "edge": edge, "pre_s": pre_trigger_s,
+                    "timeout_s": timeout_s}
+        analyzer = self._capability(rt, "logic")
+        with heartbeat(progress, f"{name}: capturing {', '.join(names)}", interval=self.progress_interval):
+            capture = analyzer.capture(channels, duration_s, sample_rate_hz, spec)
+        rows = read_capture(capture)
+        end = capture.start_s + capture.duration_s
+        stats = {s: {"channel": channels[i], **summarize(rows, i, capture.start_s, end)} for i, s in enumerate(names)}
+        directory = self.state_dir / "captures" / name
+        path = directory / f"signals-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 1_000_000:06d}.csv"
+        write_capture(rows, names, path)
+        Path(capture.path).unlink(missing_ok=True)
+        data = {
+            "signals": stats,
+            "sample_rate_hz": capture.sample_rate_hz,
+            "start_s": capture.start_s,
+            "duration_s": capture.duration_s,
+            "trigger": {"signal": trigger, "edge": edge} if trigger else None,
+            "file": str(path),
+        }
+        summary = f"{name}: " + "; ".join(describe(s, stats[s]) for s in names)
+        artifact = _file_artifact("signals.csv", path).model_copy(update={"media_type": "text/csv"})
+        return Result.success(summary, data, artifacts=[artifact])
 
     # -- console -----------------------------------------------------------------------
     @_target_op

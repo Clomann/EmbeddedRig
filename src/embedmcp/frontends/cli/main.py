@@ -68,6 +68,16 @@ def _parser() -> argparse.ArgumentParser:
     state.add_argument("state")
     state.add_argument("--force", action="store_true", help="run the steps even if the state was reached")
 
+    capture = sub.add_parser("capture", help="record wired signals with the logic analyzer and measure them")
+    capture.add_argument("target")
+    capture.add_argument("signals", nargs="+", metavar="SIGNAL")
+    capture.add_argument("--duration", type=float, default=0.1, help="seconds (default: 0.1)")
+    capture.add_argument("--rate", type=int, help="sample rate in Hz (default: the analyzer's)")
+    capture.add_argument("--trigger", metavar="SIGNAL", help="start at an edge of this signal")
+    capture.add_argument("--edge", choices=["rising", "falling"], default="rising")
+    capture.add_argument("--pre", type=float, default=0.0, help="seconds to keep before the trigger")
+    capture.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for the trigger")
+
     console = sub.add_parser("console", help="send to, read or wait on the target's console")
     console.add_argument("target")
     actions = console.add_subparsers(dest="action", required=True)
@@ -137,6 +147,13 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(lab.flash(args.target, args.image, args.erase, args.verify), out)
     if args.command == "ensure-state":
         return _print(lab.ensure_state(args.target, args.state, args.force), out)
+    if args.command == "capture":
+        return _print(
+            lab.signal_capture(
+                args.target, args.signals, args.duration, args.rate, args.trigger, args.edge, args.pre, args.timeout
+            ),
+            out,
+        )
     if args.command == "reset":
         return _then_expect(lab, args, lab.reset(args.target, args.kind))
     if args.action == "send":

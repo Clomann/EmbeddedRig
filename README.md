@@ -59,6 +59,7 @@ embedmcp build dummy-device --variant v2
 embedmcp flash dummy-device                                # the last build's image
 embedmcp reset dummy-device --expect 'ready \(fw 2\.0\.0\)'
 embedmcp console dummy-device read --duration 2
+embedmcp capture dummy-device PWM_OUT --duration 0.02       # logic analyzer: frequency, duty cycle
 ```
 
 Each command leases the target while it runs; it fails with `target_busy` while an MCP

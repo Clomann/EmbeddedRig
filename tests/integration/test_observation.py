@@ -35,7 +35,7 @@ def test_resources_show_the_bench_without_touching_it(mcp, sim, env, state_dir):
     leases = read(mcp, "embedmcp://leases")["data"]
     assert leases["targets"]["dummy-device"]["holder"] == "test-lab"
     assert leases["resources"]["dummy/probe"]["held_here"] is True
-    assert leases["resources"]["dummy/la"] is None
+    assert leases["resources"]["dummy/scope"] is None
 
     # the console resource shows the boot log but leaves console_read's cursor alone
     peek = read(mcp, "embedmcp://dummy-device/console")["data"]
