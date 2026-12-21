@@ -1,1 +1,218 @@
-"""Declarative updater whose phases are configured in YAML."""
+"""Declarative updater: each phase is a request on a device interface or a device API
+operation, configured in the target profile::
+
+    update:
+      driver: step-updater
+      interface: rest                   # default: the target's default interface
+      image: image_bin                  # build artifact used when no image is given
+      image_check: [ { offset: 0, hex: "3db8f396" } ]   # bytes the image must contain
+      status: { method: GET, path: /iap/status }        # update state for update_status
+      phases:
+        prepare:   { method: GET, path: /iap/prepare, expect: { $.ok: true }, reason: $.reason }
+        upload:    { method: POST, path: /iap/upload, body: "{image}", timeout: 120 }
+        verify:    { method: GET, path: /iap/status, until: { $.apply_ready: true },
+                     fail_if: [ { $.upload_state: error }, { $.verify_state: error } ],
+                     reason: $.error_reason, progress: { done: $.verify_processed, total: $.verify_total },
+                     interval: 0.5, timeout: 60 }
+        activate:  { method: GET, path: /iap/apply, expect: { $.ok: true }, reason: $.reason }
+        reconnect: { op: get_version, down_first: true, interval: 1, timeout: 90 }
+        check:     { op: get_version, version: $.fw }
+
+A phase without an entry is skipped. A step is a binding for the interface's protocol, or
+``op`` (with ``args``) for a device API operation. Templates get ``{image}`` (the bytes),
+``{size}``, ``{crc32}``, ``{version}`` and ``{name}``. ``timeout`` is the request's timeout,
+or the whole wait for steps that poll.
+
+Conditions (``expect``, ``until``, ``fail_if``) map result paths to values and hold when all
+of them match; a list of conditions holds when any does. ``reason`` is the path to the
+device's own explanation, quoted when the step fails. A step with ``until`` is repeated every
+``interval`` seconds until it holds, or fails when ``fail_if`` holds.
+
+``reconnect`` repeats its step until it succeeds again; ``down_first`` first waits until the
+device stops answering, so the old firmware can't pass for the new one. ``check`` reads the
+version at path ``version`` before and after the update and compares it with the expected one.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from embedmcp.core.errors import ConfigError, DeviceError, EmbedMCPError, InvalidArgument
+from embedmcp.core.host import HostContext
+from embedmcp.device.protocols.templates import fill, select
+from embedmcp.device.updaters.base import (
+    PHASES,
+    DeviceAccess,
+    ImageInfo,
+    ProgressCallback,
+    Updater,
+    UpdateReport,
+)
+
+_CONTROL = frozenset(
+    {"op", "args", "expect", "until", "fail_if", "reason", "progress", "interval", "timeout", "down_first", "version"}
+)
+_MISSING = object()
+
+
+class _PhaseFailed(Exception):
+    pass
+
+
+class StepUpdater(Updater):
+    def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
+        super().__init__(config, ctx)
+        self.phases: dict[str, dict[str, Any]] = dict(config.get("phases") or {})
+        unknown = sorted(set(self.phases) - set(PHASES))
+        if unknown:
+            raise ConfigError(f"step-updater: unknown phase(s) {', '.join(unknown)}", phases=list(PHASES))
+
+    def update(
+        self, image: ImageInfo, device: DeviceAccess, progress: ProgressCallback | None = None
+    ) -> UpdateReport:
+        data = image.path.read_bytes()
+        self._check_image(image, data)
+        args = {"image": data, "size": image.size, "crc32": image.crc32, "version": image.version, "name": image.path.name}
+        durations: dict[str, float] = {}
+        old = new = None
+        phase = PHASES[0]
+        try:
+            if "check" in self.phases:
+                old = self._version(device, self.phases["check"], args)
+            for phase in PHASES:
+                step = self.phases.get(phase)
+                if step is None:
+                    continue
+                started = time.monotonic()
+                _report(progress, phase, 0.0, phase)
+                if phase == "reconnect":
+                    self._reconnect(device, step, args)
+                elif phase == "check":
+                    new = self._version(device, step, args)
+                    if image.version is not None and new != image.version:
+                        raise _PhaseFailed(f"the device runs {new}, expected {image.version}")
+                elif "until" in step:
+                    self._poll(device, phase, step, args, progress)
+                else:
+                    self._once(device, phase, step, args)
+                durations[phase] = round(time.monotonic() - started, 3)
+                _report(progress, phase, 1.0, f"{phase} done")
+        except (_PhaseFailed, EmbedMCPError) as err:
+            return UpdateReport(False, old, new, durations, phase, str(err))
+        return UpdateReport(True, old, new, durations)
+
+    def status(self, device: DeviceAccess) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if "check" in self.phases:
+            out["version"] = self._version(device, self.phases["check"], {})
+        if self.config.get("status"):
+            out["state"] = device.call(dict(self.config["status"]), {})
+        return out
+
+    # -- steps -------------------------------------------------------------------------
+    def _call(self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any], timeout: float | None = None) -> Any:
+        if "op" in step:
+            return device.operation(str(step["op"]), fill(step.get("args") or {}, args))
+        binding = {k: v for k, v in step.items() if k not in _CONTROL}
+        return device.call(binding, args, timeout)
+
+    def _once(self, device: DeviceAccess, phase: str, step: dict[str, Any], args: dict[str, Any]) -> None:
+        timeout = step.get("timeout")
+        result = self._call(device, step, args, float(timeout) if timeout is not None else None)
+        if "expect" in step and not _holds(result, step["expect"], args):
+            raise _PhaseFailed(f"{phase} refused{_reason(result, step)}")
+
+    def _poll(
+        self,
+        device: DeviceAccess,
+        phase: str,
+        step: dict[str, Any],
+        args: dict[str, Any],
+        progress: ProgressCallback | None,
+    ) -> None:
+        timeout, interval = float(step.get("timeout", 30)), float(step.get("interval", 0.5))
+        deadline = time.monotonic() + timeout
+        while True:
+            result = self._call(device, step, args)
+            if "fail_if" in step and _holds(result, step["fail_if"], args):
+                raise _PhaseFailed(f"{phase} failed{_reason(result, step)}")
+            if _holds(result, step["until"], args):
+                return
+            fraction = _fraction(result, step.get("progress"))
+            if fraction is not None:
+                _report(progress, phase, fraction, f"{phase} {fraction:.0%}")
+            if time.monotonic() >= deadline:
+                raise _PhaseFailed(f"{phase} not done after {timeout:g} s{_reason(result, step)}")
+            time.sleep(interval)
+
+    def _reconnect(self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any]) -> None:
+        timeout, interval = float(step.get("timeout", 60)), float(step.get("interval", 0.5))
+        deadline = time.monotonic() + timeout
+        if step.get("down_first"):
+            while self._answers(device, step, args):
+                if time.monotonic() >= deadline:
+                    raise _PhaseFailed(f"the device did not restart within {timeout:g} s")
+                time.sleep(interval)
+        while not self._answers(device, step, args):
+            if time.monotonic() >= deadline:
+                raise _PhaseFailed(f"the device did not come back within {timeout:g} s")
+            time.sleep(interval)
+
+    def _answers(self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any]) -> bool:
+        try:
+            self._call(device, step, args)
+        except EmbedMCPError:
+            return False
+        return True
+
+    def _version(self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any]) -> str | None:
+        result = self._call(device, step, args)
+        value = select(result, str(step["version"])) if step.get("version") else result
+        return None if value is None else str(value)
+
+    def _check_image(self, image: ImageInfo, data: bytes) -> None:
+        for check in self.config.get("image_check") or []:
+            offset, expected = int(check.get("offset", 0)), bytes.fromhex(str(check["hex"]))
+            found = data[offset : offset + len(expected)]
+            if found != expected:
+                raise InvalidArgument(
+                    f"{image.path.name} is not an image for this target: expected {expected.hex()} "
+                    f"at offset {offset}, found {found.hex() or 'nothing'}"
+                )
+
+
+def _holds(data: Any, condition: Any, args: dict[str, Any]) -> bool:
+    if isinstance(condition, list):
+        return any(_holds(data, c, args) for c in condition)
+    if not isinstance(condition, dict):
+        raise ConfigError(f"step-updater: a condition maps result paths to values, got {condition!r}")
+    return all(_value(data, str(path)) == fill(value, args) for path, value in condition.items())
+
+
+def _value(data: Any, path: str) -> Any:
+    try:
+        return select(data, path)
+    except DeviceError:
+        return _MISSING
+
+
+def _reason(result: Any, step: dict[str, Any]) -> str:
+    if not step.get("reason"):
+        return ""
+    value = _value(result, str(step["reason"]))
+    return "" if value is _MISSING else f": {value}"
+
+
+def _fraction(result: Any, spec: Any) -> float | None:
+    if not isinstance(spec, dict):
+        return None
+    done, total = _value(result, str(spec.get("done"))), _value(result, str(spec.get("total")))
+    if isinstance(done, int | float) and isinstance(total, int | float) and total > 0:
+        return min(1.0, max(0.0, done / total))
+    return None
+
+
+def _report(progress: ProgressCallback | None, phase: str, fraction: float, message: str) -> None:
+    if progress is not None:
+        progress(phase, fraction, message)

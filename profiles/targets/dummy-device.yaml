@@ -18,18 +18,21 @@ capabilities:
   reset:   { via: flash }
   console: { driver: serial_console, resource: uart-con, baud: 115200 }
   logic:   { driver: dummy, resource: la }
-  update:
+  update:                         # IAP over REST, shaped like the CAN sniffer's endpoints
     driver: step-updater
     interface: rest
-    image: { artifact: image_bin, version_from: build }
+    image: image_bin
+    image_check: [ { offset: 0, hex: "44554d4d59465700" } ]   # "DUMMYFW\0"
+    status: { method: GET, path: /iap/status }
     phases:
-      prepare:   { method: POST, path: /api/fw/begin, body: { size: "{image.size}", crc32: "{image.crc32}" } }
-      upload:    { method: POST, path: /api/fw/data, body: raw, chunk_size: 4096 }
-      verify:    { poll: { method: GET, path: /api/fw/status }, until: '$.state == "verified"',
-                   fail_if: '$.state == "error"', interval: 0.2, timeout: 10 }
-      activate:  { method: POST, path: /api/fw/activate }
-      reconnect: { health: { method: GET, path: /api/health }, down_first: true, timeout: 10 }
-      check:     { op: get_version, expect: { fw: "{image.version}" } }
+      prepare:   { method: GET, path: /iap/prepare, expect: { $.ok: true }, reason: $.reason }
+      upload:    { method: POST, path: /iap/upload, body: "{image}", timeout: 30 }
+      verify:    { method: GET, path: /iap/status, until: { $.apply_ready: true },
+                   fail_if: [ { $.upload_state: error }, { $.verify_state: error } ],
+                   reason: $.error_reason, interval: 0.1, timeout: 10 }
+      activate:  { method: GET, path: /iap/apply, expect: { $.ok: true }, reason: $.reason }
+      reconnect: { op: get_version, down_first: true, interval: 0.1, timeout: 10 }
+      check:     { op: get_version, version: $.fw }
 
 interfaces:
   rest:     { transport: http, resource: dut-net, timeout: 3.0, protocol: rest-json, health: /api/health }

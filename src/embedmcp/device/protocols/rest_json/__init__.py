@@ -6,7 +6,8 @@ Binding keys (all strings may contain ``{arg}``)::
       body: { mode: "{mode}" }, headers: {...}, ok_status: [200, 204],
       result: $.firmware | { fw: $.firmware, hw: $.hw_rev } }
 
-Without ``ok_status`` any 2xx is success. Without ``result`` the whole JSON answer (or
+A ``body`` that fills to bytes (e.g. ``"{image}"``) is sent as is, as
+``application/octet-stream``; any other body as JSON. Without ``ok_status`` any 2xx is success. Without ``result`` the whole JSON answer (or
 ``None`` for an empty body) is the result.
 """
 
@@ -37,8 +38,13 @@ class RestJsonProtocol(DeviceProtocol):
         body = None
         headers = {str(k): str(v) for k, v in (fill(binding.get("headers") or {}, args)).items()}
         if "body" in binding:
-            body = json.dumps(fill(binding["body"], args)).encode()
-            headers.setdefault("Content-Type", "application/json")
+            value = fill(binding["body"], args)
+            if isinstance(value, bytes):
+                body = value
+                headers.setdefault("Content-Type", "application/octet-stream")
+            else:
+                body = json.dumps(value).encode()
+                headers.setdefault("Content-Type", "application/json")
         resp = self.transport.request(method, path, body=body, headers=headers, timeout=timeout)
 
         ok = binding.get("ok_status")

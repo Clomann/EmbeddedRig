@@ -59,6 +59,10 @@ def _parser() -> argparse.ArgumentParser:
     flash.add_argument("--image", help="artifact name or file path")
     flash.add_argument("--erase", action="store_true", help="erase the whole flash first (needs safety allow)")
     flash.add_argument("--no-verify", dest="verify", action="store_false")
+    update = sub.add_parser("update", help="update the device through its own update path")
+    update.add_argument("target")
+    update.add_argument("--image", help="artifact name or file path (default: the last build's)")
+    update.add_argument("--version", help="version the device must run afterwards")
     reset = sub.add_parser("reset", help="reset the target, optionally wait for console output")
     reset.add_argument("target")
     reset.add_argument("--kind", choices=["hard", "soft", "halt"], default="hard")
@@ -145,6 +149,8 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(lab.build(args.target, args.variant), out)
     if args.command == "flash":
         return _print(lab.flash(args.target, args.image, args.erase, args.verify), out)
+    if args.command == "update":
+        return _print(lab.device_update(args.target, args.image, args.version), out)
     if args.command == "ensure-state":
         return _print(lab.ensure_state(args.target, args.state, args.force), out)
     if args.command == "capture":

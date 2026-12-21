@@ -11,6 +11,7 @@ import os
 import sys
 import threading
 import time
+import zlib
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,6 +29,7 @@ from embedmcp.core.errors import (
     NoDriverAvailable,
     NotSupported,
     SafetyRefused,
+    UpdateFailed,
 )
 from embedmcp.core.factory import Factory, Registry, Selection
 from embedmcp.core.host import HostContext
@@ -45,6 +47,9 @@ from embedmcp.core.states import parse_step
 from embedmcp.core.target import Target, TargetRegistry
 from embedmcp.device.api.bindings import resolve_binding
 from embedmcp.device.api.operations import Operation, OperationKind
+from embedmcp.device.updaters.base import PHASES as UPDATE_PHASES
+from embedmcp.device.updaters.base import DeviceAccess, Updater
+from embedmcp.device.updaters.base import ImageInfo as UpdateImage
 
 # capability kind -> registry group (everything else is a bench backend)
 _CAPABILITY_GROUPS = {"update": "updaters"}
@@ -585,7 +590,7 @@ class Lab:
             return [f"console not captured: {err}"]
         return []
 
-    def _resolve_image(self, rt: TargetRuntime, image: str | None) -> Path:
+    def _resolve_image(self, rt: TargetRuntime, image: str | None, kind: str = "flash") -> Path:
         declared: dict[str, Path] = {}
         if "build" in rt.target.profile.capabilities:
             try:
@@ -598,13 +603,13 @@ class Lab:
             if not path.is_file():
                 raise InvalidArgument(f"image '{image}' not found", artifacts=sorted(known))
             return path.resolve()
-        flash_spec = rt.target.profile.capabilities.get("flash")
-        preferred = flash_spec.params.get("image") if flash_spec else None
+        spec = rt.target.profile.capabilities.get(kind)
+        preferred = spec.params.get("image") if spec else None
         for key in ([preferred] if preferred else []) + list(_IMAGE_ARTIFACTS):
             if key in known and known[key].is_file():
                 return known[key]
         raise InvalidArgument(
-            f"{rt.target.name}: no image to flash; run build first or pass image", artifacts=sorted(known)
+            f"{rt.target.name}: no image to {kind}; run build first or pass image", artifacts=sorted(known)
         )
 
     def _write_log(self, name: str, kind: str, text: str) -> Path:
@@ -626,17 +631,89 @@ class Lab:
     ) -> Result:
         """Run a command or read from the device API on one interface (default: the target's
         default interface). Arguments and the result are checked against the schemas."""
-        rt = self._runtime(name)
+        iface, result = self._call_operation(self._runtime(name), op, args, via, timeout)
+        preview = json.dumps(result, default=str)
+        preview = preview if len(preview) <= 120 else preview[:117] + "..."
+        return Result.success(f"{name}: {op} via {iface}: {preview}", {"op": op, "via": iface, "result": result})
+
+    def _call_operation(
+        self, rt: TargetRuntime, op: str, args: dict[str, Any] | None, via: str | None, timeout: float | None = None
+    ) -> tuple[str, Any]:
         operation = self._operation(rt.target, op)
         if operation.kind not in (OperationKind.COMMAND, OperationKind.READ):
             raise InvalidArgument(f"'{op}' is an {operation.kind.value} operation; use device_events for events")
         args = validate_args(operation.args_schema(), args or {}, op)
         iface, binding = resolve_binding(operation, via, rt.target.profile.default_interface)
         raw = self._interface(rt, iface).protocol.call(binding, args, timeout)
-        result = check_result(operation.result, raw, op)
-        preview = json.dumps(result, default=str)
-        preview = preview if len(preview) <= 120 else preview[:117] + "..."
-        return Result.success(f"{name}: {op} via {iface}: {preview}", {"op": op, "via": iface, "result": result})
+        return iface, check_result(operation.result, raw, op)
+
+    # -- software update ---------------------------------------------------------------
+    @_target_op
+    def device_update(
+        self, name: str, image: str | None = None, version: str | None = None, *, progress: Progress | None = None
+    ) -> Result:
+        """Update the device through its own update path (the ``update`` capability), from
+        prepare to the version check. ``image``: an artifact name or a path (default: the
+        update's ``image`` artifact of the last build). ``version``: what the device must run
+        afterwards; without it the new version is reported but not compared."""
+        rt = self._runtime(name)
+        path = self._resolve_image(rt, image, "update")
+        updater, iface = self._updater(rt)
+        content = path.read_bytes()
+        rt.state = None
+        warnings = self._mark_console(rt)
+        last = -1.0
+
+        def on_progress(phase: str, fraction: float, message: str) -> None:
+            nonlocal last
+            value = UPDATE_PHASES.index(phase) + min(max(fraction, 0.0), 0.99)
+            if value > last:
+                last = value
+                report_progress(progress, value, len(UPDATE_PHASES), f"{name}: {message}")
+
+        report = updater.update(UpdateImage(path, len(content), zlib.crc32(content), version), _UpdateDevice(self, rt, iface), on_progress)
+        data = {
+            "image": str(path),
+            "via": iface,
+            "old_version": report.old_version,
+            "new_version": report.new_version,
+            "phases_s": report.phase_durations_s,
+        }
+        if not report.ok:
+            raise UpdateFailed(
+                f"{name}: update failed in {report.failed_phase}: {report.detail}",
+                failed_phase=report.failed_phase,
+                reason=report.detail,
+                **data,
+            )
+        if version is None:
+            warnings.append("no version given, so the new version was not compared")
+        took = sum(report.phase_durations_s.values())
+        summary = f"{name}: updated {report.old_version or '?'} -> {report.new_version or '?'} in {took:.1f} s"
+        return Result.success(summary, data, warnings=warnings)
+
+    @_target_op
+    def update_status(self, name: str) -> Result:
+        """The version the device runs and the update state it reports."""
+        rt = self._runtime(name)
+        updater, iface = self._updater(rt)
+        status = updater.status(_UpdateDevice(self, rt, iface))
+        return Result.success(f"{name}: running {status.get('version') or 'an unknown version'}", {"via": iface, **status})
+
+    def _updater(self, rt: TargetRuntime) -> tuple[Updater, str]:
+        t = rt.target
+        spec = t.profile.capabilities.get("update")
+        if spec is None:
+            raise NotSupported(f"{t.name} has no 'update' capability", available=sorted(t.profile.capabilities))
+        sel = self._select_capability(t, "update")
+        if sel.implementation is None:
+            raise NoDriverAvailable("update", sel.rejections)
+        impl = sel.implementation
+        iface = spec.params.get("interface") or t.profile.default_interface
+        if not iface:
+            raise ConfigError(f"{t.name}: the update capability names no interface and there is no default")
+        updater = rt.sessions.get_or_create(("updater", impl.name), lambda: impl.cls(_capability_config(t, spec), self.ctx))
+        return updater, str(iface)
 
     @_target_op
     def device_interfaces(self, name: str) -> Result:
@@ -923,6 +1000,21 @@ class Lab:
         if problems:
             out["problem"] = "; ".join(problems)
         return out
+
+
+class _UpdateDevice(DeviceAccess):
+    """The device as an updater sees it: bindings on one interface, and API operations
+    (on that interface where they are bound to it)."""
+
+    def __init__(self, lab: Lab, rt: TargetRuntime, iface: str) -> None:
+        self.lab, self.rt, self.iface = lab, rt, iface
+
+    def call(self, binding: dict[str, Any], args: dict[str, Any], timeout: float | None = None) -> Any:
+        return self.lab._interface(self.rt, self.iface).protocol.call(binding, args, timeout)
+
+    def operation(self, op: str, args: dict[str, Any] | None = None) -> Any:
+        bound = self.iface in self.lab._operation(self.rt.target, op).bindings
+        return self.lab._call_operation(self.rt, op, args, self.iface if bound else None)[1]
 
 
 def _file_artifact(name: str, path: Path) -> Artifact:

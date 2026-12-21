@@ -98,6 +98,12 @@ class DeviceError(EmbedMCPError):
     code = "device_error"
 
 
+class UpdateFailed(EmbedMCPError):
+    """A software update did not complete; ``failed_phase`` says where."""
+
+    code = "update_failed"
+
+
 class ResultInvalid(EmbedMCPError):
     """The device's answer does not match the operation's result schema."""
 

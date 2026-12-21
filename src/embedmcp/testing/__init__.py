@@ -155,6 +155,9 @@ class MockUpdater(Updater):
                 progress(phase, 1.0, "done")
         return UpdateReport(True, "old", image.version, durations)
 
+    def status(self, device: Any) -> dict[str, Any]:
+        return {"version": "old"}
+
 
 def mock_registry() -> Registry:
     reg = Registry()

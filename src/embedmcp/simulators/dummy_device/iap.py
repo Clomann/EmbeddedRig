@@ -4,7 +4,8 @@
 ``GET /iap/apply``, with the sniffer's field names and refusal reasons. Simplified: the image
 is checked while it arrives, and its format is the dummy image format, not MCUboot. While the
 device is in ``measure`` mode (the sniffer's "logger running") prepare and apply are refused.
-After a successful apply the device goes down and boots the new image shortly after.
+After a successful apply the old firmware answers for a moment, then the device goes down
+and boots the new image.
 """
 
 from __future__ import annotations
@@ -15,7 +16,10 @@ from typing import Any
 from embedmcp.simulators.dummy_device.device import DummyDevice
 from embedmcp.simulators.dummy_device.image import parse_image
 
-REBOOT_DELAY_S = 0.3  # down between apply and boot, long enough for a client to notice
+# After apply the device still answers briefly (it sends its reply, then reboots), then stays
+# down long enough for a client to notice.
+RUNS_ON_S = 0.1
+DOWN_S = 0.3
 
 
 class Iap:
@@ -73,7 +77,8 @@ class Iap:
         return {"ok": True, "reason": "reboot_requested"}
 
     def _install(self, image: bytes) -> None:
-        self.device.halt()  # stops answering at once, like a device that reboots
-        threading.Event().wait(REBOOT_DELAY_S)
+        threading.Event().wait(RUNS_ON_S)
+        self.device.halt()
+        threading.Event().wait(DOWN_S)
         self.device.flash(image)
         self.device.reset("hard")

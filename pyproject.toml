@@ -57,6 +57,9 @@ text-commands = "embedmcp.device.protocols.text_commands:TextCommandsProtocol"
 [project.entry-points."embedmcp.api_providers"]
 yaml = "embedmcp.device.api.providers.yaml_provider:YamlApiProvider"
 
+[project.entry-points."embedmcp.updaters"]
+step-updater = "embedmcp.device.updaters.step_updater:StepUpdater"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/embedmcp", "src/embedmcp_panel"]
 
