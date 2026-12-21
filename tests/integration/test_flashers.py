@@ -1,6 +1,7 @@
 """A/B over flashers: the same build, flash, boot and update flow through the dummy driver,
-probe-rs and OpenOCD. The two tools are the simulator's fake executables, so the real
-backends build and run their command lines."""
+probe-rs, OpenOCD run per operation and a running OpenOCD. The tools are the simulator's fake
+executables and its fake OpenOCD Tcl port, so the real backends build and send their
+commands."""
 
 from __future__ import annotations
 
@@ -16,7 +17,10 @@ FLASHERS = {
     "dummy": {"driver": "dummy", "resource": "probe"},
     "probe-rs": {"driver": "probe-rs", "resource": "probe"},
     "openocd": {"driver": "openocd", "resource": "probe", "target_cfg": "target/dummy.cfg"},
+    "openocd-server": {"driver": "openocd", "resource": "ocd"},
 }
+# A running OpenOCD on the bench, reached over its Tcl port.
+OCD_RESOURCE = {"type": "debug_probe", "backend": "openocd", "host": "127.0.0.1", "port": "${DUMMY_DEVICE_OPENOCD_PORT}"}
 
 
 @pytest.fixture
@@ -35,6 +39,10 @@ def profiles(request, tmp_path, fake_tools):
     data = yaml.safe_load(path.read_text())
     data["capabilities"]["flash"] = FLASHERS[request.param]
     path.write_text(yaml.safe_dump(data))
+    bench = root / "benches" / "dummy.yaml"
+    data = yaml.safe_load(bench.read_text())
+    data["resources"]["ocd"] = OCD_RESOURCE
+    bench.write_text(yaml.safe_dump(data))
     return root
 
 
@@ -45,8 +53,12 @@ def tool_calls(bindir) -> list[list[str]]:
     return [[c["tool"], *c["args"]] for c in map(json.loads, log.read_text().splitlines())]
 
 
+def flasher_of(profiles) -> dict:
+    return yaml.safe_load((profiles / "targets" / "dummy-device.yaml").read_text())["capabilities"]["flash"]
+
+
 def test_flash_boot_and_update(mcp, profiles, fake_tools):
-    flasher = yaml.safe_load((profiles / "targets" / "dummy-device.yaml").read_text())["capabilities"]["flash"]
+    flasher = flasher_of(profiles)
     described = mcp("target_describe", target="dummy-device")["data"]["capabilities"]
     assert described["flash"]["selected"] == flasher["driver"]
 
@@ -61,7 +73,7 @@ def test_flash_boot_and_update(mcp, profiles, fake_tools):
     assert mcp("console_expect", target="dummy-device", pattern=r"ready \(fw 2\.0\.0\)", timeout=3)["ok"]
 
     calls = tool_calls(fake_tools)
-    if flasher["driver"] == "dummy":
+    if flasher["driver"] == "dummy" or flasher["resource"] == "ocd":
         assert calls == []
     elif flasher["driver"] == "probe-rs":
         download = next(c for c in calls if c[1] == "download")
@@ -93,3 +105,32 @@ def test_tool_errors_and_missing_tools(mcp, profiles, fake_tools, monkeypatch):
     caps = mcp("target_describe", target="dummy-device")["data"]["capabilities"]
     assert caps["flash"]["selected"] is None
     assert f"executable '{driver}' not found" in caps["flash"]["rejected"][0]["reason"]
+
+
+@pytest.mark.parametrize("profiles", ["openocd-server"], indirect=True)
+def test_running_openocd(mcp, profiles, sim, monkeypatch):
+    """A running OpenOCD needs no executable, keeps running, and refuses while GDB is attached."""
+    monkeypatch.setenv("PATH", os.defpath)
+    assert mcp("target_describe", target="dummy-device")["data"]["capabilities"]["flash"]["selected"] == "openocd"
+    assert mcp("bench_status", bench="dummy")["data"]["benches"]["dummy"]["ocd"]["status"] == "ok"
+    assert mcp("ensure_state", target="dummy-device", state="app")["ok"]
+    assert mcp("reset", target="dummy-device", kind="halt")["ok"]
+    assert sim.device.info()["state"] == "halted"
+
+    sim.openocd.variables["bench_gdb_attached"] = "1"
+    out = mcp("reset", target="dummy-device")
+    assert out["error"]["code"] == "target_busy", out
+    assert sim.device.info()["state"] == "halted"  # the debug session was left alone
+    sim.openocd.variables["bench_gdb_attached"] = "0"
+    assert mcp("reset", target="dummy-device")["ok"]
+
+    corrupt = profiles.parent / "corrupt.hex"
+    corrupt.write_text(":00000001FF\n")
+    out = mcp("flash", target="dummy-device", image=str(corrupt))
+    assert out["error"]["code"] == "tool_failed"
+    assert "reads only raw .bin images" in out["error"]["message"]
+    assert out["error"]["details"]["command"][0].startswith("program {")
+
+    sim.openocd.close()
+    out = mcp("reset", target="dummy-device")
+    assert out["error"]["code"] in ("resource_unavailable", "no_driver_available"), out

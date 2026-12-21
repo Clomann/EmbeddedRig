@@ -70,7 +70,9 @@ operation from the API profile on either interface (`via: rest` or `via: test_ap
 `device_events` reads what the device sends on its own, and `http_request`,
 `iface_send` and `iface_receive` give raw access for exploring. For probe tools without a
 probe, `embedmcp-dummy-device fake-tools --dir DIR` writes fake `probe-rs` and `openocd`
-executables that flash the simulator.
+executables that flash the simulator. It also acts as a running OpenOCD: its Tcl port on
+`$DUMMY_DEVICE_OPENOCD_PORT` (4556 by default) takes the commands the `openocd` backend sends
+to an OpenOCD service, such as one that owns the probe on a lab host.
 
 ## Connect an MCP client
 

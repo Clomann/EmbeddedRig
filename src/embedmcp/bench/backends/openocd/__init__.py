@@ -1,4 +1,15 @@
-"""OpenOCD backend: flash, erase, verify and reset with one ``openocd`` run per operation.
+"""OpenOCD backend: flash, erase, verify and reset through OpenOCD.
+
+It reaches OpenOCD in one of two ways:
+
+- **One run per operation** (default): starts ``openocd`` with the profile's config scripts;
+  every command ends with ``shutdown``, so OpenOCD never stays running as a server.
+- **A running OpenOCD**, when the probe resource is one (``backend: openocd`` and ``host``):
+  sends each operation to the Tcl RPC port (``port``, default 6666) of an OpenOCD that keeps running and owns the probe, such
+  as an OpenOCD service on a bench host. Its own config selects adapter and target, so
+  ``interface_cfg``, ``target_cfg`` and ``speed`` are not used, and no ``openocd`` executable
+  is needed here. Images must be readable at the same path on the OpenOCD host (a shared
+  volume). ``verify`` leaves the target running.
 
 Profile parameters::
 
@@ -6,22 +17,41 @@ Profile parameters::
       driver: openocd
       resource: probe                    # its 'serial' selects the adapter, if given
       interface_cfg: interface/stlink.cfg
-      target_cfg: target/stm32h7x.cfg    # required
+      target_cfg: target/stm32h7x.cfg    # required unless the resource is a running OpenOCD
       speed: 4000                        # optional, kHz
       base_address: 0x08000000           # for .bin images; default: board memory.flash.base
       commands: { ... }                  # optional overrides, see bench/backends/cli_tool.py
     reset: { via: flash }
 
-Reset kinds map to ``reset run`` (hard, soft) and ``reset halt``. Every command ends with
-``shutdown``, so OpenOCD never stays running as a server.
+    # bench resource of a running OpenOCD
+    probe: { type: debug_probe, backend: openocd, host: openocd, port: 6666 }
+
+Reset kinds map to ``reset run`` (hard, soft) and ``reset halt``.
+
+A running OpenOCD is shared with debuggers. If its config keeps the global
+``bench_gdb_attached`` at 1 while GDB is attached, every operation fails with ``target_busy``
+instead of disturbing the debug session::
+
+    set ::bench_gdb_attached 0
+    foreach t [target names] {
+        $t configure -event gdb-attach { set ::bench_gdb_attached 1; halt 1000 }
+        $t configure -event gdb-detach { set ::bench_gdb_attached 0 }
+    }
 """
 
 from __future__ import annotations
 
+import socket
+import subprocess
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
-from embedmcp.bench.backends.cli_tool import CliToolBackend, Template
+from embedmcp.bench.backends.cli_tool import CliToolBackend, Template, render
+from embedmcp.core.errors import NotSupported, OperationTimeout, ResourceUnavailable, TargetBusy
+from embedmcp.core.host import HostContext
+
+TCL_PORT = 6666
+BUSY_VARIABLE = "::bench_gdb_attached"
 
 _SETUP = [
     "{exe}",
@@ -36,6 +66,18 @@ def _session(*commands: str) -> list[Any]:
     return [*_SETUP, *[part for c in commands for part in ("-c", c)]]
 
 
+def tcl_address(config: dict[str, Any]) -> tuple[str, int] | None:
+    """Host and Tcl port of a running OpenOCD, if the probe resource is one.
+
+    Only a resource of backend ``openocd`` counts: another backend's ``host`` and ``port``
+    (such as the dummy probe's) speak a different protocol.
+    """
+    resource = config.get("resource") or {}
+    if resource.get("backend") != "openocd" or resource.get("host") in (None, ""):
+        return None
+    return str(resource["host"]), int(resource.get("port") or TCL_PORT)
+
+
 class OpenOcdBackend(CliToolBackend):
     EXE = "openocd"
     PRIORITY = 20
@@ -48,6 +90,30 @@ class OpenOcdBackend(CliToolBackend):
         "reset_soft": _session("init", "reset run", "shutdown"),
         "reset_halt": _session("init", "reset halt", "shutdown"),
     }
+    # Commands for a running OpenOCD, sent one by one; the first that fails ends the operation.
+    TCL_COMMANDS: ClassVar[dict[str, list[str]]] = {
+        "flash": ["program {image_tcl} {address} {verify_word}"],
+        "verify": ["verify_image {image_tcl} {address}"],
+        "erase": ["reset halt", "flash erase_sector 0 0 last"],
+        "reset_hard": ["reset run"],
+        "reset_soft": ["reset run"],
+        "reset_halt": ["reset halt"],
+    }
+
+    def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
+        super().__init__(config, ctx)
+        self.address = tcl_address(config)
+
+    @classmethod
+    def check_available(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
+        address = tcl_address(config)
+        if address is None:
+            return super().check_available(ctx, config)
+        try:
+            with socket.create_connection(address, timeout=1):
+                return None
+        except OSError as exc:
+            return f"OpenOCD not reachable at {address[0]}:{address[1]} ({exc.strerror or exc})"
 
     @classmethod
     def _variables(cls, config: dict[str, Any]) -> dict[str, Any]:
@@ -62,3 +128,76 @@ class OpenOcdBackend(CliToolBackend):
 
     def verify_vars(self, verify: bool) -> dict[str, Any]:
         return {"verify_word": "verify" if verify else ""}
+
+    def _run(self, op: str, *, check: bool, **extra: Any) -> subprocess.CompletedProcess[str]:
+        if self.address is None:
+            return super()._run(op, check=check, **extra)
+        if op not in self.TCL_COMMANDS:
+            raise NotSupported(f"openocd backend has no '{op}' command", available=sorted(self.TCL_COMMANDS))
+        commands = render(self.TCL_COMMANDS[op], {**self.variables, **extra}, op)
+        with _TclClient(self.address, self.timeout) as ocd:
+            if ocd.call(f"set {BUSY_VARIABLE}").strip() == "1":
+                host, port = self.address
+                raise TargetBusy(
+                    f"the probe is busy: a debugger is attached to OpenOCD at {host}:{port}",
+                    hint="detach the debugger (GDB) and retry",
+                )
+            output, code = [], 0
+            for command in commands:
+                ok, text = ocd.run(command)
+                output.append(text.rstrip("\n"))
+                if not ok:
+                    code = 1
+                    break
+        proc = subprocess.CompletedProcess(commands, code, "\n".join(o for o in output if o))
+        if check and code != 0:
+            raise self.failure(op, proc)
+        return proc
+
+
+class _TclClient:
+    """OpenOCD's Tcl RPC: a script per request and a reply, each terminated by 0x1a."""
+
+    EOM = b"\x1a"
+
+    def __init__(self, address: tuple[str, int], timeout: float) -> None:
+        self.address = address
+        self.timeout = timeout
+        self.sock: socket.socket | None = None
+
+    def __enter__(self) -> Self:
+        host, port = self.address
+        try:
+            self.sock = socket.create_connection(self.address, timeout=self.timeout)
+        except OSError as exc:
+            raise ResourceUnavailable(
+                f"OpenOCD not reachable at {host}:{port}: {exc.strerror or exc}",
+                hint="check that the OpenOCD service runs and that the probe resource's host and port point at it",
+            ) from exc
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        if self.sock is not None:
+            self.sock.close()
+
+    def run(self, command: str) -> tuple[bool, str]:
+        """Run ``command``; return whether it succeeded and what it printed or the error."""
+        code = self.call(f"catch {{capture {{{command}}}}} ::embedmcp_out").strip()
+        return code == "0", self.call("set ::embedmcp_out")
+
+    def call(self, script: str) -> str:
+        assert self.sock is not None
+        host, port = self.address
+        try:
+            self.sock.sendall(script.encode() + self.EOM)
+            reply = b""
+            while not reply.endswith(self.EOM):
+                chunk = self.sock.recv(65536)
+                if not chunk:
+                    raise ResourceUnavailable(f"OpenOCD at {host}:{port} closed the connection")
+                reply += chunk
+        except TimeoutError as exc:
+            raise OperationTimeout(f"OpenOCD at {host}:{port} did not answer within {self.timeout:g} s") from exc
+        except OSError as exc:
+            raise ResourceUnavailable(f"OpenOCD at {host}:{port}: {exc.strerror or exc}") from exc
+        return reply[: -len(self.EOM)].decode(errors="replace")
