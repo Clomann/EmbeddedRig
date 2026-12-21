@@ -8,6 +8,8 @@ address, an unknown OpenOCD command.
 Install wrappers named after the tools with ``install_fake_tools(dir, probe_port)`` (or
 ``embedmcp-dummy-device fake-tools --dir DIR``) and put ``DIR`` first on ``PATH``. Every
 call is appended to ``$DUMMY_FAKE_TOOL_LOG`` (JSON lines), when set. POSIX only.
+
+``FakeOpenOcd`` holds the OpenOCD commands, apart from the command line that runs them.
 """
 
 from __future__ import annotations
@@ -59,8 +61,11 @@ def _check_address(address: int | None) -> None:
         raise ToolError(f"raw binary needs the flash base address {FLASH_BASE:#010x}, got {shown}")
 
 
-def _matches(data: bytes) -> bool:
-    return _probe("info").get("flash_sha256") == hashlib.sha256(data).hexdigest()
+Probe = Callable[..., dict[str, Any]]
+
+
+def _matches(data: bytes, probe: Probe = _probe) -> bool:
+    return probe("info").get("flash_sha256") == hashlib.sha256(data).hexdigest()
 
 
 # -- probe-rs ------------------------------------------------------------------------------
@@ -148,6 +153,101 @@ def _tcl_words(line: str) -> list[list[str]]:
     return [cmd for cmd in commands if cmd]
 
 
+class Shutdown(Exception):
+    """``shutdown``, ``exit`` or ``program ... exit``: OpenOCD would stop here."""
+
+
+class FakeOpenOcd:
+    """The OpenOCD commands embedmcp's backend uses, turned into probe requests.
+
+    ``probe(cmd, **args)`` sends one probe request and raises ``ToolError`` on failure;
+    ``log(text)`` receives what OpenOCD would print. A server is ``initialized`` from the
+    start; a command line run has to call ``init`` (or ``program``) first.
+    """
+
+    def __init__(self, probe: Probe, *, log: Callable[[str], None], initialized: bool = False) -> None:
+        self.probe = probe
+        self.log = log
+        self.initialized = initialized
+        self.handlers: dict[str, Callable[[list[str]], None]] = {
+            "init": lambda w: setattr(self, "initialized", True),
+            "adapter": lambda w: None,
+            "transport": lambda w: None,
+            "program": self._program,
+            "verify_image": self._verify_image,
+            "reset": self._reset,
+            "halt": lambda w: (self._need_init(), self.probe("halt")),
+            "resume": lambda w: (self._need_init(), self.probe("resume")),
+            "flash": self._flash,
+        }
+
+    def run(self, words: list[str]) -> None:
+        """Run one command; raise ``ToolError`` as OpenOCD would fail, ``Shutdown`` to stop."""
+        name, rest = words[0], words[1:]
+        if name in ("shutdown", "exit"):
+            raise Shutdown
+        handler = self.handlers.get(name)
+        if handler is None:
+            raise ToolError(f'invalid command name "{name}"')
+        handler(rest)
+
+    def _need_init(self) -> None:
+        if not self.initialized:
+            raise ToolError("the target is not examined yet; run 'init' first")
+
+    def _program(self, words: list[str]) -> None:
+        if not words:
+            raise ToolError("program: missing file")
+        path, rest = words[0], words[1:]
+        options = {w for w in rest if not w[:1].isdigit()}
+        addresses = [int(w, 0) for w in rest if w[:1].isdigit()]
+        self.initialized = True  # 'program' runs init itself
+        if not path.endswith(".bin"):
+            raise ToolError(f"fake openocd reads only raw .bin images, not {path}")
+        data = _read_image(path)
+        _check_address(addresses[0] if addresses else None)
+        if "preverify" in options and _matches(data, self.probe):
+            self.log("** Contents match: skipping programming **")
+        else:
+            self.probe("flash", data=base64.b64encode(data).decode())
+            self.log("** Programming Finished **")
+            if "verify" in options:
+                if not _matches(data, self.probe):
+                    raise ToolError("** Verify Failed **")
+                self.log("** Verified OK **")
+        if "reset" in options:
+            self.probe("reset", kind="hard")
+        if "exit" in options:
+            raise Shutdown
+
+    def _verify_image(self, words: list[str]) -> None:
+        self._need_init()
+        if not words:
+            raise ToolError("verify_image: missing file")
+        data = _read_image(words[0])
+        if words[0].endswith(".bin"):
+            _check_address(int(words[1], 0) if len(words) > 1 and words[1] else None)
+        if not _matches(data, self.probe):
+            raise ToolError("checksum mismatch - attempting binary compare\ndiff 0 address 0x08000000")
+        self.log(f"verified {len(data)} bytes")
+
+    def _reset(self, words: list[str]) -> None:
+        self._need_init()
+        mode = words[0] if words else "run"
+        kinds = {"run": "hard", "halt": "halt", "init": "halt"}
+        if mode not in kinds:
+            raise ToolError(f"reset: unknown mode '{mode}'")
+        self.probe("reset", kind=kinds[mode])
+
+    def _flash(self, words: list[str]) -> None:
+        self._need_init()
+        if words[:1] in (["erase_sector"], ["erase_address"]):
+            self.probe("erase")
+            self.log("erased sectors")
+        else:
+            raise ToolError(f"invalid subcommand 'flash {' '.join(words[:1])}'")
+
+
 def _openocd(argv: list[str]) -> int:
     configs: list[str] = []
     commands: list[str] = []
@@ -166,85 +266,13 @@ def _openocd(argv: list[str]) -> int:
     if not configs:
         raise ToolError("no config file given (-f interface/... -f target/...)")
 
-    state = {"init": False}
-
-    def need_init() -> None:
-        if not state["init"]:
-            raise ToolError("the target is not examined yet; run 'init' first")
-
-    def program(words: list[str]) -> None:
-        if not words:
-            raise ToolError("program: missing file")
-        path, rest = words[0], words[1:]
-        options = {w for w in rest if not w[:1].isdigit()}
-        addresses = [int(w, 0) for w in rest if w[:1].isdigit()]
-        if not state["init"]:
-            state["init"] = True  # 'program' runs init itself
-        if not path.endswith(".bin"):
-            raise ToolError(f"fake openocd reads only raw .bin images, not {path}")
-        data = _read_image(path)
-        _check_address(addresses[0] if addresses else None)
-        if "preverify" in options and _matches(data):
-            print("** Contents match: skipping programming **", file=sys.stderr)
-        else:
-            _probe("flash", data=base64.b64encode(data).decode())
-            print("** Programming Finished **", file=sys.stderr)
-            if "verify" in options:
-                if not _matches(data):
-                    raise ToolError("** Verify Failed **")
-                print("** Verified OK **", file=sys.stderr)
-        if "reset" in options:
-            _probe("reset", kind="hard")
-        if "exit" in options:
-            raise SystemExit(0)
-
-    def verify_image(words: list[str]) -> None:
-        need_init()
-        if not words:
-            raise ToolError("verify_image: missing file")
-        data = _read_image(words[0])
-        if words[0].endswith(".bin"):
-            _check_address(int(words[1], 0) if len(words) > 1 else None)
-        if not _matches(data):
-            raise ToolError("checksum mismatch - attempting binary compare\ndiff 0 address 0x08000000")
-        print(f"verified {len(data)} bytes", file=sys.stderr)
-
-    def reset(words: list[str]) -> None:
-        need_init()
-        mode = words[0] if words else "run"
-        kinds = {"run": "hard", "halt": "halt", "init": "halt"}
-        if mode not in kinds:
-            raise ToolError(f"reset: unknown mode '{mode}'")
-        _probe("reset", kind=kinds[mode])
-
-    def flash(words: list[str]) -> None:
-        need_init()
-        if words[:1] in (["erase_sector"], ["erase_address"]):
-            _probe("erase")
-            print("erased sectors", file=sys.stderr)
-        else:
-            raise ToolError(f"invalid subcommand 'flash {' '.join(words[:1])}'")
-
-    handlers: dict[str, Callable[[list[str]], None]] = {
-        "init": lambda w: state.update(init=True),
-        "adapter": lambda w: None,
-        "transport": lambda w: None,
-        "program": program,
-        "verify_image": verify_image,
-        "reset": reset,
-        "halt": lambda w: (need_init(), _probe("halt")),
-        "resume": lambda w: (need_init(), _probe("resume")),
-        "flash": flash,
-    }
-    for line in commands:
-        for words in _tcl_words(line):
-            name, rest = words[0], words[1:]
-            if name in ("shutdown", "exit"):
-                return 0
-            handler = handlers.get(name)
-            if handler is None:
-                raise ToolError(f'invalid command name "{name}"')
-            handler(rest)
+    openocd = FakeOpenOcd(_probe, log=lambda text: print(text, file=sys.stderr))
+    try:
+        for line in commands:
+            for words in _tcl_words(line):
+                openocd.run(words)
+    except Shutdown:
+        return 0
     print("fake openocd: no 'shutdown'; a real openocd would keep running as a server", file=sys.stderr)
     return 0
 
@@ -264,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
     except ToolError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
-    except SystemExit as exc:
+    except SystemExit as exc:  # argparse
         return int(exc.code or 0) if not isinstance(exc.code, str) else 2
 
 
