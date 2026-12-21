@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from embedmcp.core.host import HostContext
+from embedmcp.device.transports.base import TransferProgress
 
 PHASES = ("prepare", "upload", "verify", "activate", "reconnect", "check")
 
@@ -42,7 +43,14 @@ class DeviceAccess(ABC):
     """The device as an updater sees it."""
 
     @abstractmethod
-    def call(self, binding: dict[str, Any], args: dict[str, Any], timeout: float | None = None) -> Any:
+    def call(
+        self,
+        binding: dict[str, Any],
+        args: dict[str, Any],
+        timeout: float | None = None,
+        *,
+        progress: TransferProgress | None = None,
+    ) -> Any:
         """Run a binding (as in the API profile) on the updater's interface."""
 
     @abstractmethod

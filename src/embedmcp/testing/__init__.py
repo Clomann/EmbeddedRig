@@ -13,7 +13,12 @@ from embedmcp.core.factory import Registry
 from embedmcp.core.host import HostContext
 from embedmcp.device.api.providers.yaml_provider import YamlApiProvider
 from embedmcp.device.protocols.base import DeviceProtocol
-from embedmcp.device.transports.base import RequestTransport, Response, StreamTransport
+from embedmcp.device.transports.base import (
+    RequestTransport,
+    Response,
+    StreamTransport,
+    TransferProgress,
+)
 from embedmcp.device.updaters.base import PHASES, ImageInfo, ProgressCallback, Updater, UpdateReport
 
 __all__ = [
@@ -111,6 +116,7 @@ class MockRequestTransport(RequestTransport):
         body: bytes | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
+        progress: TransferProgress | None = None,
     ) -> Response:
         self.requests.append((method, path, body))
         handler = self.routes.get((method.upper(), path))
@@ -132,7 +138,14 @@ class MockProtocol(DeviceProtocol):
     def bind(self, transport: Any) -> None:
         self.transport = transport
 
-    def call(self, binding: dict[str, Any], args: dict[str, Any], timeout: float | None = None) -> Any:
+    def call(
+        self,
+        binding: dict[str, Any],
+        args: dict[str, Any],
+        timeout: float | None = None,
+        *,
+        progress: TransferProgress | None = None,
+    ) -> Any:
         self.calls.append((binding, args))
         return binding.get("result")
 

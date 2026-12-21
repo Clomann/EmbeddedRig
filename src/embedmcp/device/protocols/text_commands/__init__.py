@@ -32,7 +32,7 @@ from embedmcp.core.errors import DeviceError, OperationTimeout
 from embedmcp.core.host import HostContext
 from embedmcp.device.protocols.base import DeviceProtocol, Event
 from embedmcp.device.protocols.templates import fill
-from embedmcp.device.transports.base import StreamTransport
+from embedmcp.device.transports.base import StreamTransport, TransferProgress
 
 _MAX_ITEMS = 10_000
 _MAX_RAW = 1_000_000
@@ -125,7 +125,14 @@ class TextCommandsProtocol(DeviceProtocol):
         self._items.append(("line", line))
 
     # -- operations --------------------------------------------------------------------
-    def call(self, binding: dict[str, Any], args: dict[str, Any], timeout: float | None = None) -> Any:
+    def call(
+        self,
+        binding: dict[str, Any],
+        args: dict[str, Any],
+        timeout: float | None = None,
+        *,
+        progress: TransferProgress | None = None,
+    ) -> Any:
         command = str(fill(binding.get("send", ""), args))
         with self._call_lock:
             with self._cond:

@@ -20,7 +20,7 @@ from typing import Any
 from embedmcp.core.errors import DeviceError
 from embedmcp.device.protocols.base import DeviceProtocol
 from embedmcp.device.protocols.templates import extract, fill
-from embedmcp.device.transports.base import RequestTransport
+from embedmcp.device.transports.base import RequestTransport, TransferProgress
 
 
 class RestJsonProtocol(DeviceProtocol):
@@ -29,7 +29,14 @@ class RestJsonProtocol(DeviceProtocol):
     def bind(self, transport: RequestTransport) -> None:
         self.transport = transport
 
-    def call(self, binding: dict[str, Any], args: dict[str, Any], timeout: float | None = None) -> Any:
+    def call(
+        self,
+        binding: dict[str, Any],
+        args: dict[str, Any],
+        timeout: float | None = None,
+        *,
+        progress: TransferProgress | None = None,
+    ) -> Any:
         method = str(binding.get("method", "GET")).upper()
         path = urllib.parse.quote(str(fill(binding.get("path", "/"), args)), safe="/:@")
         query = {k: v for k, v in (fill(binding.get("query") or {}, args)).items() if v is not None}
@@ -45,7 +52,7 @@ class RestJsonProtocol(DeviceProtocol):
             else:
                 body = json.dumps(value).encode()
                 headers.setdefault("Content-Type", "application/json")
-        resp = self.transport.request(method, path, body=body, headers=headers, timeout=timeout)
+        resp = self.transport.request(method, path, body=body, headers=headers, timeout=timeout, progress=progress)
 
         ok = binding.get("ok_status")
         if not (resp.status in ok if ok else 200 <= resp.status < 300):

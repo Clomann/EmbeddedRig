@@ -207,7 +207,9 @@ update:
   status: { method: GET, path: /iap/status }                # what update_status shows
   phases:
     prepare:   { method: GET, path: /iap/prepare, expect: { $.ok: true }, reason: $.reason }
-    upload:    { method: POST, path: /iap/upload, body: "{image}", timeout: 120 }
+    upload:    { method: POST, path: /iap/upload, body: "{image}", timeout: 120,
+                 progress: { poll: { method: GET, path: /iap/status },      # what the device has taken in
+                             done: $.upload_received, total: $.upload_total } }
     verify:    { method: GET, path: /iap/status, until: { $.apply_ready: true },
                  fail_if: [ { $.upload_state: error }, { $.verify_state: error } ],
                  reason: $.error_reason, interval: 0.5, timeout: 60 }
@@ -221,6 +223,8 @@ the profile needs no expression language. `reason` quotes the device's own expla
 phase fails. `down_first: true` makes the updater wait until the device has actually gone away
 before it accepts the reconnect. Otherwise the old firmware could answer and pass as the new one.
 `device_update` takes the expected version; `check` compares it with what the device runs.
+Upload progress is what the device reports it has received, polled while the upload runs;
+without such a counter it is the bytes sent, which run ahead by what the connection buffers.
 
 More backends plug in behind the same factory: IAP over serial (YMODEM, as in ST's IAP
 application notes), MCUmgr/SMP (MCUboot), the STM32 ROM bootloader (`stm32flash`), vendor BLE
@@ -453,8 +457,8 @@ tests/
   events, `device_events`, `iface_send`/`iface_receive` and the REST/serial A/B test `2a01706`.
   Open: OpenAPI import (waits for a real API description).
 - **M3** done: sniffer-shaped IAP endpoints in the simulator `71470f4`, `step-updater` with
-  `device_update` and `update_status` `ddcfa63`. Open: upload progress during the transfer,
-  a `can-sniffer` API profile once a real target profile exists.
+  `device_update` and `update_status` `ddcfa63`, upload progress from the device's count.
+  Open: a `can-sniffer` API profile once a real target profile exists.
 - **M4** in progress: `signal_capture` over the wiring map `8ef919a`, simulator PWM output
   that follows the device mode `4f4b90a`, Saleae backend (Logic 2 automation API, headless
   server) with the dummy/Saleae A/B test `d5ff5d2`. Open: decoders, `signal_measure`, SCPI scope,

@@ -47,6 +47,7 @@ from embedmcp.core.states import parse_step
 from embedmcp.core.target import Target, TargetRegistry
 from embedmcp.device.api.bindings import resolve_binding
 from embedmcp.device.api.operations import Operation, OperationKind
+from embedmcp.device.transports.base import TransferProgress
 from embedmcp.device.updaters.base import PHASES as UPDATE_PHASES
 from embedmcp.device.updaters.base import DeviceAccess, Updater
 from embedmcp.device.updaters.base import ImageInfo as UpdateImage
@@ -1009,8 +1010,15 @@ class _UpdateDevice(DeviceAccess):
     def __init__(self, lab: Lab, rt: TargetRuntime, iface: str) -> None:
         self.lab, self.rt, self.iface = lab, rt, iface
 
-    def call(self, binding: dict[str, Any], args: dict[str, Any], timeout: float | None = None) -> Any:
-        return self.lab._interface(self.rt, self.iface).protocol.call(binding, args, timeout)
+    def call(
+        self,
+        binding: dict[str, Any],
+        args: dict[str, Any],
+        timeout: float | None = None,
+        *,
+        progress: TransferProgress | None = None,
+    ) -> Any:
+        return self.lab._interface(self.rt, self.iface).protocol.call(binding, args, timeout, progress=progress)
 
     def operation(self, op: str, args: dict[str, Any] | None = None) -> Any:
         bound = self.iface in self.lab._operation(self.rt.target, op).bindings

@@ -29,7 +29,7 @@ class Iap:
 
     def _clear(self) -> None:
         self.image: bytes | None = None
-        self.upload_state = "idle"  # idle | ready | error
+        self.upload_state = "idle"  # idle | in_progress | ready | error
         self.verify_state = "idle"  # idle | verified | error
         self.error_reason = "none"  # none | incomplete | verify
         self.received = self.total = 0
@@ -40,7 +40,14 @@ class Iap:
         self._clear()
         return {"ok": True, "reason": "slot_erased"}
 
+    def receiving(self, received: int, total: int) -> None:
+        """An upload is arriving; ``received`` bytes of ``total`` are in."""
+        if received == 0:
+            self._clear()
+        self.upload_state, self.received, self.total = "in_progress", received, total
+
     def upload(self, data: bytes, total: int) -> None:
+        """The upload ended with ``data`` (shorter than ``total`` if the connection dropped)."""
         self._clear()
         self.received, self.total = len(data), total
         if len(data) < total:

@@ -6,7 +6,9 @@ Interface parameters (the resource gives ``host`` and ``port``)::
             scheme: http, timeout: 3.0, retries: 1, health: /api/health,
             headers: { X-Key: abc }, token: "...", verify_tls: true }
 
-GET and HEAD are retried ``retries`` times when the device can't be reached. HTTP error
+With a ``progress`` callback the body goes out in chunks and each chunk is reported once
+the connection took it, so the count runs ahead of the device by what the socket buffers
+hold. GET and HEAD are retried ``retries`` times when the device can't be reached. HTTP error
 statuses are returned as responses; only an unreachable device raises.
 """
 
@@ -16,11 +18,14 @@ import ssl
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from typing import Any
 
 from embedmcp.core.errors import ResourceUnavailable
 from embedmcp.core.host import HostContext
-from embedmcp.device.transports.base import RequestTransport, Response
+from embedmcp.device.transports.base import RequestTransport, Response, TransferProgress
+
+_CHUNK = 16 * 1024
 
 
 class HttpTransport(RequestTransport):
@@ -70,9 +75,15 @@ class HttpTransport(RequestTransport):
         body: bytes | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
+        progress: TransferProgress | None = None,
     ) -> Response:
         url = self.base_url + path
-        req = urllib.request.Request(url, data=body, method=method.upper(), headers={**self.headers, **(headers or {})})
+        headers = {**self.headers, **(headers or {})}
+        data: Any = body
+        if body and progress is not None:
+            data = _chunks(body, progress)
+            headers["Content-Length"] = str(len(body))
+        req = urllib.request.Request(url, data=data, method=method.upper(), headers=headers)
         attempts = 1 + (self.retries if method.upper() in ("GET", "HEAD") else 0)
         for attempt in range(attempts):
             try:
@@ -98,3 +109,10 @@ class HttpTransport(RequestTransport):
             return False, str(exc)
         ok = 200 <= status < 300
         return ok, f"GET {self.health_path}: HTTP {status}"
+
+
+def _chunks(body: bytes, progress: TransferProgress) -> Iterator[bytes]:
+    total = len(body)
+    for start in range(0, total, _CHUNK):
+        yield body[start : start + _CHUNK]
+        progress(min(start + _CHUNK, total), total)  # runs when the connection asks for more

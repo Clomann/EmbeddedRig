@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from embedmcp.core.host import HostContext
+from embedmcp.device.transports.base import TransferProgress
 
 
 @dataclass(frozen=True)
@@ -38,8 +39,16 @@ class DeviceProtocol(ABC):
         """Attach to an opened transport of kind ``REQUIRES_TRANSPORT``."""
 
     @abstractmethod
-    def call(self, binding: dict[str, Any], args: dict[str, Any], timeout: float | None = None) -> Any:
-        """Execute one operation binding and return its decoded result."""
+    def call(
+        self,
+        binding: dict[str, Any],
+        args: dict[str, Any],
+        timeout: float | None = None,
+        *,
+        progress: TransferProgress | None = None,
+    ) -> Any:
+        """Execute one operation binding and return its decoded result. ``progress``
+        follows a large request body as it goes out, where the transport can tell."""
 
     def watch(self, events: dict[str, dict[str, Any]]) -> None:
         """Collect these events (operation name -> binding) from now on. Default: none."""

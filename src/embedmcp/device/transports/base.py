@@ -12,12 +12,15 @@ Metadata class attributes: ``KIND``, ``HOSTS``, ``REQUIRES_EXE``, ``RESOURCE_TYP
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal
 
 from embedmcp.core.host import HostContext
 
 TransportKind = Literal["stream", "request"]
+# progress(bytes sent, bytes in total) while a request body goes out
+TransferProgress = Callable[[int, int], None]
 
 
 class Transport(ABC):
@@ -75,4 +78,6 @@ class RequestTransport(Transport):
         body: bytes | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
-    ) -> Response: ...
+        progress: TransferProgress | None = None,
+    ) -> Response:
+        """Send a request; ``progress`` follows the body as it goes out (when supported)."""

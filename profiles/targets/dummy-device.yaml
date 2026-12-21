@@ -26,7 +26,9 @@ capabilities:
     status: { method: GET, path: /iap/status }
     phases:
       prepare:   { method: GET, path: /iap/prepare, expect: { $.ok: true }, reason: $.reason }
-      upload:    { method: POST, path: /iap/upload, body: "{image}", timeout: 30 }
+      upload:    { method: POST, path: /iap/upload, body: "{image}", timeout: 30,
+                   progress: { poll: { method: GET, path: /iap/status }, interval: 0.05,
+                               done: $.upload_received, total: $.upload_total } }
       verify:    { method: GET, path: /iap/status, until: { $.apply_ready: true },
                    fail_if: [ { $.upload_state: error }, { $.verify_state: error } ],
                    reason: $.error_reason, interval: 0.1, timeout: 10 }

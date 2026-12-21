@@ -95,13 +95,20 @@ def _make_handler(device: DummyDevice, iap: Iap) -> type[BaseHTTPRequestHandler]
 
         def do_POST(self) -> None:
             total = int(self.headers.get("Content-Length") or 0)
-            data = self.rfile.read(total) if total else b""
-            if self._down():
+            if self._down() or self.path != "/iap/upload":
+                self.rfile.read(total)
+                if not self.close_connection:
+                    self._reply(404, {"error": f"no such resource {self.path}"})
                 return
-            if self.path != "/iap/upload":
-                self._reply(404, {"error": f"no such resource {self.path}"})
-                return
-            iap.upload(data, total)
+            data = bytearray()
+            iap.receiving(0, total)
+            while len(data) < total:  # count the body as it arrives, like the device's ingest
+                chunk = self.rfile.read(min(4096, total - len(data)))
+                if not chunk:
+                    break
+                data += chunk
+                iap.receiving(len(data), total)
+            iap.upload(bytes(data), total)
             if len(data) < total:  # the client went away mid-upload
                 self.close_connection = True
                 return

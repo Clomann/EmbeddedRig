@@ -7,9 +7,12 @@ import socket
 import threading
 import time
 
+import anyio
 from helpers import REPO_PROFILES
+from mcp import Client
 
 from embedmcp.core.lab import Lab
+from embedmcp.frontends.mcp_server.server import create_server
 from embedmcp.simulators.dummy_device.image import build_image
 
 TARGET = "dummy-device"
@@ -36,6 +39,36 @@ def test_update_and_compare(mcp):
     status = mcp("update_status", target=TARGET)
     assert status["data"]["version"] == "2.0.0"
     assert status["data"]["state"]["upload_state"] == "idle"
+
+
+def test_update_reports_upload_progress(sim, env, tmp_path):
+    """Upload progress is what the device says it has received, polled while the upload runs
+    (slowed down here by a proxy, like a slow link)."""
+    proxy = Proxy(sim.rest.port, delay_s=0.005)
+    lab = Lab(REPO_PROFILES, env={**env, "DUMMY_DEVICE_HTTP_PORT": str(proxy.port)}, state_dir=tmp_path / "state")
+    image = tmp_path / "big.bin"
+    image.write_bytes(build_image("1.2.0", size=128 * 1024))
+    kib = image.stat().st_size // 1024
+    reports: list[tuple[float, str | None]] = []
+
+    async def on_progress(value: float, total: float | None, message: str | None) -> None:
+        reports.append((value, message))
+
+    async def scenario():
+        async with Client(create_server(lab)) as client:
+            args = {"target": TARGET, "image": str(image), "version": "1.2.0"}
+            return await client.call_tool("device_update", args, progress_callback=on_progress)
+
+    try:
+        result = anyio.run(scenario)
+    finally:
+        lab.close()
+        proxy.close()
+    assert result.structured_content["ok"], result
+    values = [v for v, _ in reports]
+    assert values == sorted(values) and len(set(values)) == len(values)  # strictly increasing
+    upload = [m for _, m in reports if m and m.startswith("dummy-device: upload ") and "KiB" in m]
+    assert len(upload) >= 3 and all(m.endswith(f"/{kib} KiB received") for m in upload), upload
 
 
 def test_update_failures(mcp, tmp_path):
@@ -74,7 +107,7 @@ def test_update_failures(mcp, tmp_path):
 
 
 def test_connection_drops_during_upload(sim, env, tmp_path):
-    proxy = CuttingProxy(sim.rest.port, limit=4096)
+    proxy = Proxy(sim.rest.port, limit=4096)
     lab = Lab(REPO_PROFILES, env={**env, "DUMMY_DEVICE_HTTP_PORT": str(proxy.port)}, state_dir=tmp_path / "state")
     try:
         image = tmp_path / "image.bin"
@@ -93,12 +126,12 @@ def test_connection_drops_during_upload(sim, env, tmp_path):
         proxy.close()
 
 
-class CuttingProxy:
-    """TCP proxy to a local port that cuts a connection once the client sent more than
-    ``limit`` bytes on it, like a link that drops in the middle of an upload."""
+class Proxy:
+    """TCP proxy to a local port, standing in for a poor link: it cuts a connection once the
+    client sent more than ``limit`` bytes on it, and waits ``delay_s`` per KiB the client sends."""
 
-    def __init__(self, port: int, limit: int) -> None:
-        self.target, self.limit = port, limit
+    def __init__(self, port: int, limit: int | None = None, delay_s: float = 0.0) -> None:
+        self.target, self.limit, self.delay_s = port, limit, delay_s
         self.server = socket.create_server(("127.0.0.1", 0))
         self.port = self.server.getsockname()[1]
         threading.Thread(target=self._accept, daemon=True).start()
@@ -110,11 +143,11 @@ class CuttingProxy:
             except OSError:
                 return
             upstream = socket.create_connection(("127.0.0.1", self.target))
-            threading.Thread(target=self._pump, args=(client, upstream, self.limit), daemon=True).start()
-            threading.Thread(target=self._pump, args=(upstream, client, None), daemon=True).start()
+            threading.Thread(target=self._pump, args=(client, upstream, self.limit, self.delay_s), daemon=True).start()
+            threading.Thread(target=self._pump, args=(upstream, client, None, 0.0), daemon=True).start()
 
     @staticmethod
-    def _pump(src: socket.socket, dst: socket.socket, limit: int | None) -> None:
+    def _pump(src: socket.socket, dst: socket.socket, limit: int | None, delay_s: float) -> None:
         sent = 0
         try:
             while data := src.recv(1024):
@@ -123,6 +156,7 @@ class CuttingProxy:
                     break
                 dst.sendall(data)
                 sent += len(data)
+                time.sleep(delay_s)
         except OSError:
             pass
         for s in (src, dst):

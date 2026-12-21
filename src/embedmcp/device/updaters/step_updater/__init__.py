@@ -9,7 +9,9 @@ operation, configured in the target profile::
       status: { method: GET, path: /iap/status }        # update state for update_status
       phases:
         prepare:   { method: GET, path: /iap/prepare, expect: { $.ok: true }, reason: $.reason }
-        upload:    { method: POST, path: /iap/upload, body: "{image}", timeout: 120 }
+        upload:    { method: POST, path: /iap/upload, body: "{image}", timeout: 120,
+                     progress: { poll: { method: GET, path: /iap/status },
+                                 done: $.upload_received, total: $.upload_total } }
         verify:    { method: GET, path: /iap/status, until: { $.apply_ready: true },
                      fail_if: [ { $.upload_state: error }, { $.verify_state: error } ],
                      reason: $.error_reason, progress: { done: $.verify_processed, total: $.verify_total },
@@ -23,6 +25,12 @@ A phase without an entry is skipped. A step is a binding for the interface's pro
 ``{size}``, ``{crc32}``, ``{version}`` and ``{name}``. ``timeout`` is the request's timeout,
 or the whole wait for steps that poll.
 
+Progress of a step comes from the device where it can tell: ``progress`` names the paths of
+its ``done`` and ``total`` counters, in the step's own result or, with ``poll``, in a second
+request that runs every ``interval`` seconds while the step's request is under way (e.g. the
+bytes of an upload the device has taken in). Without that, an upload reports the bytes sent,
+which run ahead of the device by what the connection buffers.
+
 Conditions (``expect``, ``until``, ``fail_if``) map result paths to values and hold when all
 of them match; a list of conditions holds when any does. ``reason`` is the path to the
 device's own explanation, quoted when the step fails. A step with ``until`` is repeated every
@@ -35,12 +43,14 @@ version at path ``version`` before and after the update and compares it with the
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any
 
 from embedmcp.core.errors import ConfigError, DeviceError, EmbedMCPError, InvalidArgument
 from embedmcp.core.host import HostContext
 from embedmcp.device.protocols.templates import fill, select
+from embedmcp.device.transports.base import TransferProgress
 from embedmcp.device.updaters.base import (
     PHASES,
     DeviceAccess,
@@ -95,7 +105,7 @@ class StepUpdater(Updater):
                 elif "until" in step:
                     self._poll(device, phase, step, args, progress)
                 else:
-                    self._once(device, phase, step, args)
+                    self._once(device, phase, step, args, progress)
                 durations[phase] = round(time.monotonic() - started, 3)
                 _report(progress, phase, 1.0, f"{phase} done")
         except (_PhaseFailed, EmbedMCPError) as err:
@@ -111,15 +121,51 @@ class StepUpdater(Updater):
         return out
 
     # -- steps -------------------------------------------------------------------------
-    def _call(self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any], timeout: float | None = None) -> Any:
+    def _call(
+        self,
+        device: DeviceAccess,
+        step: dict[str, Any],
+        args: dict[str, Any],
+        timeout: float | None = None,
+        sent: TransferProgress | None = None,
+    ) -> Any:
         if "op" in step:
             return device.operation(str(step["op"]), fill(step.get("args") or {}, args))
         binding = {k: v for k, v in step.items() if k not in _CONTROL}
-        return device.call(binding, args, timeout)
+        return device.call(binding, args, timeout, progress=sent)
 
-    def _once(self, device: DeviceAccess, phase: str, step: dict[str, Any], args: dict[str, Any]) -> None:
+    def _once(
+        self,
+        device: DeviceAccess,
+        phase: str,
+        step: dict[str, Any],
+        args: dict[str, Any],
+        progress: ProgressCallback | None,
+    ) -> None:
+        percent = 0
+
+        def sent(done: int, total: int) -> None:
+            nonlocal percent
+            if total and done * 100 // total > percent:
+                percent = done * 100 // total
+                _report(progress, phase, done / total, f"{phase} {done // 1024}/{total // 1024} KiB sent")
+
+        spec = step.get("progress")
+        stop, watcher = threading.Event(), None
+        if isinstance(spec, dict) and spec.get("poll"):
+            watcher = threading.Thread(
+                target=self._watch, args=(device, phase, spec, args, progress, stop), daemon=True, name="update-progress"
+            )
+            watcher.start()
         timeout = step.get("timeout")
-        result = self._call(device, step, args, float(timeout) if timeout is not None else None)
+        try:
+            result = self._call(
+                device, step, args, float(timeout) if timeout is not None else None, None if watcher else sent
+            )
+        finally:
+            stop.set()
+            if watcher is not None:
+                watcher.join()
         if "expect" in step and not _holds(result, step["expect"], args):
             raise _PhaseFailed(f"{phase} refused{_reason(result, step)}")
 
@@ -145,6 +191,28 @@ class StepUpdater(Updater):
             if time.monotonic() >= deadline:
                 raise _PhaseFailed(f"{phase} not done after {timeout:g} s{_reason(result, step)}")
             time.sleep(interval)
+
+    def _watch(
+        self,
+        device: DeviceAccess,
+        phase: str,
+        spec: dict[str, Any],
+        args: dict[str, Any],
+        progress: ProgressCallback | None,
+        stop: threading.Event,
+    ) -> None:
+        """Report what the device says it has done, until ``stop``."""
+        best = 0.0
+        while not stop.wait(float(spec.get("interval", 0.5))):
+            try:
+                result = self._call(device, dict(spec["poll"]), args)
+            except EmbedMCPError:
+                continue  # busy or not answering: the step itself decides
+            fraction = _fraction(result, spec)
+            if fraction is not None and fraction > best and not stop.is_set():
+                best = fraction
+                done, total = _value(result, str(spec["done"])), _value(result, str(spec["total"]))
+                _report(progress, phase, fraction, f"{phase} {int(done) // 1024}/{int(total) // 1024} KiB received")
 
     def _reconnect(self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any]) -> None:
         timeout, interval = float(step.get("timeout", 60)), float(step.get("interval", 0.5))
