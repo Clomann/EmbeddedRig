@@ -8,6 +8,7 @@ import hashlib
 import json
 import socket
 import subprocess
+import time
 import urllib.error
 import urllib.request
 
@@ -111,8 +112,8 @@ def test_fake_tools_flash_through_the_probe_port(sim, tmp_path):
     assert [c["tool"] for c in calls] == ["probe-rs"] * 3 + ["openocd"] * 2
 
 
-def http(sim, method: str, path: str, body: dict | None = None) -> tuple[int, dict | None]:
-    data = json.dumps(body).encode() if body is not None else None
+def http(sim, method: str, path: str, body: dict | bytes | None = None) -> tuple[int, dict | None]:
+    data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{sim.rest.port}{path}", data=data, method=method)
     try:
         with urllib.request.urlopen(req, timeout=2) as resp:
@@ -148,3 +149,32 @@ def test_rest_and_test_api_share_the_app_state(sim):
     probe(sim.probe.port, cmd="halt")
     with pytest.raises((urllib.error.URLError, ConnectionError)):
         http(sim, "GET", "/api/health")
+
+
+def test_update_over_the_iap_endpoints(sim):
+    """The sniffer-shaped update flow: a bad image is reported, a good one boots after apply."""
+    assert http(sim, "GET", "/iap/apply")[1] == {"ok": False, "reason": "image_not_verified"}
+    http(sim, "PUT", "/api/mode", {"mode": "measure"})
+    assert http(sim, "GET", "/iap/prepare")[1] == {"ok": False, "reason": "logger_running"}
+    http(sim, "PUT", "/api/mode", {"mode": "idle"})
+
+    bad = bytearray(build_image("1.1.0"))
+    bad[-1] ^= 0xFF
+    assert http(sim, "GET", "/iap/prepare")[1] == {"ok": True, "reason": "slot_erased"}
+    assert http(sim, "POST", "/iap/upload", bytes(bad))[0] == 200
+    status = http(sim, "GET", "/iap/status")[1]
+    assert (status["verify_state"], status["error_reason"], status["apply_ready"]) == ("error", "verify", False)
+
+    http(sim, "GET", "/iap/prepare")
+    assert http(sim, "POST", "/iap/upload", build_image("1.1.0"))[0] == 200
+    assert http(sim, "GET", "/iap/status")[1]["apply_ready"] is True
+    assert http(sim, "GET", "/iap/apply")[1] == {"ok": True, "reason": "reboot_requested"}
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        try:
+            if http(sim, "GET", "/api/version")[1]["firmware"] == "1.1.0":
+                break
+        except (urllib.error.URLError, ConnectionError):
+            pass
+        time.sleep(0.05)
+    assert sim.device.image.version == "1.1.0"

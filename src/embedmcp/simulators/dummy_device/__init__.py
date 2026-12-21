@@ -8,7 +8,7 @@ Wire interfaces (no embedmcp imports, so it behaves like a separate device):
 - fake OpenOCD server: OpenOCD's Tcl RPC port, as a shared OpenOCD offers it (``openocd_server.py``)
 - REST API on HTTP (``rest_server.py``)
 - text-command test API with events on a second pty (``text_shell.py``)
-- later: IAP update over REST and fault injection (M3)
+- in-application update over REST, shaped like the CAN sniffer's (``iap.py``)
 
 Run it with ``embedmcp-dummy-device`` or use ``DummyDeviceSimulator`` in tests.
 """

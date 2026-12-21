@@ -2,7 +2,7 @@
 
 ``GET /api/health`` (``{"ok": true}``), ``GET /api/version`` (``{"firmware", "hw_rev"}``),
 ``GET /api/status`` (mode, uptime, sensors), ``PUT /api/mode`` with ``{"mode": ...}``
-(204, or 400 with ``{"error"}``). While the app does not run (booting, halted, bootloader)
+(204, or 400 with ``{"error"}``), and the update endpoints ``/iap/*`` (``iap.py``). While the app does not run (booting, halted, bootloader)
 the device drops every connection without an answer, like a device that is down.
 """
 
@@ -14,12 +14,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from embedmcp.simulators.dummy_device.device import HW_REVISION, DummyDevice
+from embedmcp.simulators.dummy_device.iap import Iap
 
 
 class RestServer:
     def __init__(self, device: DummyDevice, host: str = "127.0.0.1", port: int = 0) -> None:
         self.device = device
-        handler = _make_handler(device)
+        self.iap = Iap(device)
+        handler = _make_handler(device, self.iap)
         ThreadingHTTPServer.allow_reuse_address = True
         self._server = ThreadingHTTPServer((host, port), handler)
         self._server.daemon_threads = True
@@ -34,7 +36,7 @@ class RestServer:
         self._server.server_close()
 
 
-def _make_handler(device: DummyDevice) -> type[BaseHTTPRequestHandler]:
+def _make_handler(device: DummyDevice, iap: Iap) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -66,6 +68,12 @@ def _make_handler(device: DummyDevice) -> type[BaseHTTPRequestHandler]:
                 self._reply(200, {"firmware": version, "hw_rev": HW_REVISION})
             elif self.path == "/api/status":
                 self._reply(200, device.status())
+            elif self.path == "/iap/prepare":
+                self._reply(200, iap.prepare())
+            elif self.path == "/iap/status":
+                self._reply(200, iap.status())
+            elif self.path == "/iap/apply":
+                self._reply(200, iap.apply())
             else:
                 self._reply(404, {"error": f"no such resource {self.path}"})
 
@@ -84,5 +92,19 @@ def _make_handler(device: DummyDevice) -> type[BaseHTTPRequestHandler]:
                 self._reply(400, {"error": str(exc)})
                 return
             self._reply(204)
+
+        def do_POST(self) -> None:
+            total = int(self.headers.get("Content-Length") or 0)
+            data = self.rfile.read(total) if total else b""
+            if self._down():
+                return
+            if self.path != "/iap/upload":
+                self._reply(404, {"error": f"no such resource {self.path}"})
+                return
+            iap.upload(data, total)
+            if len(data) < total:  # the client went away mid-upload
+                self.close_connection = True
+                return
+            self._reply(200, {"ok": True})
 
     return Handler
