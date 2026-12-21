@@ -9,7 +9,8 @@ Install wrappers named after the tools with ``install_fake_tools(dir, probe_port
 ``embedmcp-dummy-device fake-tools --dir DIR``) and put ``DIR`` first on ``PATH``. Every
 call is appended to ``$DUMMY_FAKE_TOOL_LOG`` (JSON lines), when set. POSIX only.
 
-``FakeOpenOcd`` holds the OpenOCD commands, apart from the command line that runs them.
+``FakeOpenOcd`` holds the OpenOCD commands; the fake ``openocd`` executable and the fake
+OpenOCD server (``openocd_server.py``) both run them.
 """
 
 from __future__ import annotations
@@ -124,18 +125,23 @@ def _probe_rs(argv: list[str]) -> int:
 # -- openocd -------------------------------------------------------------------------------
 
 
-def _tcl_words(line: str) -> list[list[str]]:
-    """Split a Tcl line into commands (``;``) of words; ``{...}`` and ``"..."`` group."""
+def tcl_words(line: str) -> list[list[str]]:
+    """Split a Tcl line into commands (``;`` or newline) of words; ``{...}`` (nested) and
+    ``"..."`` group."""
     commands: list[list[str]] = [[]]
     word: str | None = None
     i = 0
     while i < len(line):
         c = line[i]
-        if c in "{\"":
-            close = "}" if c == "{" else '"'
-            end = line.find(close, i + 1)
+        if c == "{":
+            end = _close_brace(line, i)
+            word = (word or "") + line[i + 1 : end]
+            i = end + 1
+            continue
+        if c == '"':
+            end = line.find('"', i + 1)
             if end < 0:
-                raise ToolError(f"missing close-{'brace' if c == '{' else 'quote'}")
+                raise ToolError("missing close-quote")
             word = (word or "") + line[i + 1 : end]
             i = end + 1
             continue
@@ -143,7 +149,7 @@ def _tcl_words(line: str) -> list[list[str]]:
             if word is not None:
                 commands[-1].append(word)
                 word = None
-            if c == ";":
+            if c in ";\n":
                 commands.append([])
         else:
             word = (word or "") + c
@@ -151,6 +157,18 @@ def _tcl_words(line: str) -> list[list[str]]:
     if word is not None:
         commands[-1].append(word)
     return [cmd for cmd in commands if cmd]
+
+
+def _close_brace(line: str, start: int) -> int:
+    depth = 0
+    for i in range(start, len(line)):
+        if line[i] == "{":
+            depth += 1
+        elif line[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    raise ToolError("missing close-brace")
 
 
 class Shutdown(Exception):
@@ -269,7 +287,7 @@ def _openocd(argv: list[str]) -> int:
     openocd = FakeOpenOcd(_probe, log=lambda text: print(text, file=sys.stderr))
     try:
         for line in commands:
-            for words in _tcl_words(line):
+            for words in tcl_words(line):
                 openocd.run(words)
     except Shutdown:
         return 0

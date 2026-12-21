@@ -21,7 +21,7 @@ from embedmcp.simulators.dummy_device.device import DummyDevice
 class ProbeServer:
     def __init__(self, device: DummyDevice, host: str = "127.0.0.1", port: int = 0) -> None:
         self.device = device
-        handler = _make_handler(self._dispatch)
+        handler = _make_handler(self.dispatch)
         socketserver.ThreadingTCPServer.allow_reuse_address = True
         self._server = socketserver.ThreadingTCPServer((host, port), handler)
         self._server.daemon_threads = True
@@ -35,7 +35,8 @@ class ProbeServer:
         self._server.shutdown()
         self._server.server_close()
 
-    def _dispatch(self, req: dict[str, Any]) -> dict[str, Any]:
+    def dispatch(self, req: dict[str, Any]) -> dict[str, Any]:
+        """Answer one request; the TCP handler and in-process servers share this."""
         dev, cmd = self.device, req.get("cmd")
         if cmd == "flash":
             try:

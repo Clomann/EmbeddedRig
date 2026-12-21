@@ -14,6 +14,7 @@ from embedmcp.simulators.dummy_device.fake_tools import install_fake_tools
 from embedmcp.simulators.dummy_device.image import build_image
 
 DEFAULT_PROBE_PORT = 4555
+DEFAULT_OPENOCD_PORT = 4556  # not OpenOCD's 6666, so a real OpenOCD can run beside it
 DEFAULT_HTTP_PORT = 8080
 
 
@@ -22,6 +23,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command")
     run = sub.add_parser("run", help="run the simulator (default)")
     run.add_argument("--probe-port", type=int, default=DEFAULT_PROBE_PORT, help="0: any free port")
+    run.add_argument("--openocd-port", type=int, default=DEFAULT_OPENOCD_PORT, help="fake OpenOCD Tcl port; 0: any free port")
     run.add_argument("--http-port", type=int, default=DEFAULT_HTTP_PORT, help="REST API; 0: any free port")
     run.add_argument("--fw-version", default=FACTORY_VERSION, help="version of the factory image")
     run.add_argument("--env-file", type=Path, help="also write the environment variables here")
@@ -58,9 +60,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     probe_port = getattr(args, "probe_port", DEFAULT_PROBE_PORT)
+    openocd_port = getattr(args, "openocd_port", DEFAULT_OPENOCD_PORT)
     http_port = getattr(args, "http_port", DEFAULT_HTTP_PORT)
     fw_version = getattr(args, "fw_version", FACTORY_VERSION)
-    with DummyDeviceSimulator(probe_port=probe_port, http_port=http_port, fw_version=fw_version) as sim:
+    with DummyDeviceSimulator(
+        probe_port=probe_port, openocd_port=openocd_port, http_port=http_port, fw_version=fw_version
+    ) as sim:
         lines = [f"export {k}={v}" for k, v in sim.env().items()]
         print("\n".join(lines), flush=True)
         if getattr(args, "env_file", None):
