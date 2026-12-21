@@ -69,7 +69,9 @@ The simulator also serves the dummy device API: REST on `$DUMMY_DEVICE_HTTP_PORT
 text-command test API on `$DUMMY_DEVICE_API_PTY`. Through MCP, `device_call` runs an
 operation from the API profile on either interface (`via: rest` or `via: test_api`),
 `device_events` reads what the device sends on its own, and `http_request`,
-`iface_send` and `iface_receive` give raw access for exploring. For probe tools without a
+`iface_send` and `iface_receive` give raw access for exploring. Its PWM output, on logic
+analyzer channel 0 (`PWM_OUT`), shows the mode: 10 % duty cycle when idle, 50 % in `measure`,
+low in `sleep`. For probe tools without a
 probe, `embedmcp-dummy-device fake-tools --dir DIR` writes fake `probe-rs` and `openocd`
 executables that flash the simulator. It also acts as a running OpenOCD: its Tcl port on
 `$DUMMY_DEVICE_OPENOCD_PORT` (4556 by default) takes the commands the `openocd` backend sends

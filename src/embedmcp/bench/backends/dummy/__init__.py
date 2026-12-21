@@ -1,9 +1,9 @@
 """Dummy backend: stand-in for a probe and instruments, so every tool runs without hardware.
 
 With ``port`` in its resource, flash, erase, reset and halt go to the dummy device simulator's
-probe port (JSON lines over TCP), so flashing changes the firmware the simulator boots.
-Without it, everything stays in memory. Debug memory, the logic analyzer and the scope are
-always in memory.
+probe port (JSON lines over TCP), so flashing changes the firmware the simulator boots, and
+the logic analyzer records the simulator's signals. Without it, everything stays in memory and
+the analyzer sees a 1 kHz, 50 % square wave. Debug memory and the scope are always in memory.
 """
 
 from __future__ import annotations
@@ -73,6 +73,12 @@ def _square_waves_csv(
             lines.append(f"{t:.9f}," + ",".join(map(str, levels)))
             last = levels
     return "\n".join(lines) + "\n"
+
+
+def _wave(signal: dict[str, Any] | None) -> tuple[float, float]:
+    if not signal:
+        return (0.0, 0.0)
+    return (float(signal.get("frequency_hz", 0.0)), float(signal.get("duty", 0.0)))
 
 
 def _probe_address(config: dict[str, Any]) -> tuple[str, int] | None:
@@ -174,13 +180,18 @@ class DummyBackend(Backend, Flasher, Resetter, Debugger, LogicAnalyzer, Oscillos
         sample_rate_hz: int | None = None,
         trigger: Trigger | None = None,
     ) -> Capture:
-        """A 1 kHz, 50 % square wave on every channel, as CSV rows at each change.
+        """Square waves as CSV rows at each change: the simulator's signals (channels it does
+        not drive stay low), or 1 kHz, 50 % on every channel in memory.
 
-        With a trigger, the wave has its first edge of that kind at 0."""
+        With a trigger, the waves have an edge of that kind at 0."""
         rate = sample_rate_hz or 10_000_000
         start = 0.0 - (trigger or {}).get("pre_s", 0.0)
         rising_first = (trigger or {}).get("edge", "rising") == "rising"
-        waves = {c: (1000.0, 0.5) for c in channels}
+        if self.address is None:
+            waves = {c: (1000.0, 0.5) for c in channels}
+        else:
+            driven = self._probe("signals").get("channels", {})
+            waves = {c: _wave(driven.get(str(c))) for c in channels}
         out_dir = Path(tempfile.gettempdir()) / "embedmcp-dummy"
         out_dir.mkdir(exist_ok=True)
         path = out_dir / f"capture-{time.time_ns()}.csv"

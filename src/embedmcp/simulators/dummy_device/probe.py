@@ -2,8 +2,9 @@
 
 One JSON object per line in each direction. Requests: ``{"cmd": "flash", "data": <base64>}``,
 ``{"cmd": "erase"}``, ``{"cmd": "reset", "kind": "hard"|"soft"|"halt"}``, ``{"cmd": "halt"}``,
-``{"cmd": "resume"}``, ``{"cmd": "info"}``. Replies: ``{"ok": true, ...}`` or
-``{"ok": false, "error": "..."}``.
+``{"cmd": "resume"}``, ``{"cmd": "info"}``, and ``{"cmd": "signals"}`` for what a logic
+analyzer sees: ``"channels": {"0": {"frequency_hz": ..., "duty": ...}}`` (the PWM output).
+Replies: ``{"ok": true, ...}`` or ``{"ok": false, "error": "..."}``.
 """
 
 from __future__ import annotations
@@ -55,6 +56,9 @@ class ProbeServer:
             dev.halt()
         elif cmd == "resume":
             dev.resume()
+        elif cmd == "signals":
+            frequency, duty = dev.pwm()
+            return {"ok": True, **dev.info(), "channels": {"0": {"frequency_hz": frequency, "duty": duty}}}
         elif cmd != "info":
             return {"ok": False, "error": f"unknown command {cmd!r}"}
         return {"ok": True, **dev.info()}

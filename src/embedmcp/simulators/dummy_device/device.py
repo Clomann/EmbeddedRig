@@ -18,6 +18,10 @@ BOOTLOADER = "dummy bootloader 0.1"
 HW_REVISION = 1
 MODES = ("idle", "measure", "sleep")
 SENSORS = {"temp_c": 21, "hum_pct": 40}  # constant, so tests can compare interfaces
+# PWM output (logic analyzer channel 0 on the dummy bench): its duty cycle shows the mode,
+# so a test can see a mode change on the signal. Low while the application does not run.
+PWM_HZ = 1000.0
+PWM_DUTY = {"idle": 0.1, "measure": 0.5, "sleep": 0.0}
 
 
 class DummyDevice:
@@ -91,6 +95,12 @@ class DummyDevice:
         if mode not in MODES:
             raise ValueError(f"invalid mode '{mode}'")
         self.mode = mode
+
+    def pwm(self) -> tuple[float, float]:
+        """(frequency, duty cycle) of the PWM output; frequency 0 holds the level."""
+        with self._lock:
+            duty = PWM_DUTY[self.mode] if self.running else 0.0
+            return (PWM_HZ if 0 < duty < 1 else 0.0, duty)
 
     def status(self) -> dict[str, Any]:
         return {"mode": self.mode, "uptime_s": int(self.uptime()), **SENSORS}
