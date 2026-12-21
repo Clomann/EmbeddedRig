@@ -458,7 +458,8 @@ tests/
   Open: OpenAPI import (waits for a real API description).
 - **M3** done: sniffer-shaped IAP endpoints in the simulator `71470f4`, `step-updater` with
   `device_update` and `update_status` `ddcfa63`, upload progress from the device's count.
-  Open: a `can-sniffer` API profile once a real target profile exists.
+  The first real target, the CAN sniffer on a NUCLEO-H745ZI-Q, is profiled in the bench-host
+  project next to its bench (`docker/embedmcp/profiles`); it is not tried on hardware yet.
 - **M4** in progress: `signal_capture` over the wiring map `8ef919a`, simulator PWM output
   that follows the device mode `4f4b90a`, Saleae backend (Logic 2 automation API, headless
   server) with the dummy/Saleae A/B test `d5ff5d2`. Open: decoders, `signal_measure`, SCPI scope,
