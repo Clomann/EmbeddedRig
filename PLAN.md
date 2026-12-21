@@ -363,7 +363,7 @@ safety:
 ## Host notes (macOS)
 
 - ST-Link: probe-rs and OpenOCD both work on macOS. STM32CubeProgrammer CLI works as a fallback.
-- Saleae: the Logic 2 automation API (`logic2-automation`, gRPC) needs the Logic 2 app running with the automation server enabled. `check_available` should probe that port.
+- Saleae: the Logic 2 automation API (`logic2-automation`, gRPC), served by the Logic 2 app or by the headless `logic_automation_server` that ships with `logic2-automation` 2.4.51+. `check_available` probes that port. Exports are written by the server, so a remote server needs an `export_dir` both sides see at the same path.
 - Scope: use SCPI over LAN (`pyvisa-py`). USBTMC on macOS needs libusb and is unreliable, so prefer LAN.
 - Network DUT: resolve `.local` names with `zeroconf` (Bonjour works natively). Recent macOS versions ask for "Local Network" permission for the app that runs the server (terminal or VS Code); a missing grant looks like a timeout, so `bench_status` should report it as a separate cause.
 - BLE (later): use `bleak` (CoreBluetooth). macOS doesn't expose peer MAC addresses, only per-host UUIDs, so match devices by advertised name, service UUID or manufacturer data, never by address. The terminal or app running the server needs the Bluetooth permission.
@@ -446,6 +446,10 @@ tests/
   checks plus `device_interfaces` and `http_request` `3747a1f`, serial `text-commands` with
   events, `device_events`, `iface_send`/`iface_receive` and the REST/serial A/B test `2a01706`.
   Open: OpenAPI import (waits for a real API description).
+- **M4** in progress: `signal_capture` over the wiring map `8ef919a`, simulator PWM output
+  that follows the device mode `4f4b90a`, Saleae backend (Logic 2 automation API, headless
+  server) with the dummy/Saleae A/B test. Open: decoders, `signal_measure`, SCPI scope,
+  `scope_screenshot`.
 - Beyond the milestones: shared operation journal `946bfc9` (recording only; export is M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.

@@ -1,1 +1,217 @@
-"""Saleae Logic 2 backend (logic2-automation)."""
+"""Saleae backend: Logic 8 and Logic Pro analyzers through the Logic 2 automation API (gRPC).
+
+The API is served by the Logic 2 app (automation server enabled) or by the headless
+``logic_automation_server`` that ships with ``logic2-automation`` (``pip install
+embedmcp[saleae]``); on a lab host that server can run in its own container and own the
+analyzer, like a long-running OpenOCD owns the probe.
+
+Resource parameters (bench profile):
+
+- ``host``, ``port``: where the automation server listens (default ``127.0.0.1:10430``).
+- ``device_id``: the analyzer to use; default: the only one connected. The server's
+  simulation devices work too (``F4243`` is a simulated Logic 8).
+- ``export_dir``: where the server writes exports, at the same path for this process (a
+  volume both containers mount there). Default: a temporary directory, for a server on this
+  machine.
+- ``sample_rate_hz``: default digital sample rate (10 MS/s, which a Logic 8 offers with any
+  number of channels).
+"""
+
+from __future__ import annotations
+
+import csv
+import os
+import shutil
+import socket
+import tempfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from embedmcp.bench.backends.base import Backend
+from embedmcp.bench.capabilities.logic import Capture, LogicAnalyzer, Trigger
+from embedmcp.core.errors import (
+    ConfigError,
+    EmbedMCPError,
+    InvalidArgument,
+    OperationTimeout,
+    ResourceUnavailable,
+    ToolFailed,
+)
+from embedmcp.core.host import HostContext
+
+DEFAULT_PORT = 10430
+DEFAULT_SAMPLE_RATE_HZ = 10_000_000
+_INSTALL_HINT = "pip install embedmcp[saleae]"
+
+
+def _address(config: dict[str, Any]) -> tuple[str, int]:
+    res = config.get("resource") or {}
+    return str(res.get("host") or "127.0.0.1"), int(res.get("port") or DEFAULT_PORT)
+
+
+class SaleaeBackend(Backend, LogicAnalyzer):
+    PROVIDES = frozenset({"logic"})
+    RESOURCE_TYPES = frozenset({"logic_analyzer"})
+
+    def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
+        super().__init__(config, ctx)
+        self.res = config.get("resource") or {}
+        self.host, self.port = _address(config)
+        self._manager: Any = None
+
+    @classmethod
+    def check_available(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
+        try:
+            import saleae.automation  # noqa: F401
+        except ImportError:
+            return f"logic2-automation is not installed ({_INSTALL_HINT})"
+        host, port = _address(config)
+        try:
+            with socket.create_connection((host, port), timeout=1.0):
+                return None
+        except OSError as exc:
+            return f"no Logic 2 automation server at {host}:{port}: {exc.strerror or exc}"
+
+    # -- LogicAnalyzer -----------------------------------------------------------------
+    def capture(
+        self,
+        channels: list[int],
+        duration_s: float,
+        sample_rate_hz: int | None = None,
+        trigger: Trigger | None = None,
+    ) -> Capture:
+        from saleae import automation as a
+
+        rate = int(sample_rate_hz or self.res.get("sample_rate_hz") or DEFAULT_SAMPLE_RATE_HZ)
+        pre = float(trigger.get("pre_s", 0.0)) if trigger else 0.0
+        if trigger:
+            edge = trigger.get("edge", "rising")
+            mode: Any = a.DigitalTriggerCaptureMode(
+                trigger_type=a.DigitalTriggerType.RISING if edge == "rising" else a.DigitalTriggerType.FALLING,
+                trigger_channel_index=trigger["channel"],
+                after_trigger_seconds=duration_s,
+                trim_data_seconds=pre or None,  # 0 would keep everything before the trigger
+            )
+            wait_s = float(trigger.get("timeout_s", 10.0)) + duration_s
+        else:
+            mode = a.TimedCaptureMode(duration_seconds=duration_s)
+            wait_s = duration_s + 30.0
+        device = a.LogicDeviceConfiguration(enabled_digital_channels=list(channels), digital_sample_rate=rate)
+
+        with self._errors():
+            manager = self._connect()
+            device_id = self._device_id(manager)
+            capture = manager.start_capture(
+                device_id=device_id,
+                device_configuration=device,
+                capture_configuration=a.CaptureConfiguration(capture_mode=mode),
+            )
+            export = Path(self.res.get("export_dir") or Path(tempfile.gettempdir()) / "embedmcp-saleae")
+            export = export / f"capture-{os.getpid()}-{time.time_ns()}"
+            try:
+                try:
+                    capture.wait(timeout_seconds=wait_s)
+                except a.errors.WaitTimeoutError:
+                    capture.stop()
+                    what = f"{edge} edge on channel {trigger['channel']}" if trigger else "the end of the capture"
+                    raise OperationTimeout(f"saleae: no {what} within {wait_s:g} s", device=device_id) from None
+                export.mkdir(parents=True)
+                export.chmod(0o777)  # the server may run as another user
+                capture.export_raw_data_csv(str(export), digital_channels=list(channels))
+                fd, local = tempfile.mkstemp(prefix="saleae-", suffix=".csv")
+                os.close(fd)
+                start = _copy_from(export / "digital.csv", Path(local), 0.0 - pre)
+            finally:
+                capture.close()
+                shutil.rmtree(export, ignore_errors=True)
+        return Capture(Path(local), tuple(channels), rate, duration_s - start, start)
+
+    def close(self) -> None:
+        if self._manager is not None:
+            try:
+                self._manager.close()
+            finally:
+                self._manager = None
+
+    # -- helpers -----------------------------------------------------------------------
+    def _connect(self) -> Any:
+        if self._manager is None:
+            from saleae import automation as a
+
+            self._manager = a.Manager.connect(address=self.host, port=self.port, connect_timeout_seconds=3.0)
+        return self._manager
+
+    def _device_id(self, manager: Any) -> str:
+        wanted = self.res.get("device_id")
+        if wanted:
+            return str(wanted)
+        devices = [d.device_id for d in manager.get_devices() if not d.is_simulation]
+        if not devices:
+            raise ResourceUnavailable(
+                f"saleae: no analyzer connected to the automation server at {self.host}:{self.port}",
+                hint="plug it in; on Linux the host's udev rules must give access to it",
+            )
+        if len(devices) > 1:
+            raise ConfigError("saleae: several analyzers connected; set device_id in the bench resource",
+                              available=devices)
+        return devices[0]
+
+    @contextmanager
+    def _errors(self) -> Iterator[None]:
+        """Saleae and gRPC errors as EmbedMCP errors; a broken connection is reopened next time."""
+        import grpc
+        from saleae.automation import errors as e
+
+        where = f"{self.host}:{self.port}"
+        try:
+            yield
+        except EmbedMCPError:
+            raise
+        except grpc.RpcError as exc:
+            self.close()
+            detail = exc.details() if hasattr(exc, "details") else str(exc)
+            raise ResourceUnavailable(f"saleae: automation server at {where}: {detail}",
+                                      hint="start the Logic 2 automation server") from None
+        except e.MissingDeviceError as exc:  # also DeviceUnavailableError
+            raise ResourceUnavailable(f"saleae: {exc}") from None
+        except e.InvalidRequestError as exc:
+            raise InvalidArgument(f"saleae: {exc}") from None
+        except e.ExportError as exc:
+            raise ToolFailed(
+                f"saleae: {exc}",
+                hint="export_dir must be a directory the automation server and EmbeddedMCP see at the same path",
+            ) from None
+        except e.SaleaeError as exc:
+            raise ToolFailed(f"saleae: {type(exc).__name__}: {exc}") from None
+
+
+def _copy_from(src: Path, dst: Path, start: float) -> float:
+    """Copy the exported CSV, dropping rows before ``start`` but keeping the level there.
+
+    Returns where the data starts: later than ``start`` if the trigger came before that much
+    had been recorded."""
+    first: float | None = None
+    with src.open(newline="") as f, dst.open("w", newline="") as out:
+        reader, writer = csv.reader(f), csv.writer(out)
+        writer.writerow(next(reader))
+        before: list[str] | None = None
+        for row in reader:
+            if not row:
+                continue
+            t = float(row[0])
+            if t < start:
+                before = row
+                continue
+            if before is not None and t > start:
+                writer.writerow([f"{start:.9f}", *before[1:]])
+                first = start if first is None else first
+            before = None
+            writer.writerow(row)
+            first = t if first is None else first
+        if before is not None:
+            writer.writerow([f"{start:.9f}", *before[1:]])
+            first = start if first is None else first
+    return start if first is None else first

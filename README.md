@@ -77,6 +77,12 @@ executables that flash the simulator. It also acts as a running OpenOCD: its Tcl
 `$DUMMY_DEVICE_OPENOCD_PORT` (4556 by default) takes the commands the `openocd` backend sends
 to an OpenOCD service, such as one that owns the probe on a lab host.
 
+A Saleae logic analyzer (Logic 8, Logic Pro 8/16) is a bench resource with `backend: saleae`
+and needs `pip install -e '.[saleae]'` (part of `dev`). The backend talks to a Logic 2
+automation server: the Logic 2 app with automation enabled, or the headless
+`logic_automation_server` in that package, which needs no GUI and suits a lab host. Its
+simulated devices stand in for hardware, so the A/B test runs both analyzers without one.
+
 ## Connect an MCP client
 
 `embedmcp serve` is an MCP server on stdio and works with any MCP client. Most clients take a

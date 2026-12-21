@@ -18,10 +18,13 @@ dependencies = [
 [project.optional-dependencies]
 serial = ["pyserial>=3.5"]
 http = ["httpx>=0.27", "zeroconf>=0.130"]
-saleae = ["logic2-automation>=1.0"]
+saleae = ["logic2-automation>=2.4.51"]  # with the headless automation server
 scpi = ["pyvisa>=1.13", "pyvisa-py>=0.7"]
 panel = ["textual>=8.0"]
-dev = ["pytest>=8.0", "import-linter>=2.0", "ruff>=0.5", "pyserial>=3.5", "textual>=8.0"]
+dev = [
+    "pytest>=8.0", "import-linter>=2.0", "ruff>=0.5", "pyserial>=3.5", "textual>=8.0",
+    "logic2-automation>=2.4.51",
+]
 
 [project.scripts]
 embedmcp = "embedmcp.frontends.cli.main:main"
@@ -41,6 +44,7 @@ command = "embedmcp.bench.backends.command:CommandBackend"
 serial_console = "embedmcp.bench.backends.serial_console:SerialConsoleBackend"
 probe-rs = "embedmcp.bench.backends.probe_rs:ProbeRsBackend"
 openocd = "embedmcp.bench.backends.openocd:OpenOcdBackend"
+saleae = "embedmcp.bench.backends.saleae:SaleaeBackend"
 
 [project.entry-points."embedmcp.transports"]
 http = "embedmcp.device.transports.http:HttpTransport"
