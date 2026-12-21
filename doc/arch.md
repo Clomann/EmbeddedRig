@@ -44,12 +44,16 @@ probe to a container. The host runs Docker Compose services on one network:
   only; an agent on the dev machine reaches it through an SSH tunnel. It reads the serial ports
   itself (the host's `/dev` is mounted at `/host/dev`) and owns the leases and the journal, so
   all access to the bench goes through this one process.
+- **logic2** runs Saleae's headless Logic 2 automation server and owns the logic analyzer.
+  EmbeddedMCP's `saleae` backend talks gRPC to it; the server writes exports to a volume that
+  both containers mount at the same path (`export_dir`).
 - **dev** is the IDE with the toolchain.
 
 Images and sources live in `/workspace`, at the same path in every container, so a path in a
 command needs no translation. The dev machine deploys with Ansible from the bench-host project,
-which builds EmbeddedMCP into a wheel from a checkout; the lab host needs no checkout. The
-logic analyzer (Logic 2 automation API) and the oscilloscope (SCPI over the LAN) come later.
+which builds EmbeddedMCP into a wheel from a checkout; the lab host needs no checkout. What
+differs between hosts (probe serial, console port, analyzer ID) comes from the bench-host `.env`,
+not from edited profiles. The oscilloscope (SCPI over the LAN) comes later.
 
 ## Dummy target
 

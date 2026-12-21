@@ -448,7 +448,7 @@ tests/
   Open: OpenAPI import (waits for a real API description).
 - **M4** in progress: `signal_capture` over the wiring map `8ef919a`, simulator PWM output
   that follows the device mode `4f4b90a`, Saleae backend (Logic 2 automation API, headless
-  server) with the dummy/Saleae A/B test. Open: decoders, `signal_measure`, SCPI scope,
+  server) with the dummy/Saleae A/B test `d5ff5d2`. Open: decoders, `signal_measure`, SCPI scope,
   `scope_screenshot`.
 - Beyond the milestones: shared operation journal `946bfc9` (recording only; export is M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
