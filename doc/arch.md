@@ -26,6 +26,31 @@ interchangeable implementations it chooses from, several per layer and one per t
 entry points. Adding a board, tool or interface is new configuration and possibly a plugin; the
 core and the MCP tools don't change.
 
+## Deployment
+
+![EmbeddedMCP deployment](images/deployment.png)
+
+Source: [images/deployment.drawio](images/deployment.drawio), exported like the architecture
+diagram.
+
+On the home lab the bench hangs off a Linux host, because Docker on macOS can't hand a USB
+probe to a container. The host runs Docker Compose services on one network:
+
+- **openocd** is one long-running OpenOCD that owns the probe. EmbeddedMCP sends flash, verify,
+  erase and reset to its Tcl port (the `openocd` backend with a resource of `backend: openocd`
+  and a `host`), and a debugger in the `dev` container connects to its GDB port. While GDB is
+  attached, EmbeddedMCP's operations fail with `target_busy` instead of disturbing the session.
+- **embedmcp** runs `embedmcp serve` over streamable HTTP, published on the host's loopback
+  only; an agent on the dev machine reaches it through an SSH tunnel. It reads the serial ports
+  itself (the host's `/dev` is mounted at `/host/dev`) and owns the leases and the journal, so
+  all access to the bench goes through this one process.
+- **dev** is the IDE with the toolchain.
+
+Images and sources live in `/workspace`, at the same path in every container, so a path in a
+command needs no translation. The dev machine deploys with Ansible from the bench-host project,
+which builds EmbeddedMCP into a wheel from a checkout; the lab host needs no checkout. The
+logic analyzer (Logic 2 automation API) and the oscilloscope (SCPI over the LAN) come later.
+
 ## Dummy target
 
 Everything target-specific is a dummy for now: board facts, REST endpoints, the IAP flow, text
