@@ -195,26 +195,32 @@ prepare → upload → verify → activate → wait for reconnect → check vers
 
 What each phase *does* comes from the backend. The first backend is **`step-updater`**: a
 declarative updater whose phases are device API operations or raw interface requests. It covers
-the REST + IAP path without product-specific code:
+the REST + IAP path without product-specific code. The dummy target declares the flow of the CAN
+sniffer firmware (`/iap/*`), which the simulator imitates in simplified form:
 
 ```yaml
 update:
   driver: step-updater
   interface: rest
-  image: { artifact: image_bin, version_from: build }      # or an explicit path + version
-  phases:                                                   # dummy endpoints until the real IAP flow is known
-    prepare:  { method: POST, path: /api/fw/begin, body: { size: "{image.size}", crc32: "{image.crc32}" } }
-    upload:   { method: POST, path: /api/fw/data, body: raw, chunk_size: 4096,
-                headers: { Content-Range: "bytes {offset}-{end}/{image.size}" } }   # or one multipart POST
-    verify:   { poll: { method: GET, path: /api/fw/status }, until: '$.state == "verified"',
-                fail_if: '$.state == "error"', interval: 0.5, timeout: 30 }
-    activate: { method: POST, path: /api/fw/activate }      # app reboots, bootloader copies or jumps
-    reconnect: { health: { method: GET, path: /api/health }, down_first: true, timeout: 90 }
-    check:    { op: get_version, expect: { fw: "{image.version}" } }
+  image: image_bin                                          # artifact used when none is given
+  image_check: [ { offset: 0, hex: "3db8f396" } ]           # e.g. MCUboot magic, checked before sending
+  status: { method: GET, path: /iap/status }                # what update_status shows
+  phases:
+    prepare:   { method: GET, path: /iap/prepare, expect: { $.ok: true }, reason: $.reason }
+    upload:    { method: POST, path: /iap/upload, body: "{image}", timeout: 120 }
+    verify:    { method: GET, path: /iap/status, until: { $.apply_ready: true },
+                 fail_if: [ { $.upload_state: error }, { $.verify_state: error } ],
+                 reason: $.error_reason, interval: 0.5, timeout: 60 }
+    activate:  { method: GET, path: /iap/apply, expect: { $.ok: true }, reason: $.reason }
+    reconnect: { op: get_version, down_first: true, interval: 1, timeout: 90 }
+    check:     { op: get_version, version: $.fw }
 ```
 
-`down_first: true` makes the updater wait until the device has actually gone away before it
-accepts the health check. Otherwise the old firmware could answer and pass as the new one.
+Conditions map result paths to values (all must match; a list matches when any entry does), so
+the profile needs no expression language. `reason` quotes the device's own explanation when a
+phase fails. `down_first: true` makes the updater wait until the device has actually gone away
+before it accepts the reconnect. Otherwise the old firmware could answer and pass as the new one.
+`device_update` takes the expected version; `check` compares it with what the device runs.
 
 More backends plug in behind the same factory: IAP over serial (YMODEM, as in ST's IAP
 application notes), MCUmgr/SMP (MCUboot), the STM32 ROM bootloader (`stm32flash`), vendor BLE
@@ -240,7 +246,7 @@ The dummy consists of:
 | Part | What it does |
 |---|---|
 | `dummy` board/target/API profiles | `profiles/{benches,boards,targets,apis}/dummy*.yaml`. All example configs in this plan use them. |
-| **Dummy device simulator** (`embedmcp.simulators.dummy_device`) | One process that behaves like a DUT: a local HTTP server with the dummy REST API (`/api/version`, `/api/status`, `/api/mode`, `/api/health`, `/api/fw/{begin,data,status,activate}`) and a simulated IAP state machine. It checks size and CRC, simulates a reboot as a short outage, and reports the new version after activation. It also runs a text-command responder on a pseudo-terminal (pty) that pyserial opens like a real port, and emits periodic `EVT` lines. Fault injection (corrupt CRC, drop connection, slow responses, refuse activation) can be switched on through a control endpoint for negative tests. |
+| **Dummy device simulator** (`embedmcp.simulators.dummy_device`) | One process that behaves like a DUT: a local HTTP server with the dummy REST API (`/api/version`, `/api/status`, `/api/mode`, `/api/health`) and IAP endpoints shaped like the CAN sniffer's (`/iap/{prepare,upload,status,apply}`). It checks size and CRC, simulates a reboot as a short outage, and reports the new version after activation. It also runs a text-command responder on a pseudo-terminal (pty) that pyserial opens like a real port, and emits periodic `EVT` lines. It stays as simple as the scenarios allow: faults come from outside (a bad image, a test proxy that cuts the connection), not from switches inside the simulator. |
 | `dummy` backends | Flasher, Resetter, Console, Debugger, LogicAnalyzer and Oscilloscope that return plausible, deterministic data. They are wired to the simulator: "flash" sets its firmware version, "reset" restarts it. |
 | `dummy` bench | Resources point at the simulator: `127.0.0.1:<port>` and the pty path. |
 
@@ -397,7 +403,7 @@ src/embedmcp/
     transports/                   #    base.py, http/, serial/
     updaters/                     #    base.py, step_updater/
   simulators/                     # ── Stand-in hardware
-    dummy_device/                 #    REST + IAP server, pty text commands, fault injection
+    dummy_device/                 #    REST + IAP server, pty text commands
   testing/                        # in-process mocks of every interface (for unit tests and plugin authors)
 src/embedmcp_panel/               # control panel: a terminal UI that is only an MCP client of the server
 profiles/                         # YAML profiles (data, not code)
@@ -428,7 +434,7 @@ tests/
 | **M0** | Core types, config loader (bench/board/target/api), factories and registries (backends, transports, protocols, API providers), mock implementations of each, dummy profiles, MCP server with `target_list`, `target_describe` and `bench_status`, result/error conventions | MCP client can inspect the dummy target, including its device API; factory explains rejected drivers |
 | **M1** | Dummy device simulator (pty console part) and dummy backends; `command` build; serial console with expect; `ensure_state`; leases. probe-rs and OpenOCD backends implemented against the generic interfaces and tested with stubbed executables | Agent can "build", flash, reset and assert on the boot log of the dummy target |
 | **M2** | Simulator REST part. Device API: `http` transport + `rest-json`, `serial` transport + `text-commands`, YAML API provider (OpenAPI import if available), `device_call`, `device_events`, `http_request` and raw serial tools | Agent can read status and send commands to the dummy device over REST and over serial, with schema validation, and compare the two |
-| **M3** | Simulator IAP state machine and fault injection. `Updater` interface, `step-updater` backend, reconnect handling, version check, progress reporting | Agent can update the dummy device over REST, confirm the new version, and run negative tests (corrupt image, dropped connection, refused activation) |
+| **M3** | Simulator IAP endpoints (shaped like the sniffer's). `Updater` interface, `step-updater` backend, reconnect handling, version check, progress reporting | Agent can update the dummy device over REST, confirm the new version, and run negative tests (corrupt image, dropped connection, refused update) |
 | **M4** | Saleae backend, SCPI scope backend (generic + one dialect), wiring map, `signal_capture`, `signal_measure`, `scope_screenshot` | Agent can check that a `set_mode` command shows up on a signal (PWM frequency/duty, I2C traffic) |
 | **M5** | pytest plugin, journal, `journal_export`, `test_run` with JUnit; tests parameterized over interface bindings | An agent session becomes a CI-runnable test |
 | **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding | Agent can diagnose a HardFault to a source line |
@@ -446,6 +452,9 @@ tests/
   checks plus `device_interfaces` and `http_request` `3747a1f`, serial `text-commands` with
   events, `device_events`, `iface_send`/`iface_receive` and the REST/serial A/B test `2a01706`.
   Open: OpenAPI import (waits for a real API description).
+- **M3** done: sniffer-shaped IAP endpoints in the simulator `71470f4`, `step-updater` with
+  `device_update` and `update_status` `ddcfa63`. Open: upload progress during the transfer,
+  a `can-sniffer` API profile once a real target profile exists.
 - **M4** in progress: `signal_capture` over the wiring map `8ef919a`, simulator PWM output
   that follows the device mode `4f4b90a`, Saleae backend (Logic 2 automation API, headless
   server) with the dummy/Saleae A/B test `d5ff5d2`. Open: decoders, `signal_measure`, SCPI scope,

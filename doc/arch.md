@@ -58,6 +58,7 @@ not from edited profiles. The oscilloscope (SCPI over the LAN) comes later.
 ## Dummy target
 
 Everything target-specific is a dummy for now: board facts, REST endpoints, the IAP flow, text
-command format and wiring. Development runs against the dummy device simulator (local REST + IAP
-server and a pty text-command responder with fault injection) and the `dummy` backends. A real
+command format and wiring. The IAP flow is shaped like the CAN sniffer firmware's, so its
+profile is close to the real one. Development runs against the dummy device simulator (local
+REST + IAP server and a pty text-command responder) and the `dummy` backends. A real
 target only adds profiles. See [PLAN.md](../PLAN.md) for details.
