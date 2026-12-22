@@ -1,0 +1,38 @@
+"""The pytest plugin end to end: the example bench suite for the dummy device, run by pytest
+in its own process against the simulator, as a project would run its bench tests."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+from helpers import REPO_PROFILES
+
+from embedmcp.simulators.dummy_device.image import build_image
+
+SUITE = REPO_PROFILES.parent / "examples" / "bench" / "dummy-device"
+
+
+def run_suite(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", str(SUITE), "-p", "no:cacheprovider", "-rs", *args],
+        env={**os.environ, **env}, capture_output=True, text=True, timeout=120, check=False,
+    )
+
+
+def test_bench_suite_runs_against_the_target(env, state_dir, tmp_path):
+    image, baseline = tmp_path / "new.bin", tmp_path / "baseline.bin"
+    image.write_bytes(build_image("2.0.0"))
+    baseline.write_bytes(build_image("0.9.0"))
+    env = {**env, "EMBEDMCP_STATE_DIR": str(state_dir)}
+
+    run = run_suite(env, "--embedmcp-target", "dummy-device", "--embedmcp-profiles", str(REPO_PROFILES),
+                    "--embedmcp-image", str(image), "--embedmcp-baseline", str(baseline))
+    assert run.returncode == 0, run.stdout[-3000:]
+    assert "4 passed" in run.stdout
+
+    # without a target the suite skips, and says why
+    run = run_suite(env)
+    assert run.returncode == 0, run.stdout[-3000:]
+    assert "4 skipped" in run.stdout and "no target under test" in run.stdout

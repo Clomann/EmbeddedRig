@@ -1,1 +1,126 @@
-"""Fixtures: target, device, signals, scope."""
+"""Fixtures: embedmcp_lab, target, image, baseline_image.
+
+``target`` is the target under test as a ``BenchTarget``: each method runs one operation of
+the core (as the MCP tools do) and returns its data, or raises ``OperationFailed``, an
+``AssertionError``, so pytest reports a failed operation as a failed test with the summary and
+hint. Tests check expected failures with ``pytest.raises(OperationFailed)``.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from embedmcp.core.lab import Lab
+from embedmcp.core.results import Result
+
+
+class OperationFailed(AssertionError):
+    """An operation on the target failed; ``code`` and ``details`` as in the MCP result."""
+
+    def __init__(self, result: Result) -> None:
+        error = result.error or {}
+        self.result = result
+        self.code: str | None = error.get("code")
+        self.details: dict[str, Any] = error.get("details") or {}
+        hint = error.get("hint")
+        super().__init__(result.summary + (f" (hint: {hint})" if hint else ""))
+
+
+class BenchTarget:
+    """The target under test on its bench."""
+
+    def __init__(self, lab: Lab, name: str) -> None:
+        self.lab, self.name = lab, name
+
+    def describe(self) -> dict[str, Any]:
+        return _data(self.lab.describe_target(self.name))
+
+    def call(self, op: str, *, via: str | None = None, timeout: float | None = None, **args: Any) -> Any:
+        """Run a device API operation; its result."""
+        return _data(self.lab.device_call(self.name, op, args or None, via, timeout))["result"]
+
+    def wait_for(self, op: str, timeout: float = 60.0, interval: float = 1.0, **args: Any) -> Any:
+        """Repeat ``call(op)`` until it succeeds (e.g. after a reset); its result."""
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                return self.call(op, **args)
+            except OperationFailed:
+                if time.monotonic() + interval > deadline:
+                    raise
+                time.sleep(interval)
+
+    def flash(self, image: str | Path, verify: bool = True) -> dict[str, Any]:
+        return _data(self.lab.flash(self.name, str(image), verify=verify))
+
+    def reset(self, kind: str = "hard") -> dict[str, Any]:
+        return _data(self.lab.reset(self.name, kind))
+
+    def update(self, image: str | Path, version: str | None = None) -> dict[str, Any]:
+        """Update through the device's own update path; ``old_version``, ``new_version``, ..."""
+        return _data(self.lab.device_update(self.name, str(image), version))
+
+    def update_status(self) -> dict[str, Any]:
+        return _data(self.lab.update_status(self.name))
+
+    def image_info(self, image: str | Path) -> dict[str, Any]:
+        """Size, CRC-32 and the version the image names (``None`` if unknown)."""
+        return _data(self.lab.image_info(self.name, str(image)))
+
+    def ensure_state(self, state: str, force: bool = False) -> dict[str, Any]:
+        return _data(self.lab.ensure_state(self.name, state, force))
+
+
+def _data(result: Result) -> Any:
+    if not result.ok:
+        raise OperationFailed(result)
+    return result.data
+
+
+def _option(request: pytest.FixtureRequest, name: str) -> str | None:
+    return request.config.getoption(f"--embedmcp-{name}")
+
+
+@pytest.fixture(scope="session")
+def embedmcp_lab(request: pytest.FixtureRequest) -> Iterator[Lab]:
+    """A Lab on the profiles root; it releases its leases when the session ends."""
+    lab = Lab(Path(_option(request, "profiles") or "profiles"), holder=f"pytest:{os.getpid()}")
+    yield lab
+    lab.close()
+
+
+@pytest.fixture(scope="session")
+def target(request: pytest.FixtureRequest, embedmcp_lab: Lab) -> BenchTarget:
+    """The target under test (--embedmcp-target); skips the test if none is given."""
+    name = _option(request, "target")
+    if not name:
+        pytest.skip("no target under test (--embedmcp-target or EMBEDMCP_TARGET)")
+    return BenchTarget(embedmcp_lab, name)
+
+
+@pytest.fixture(scope="session")
+def image(request: pytest.FixtureRequest) -> Path:
+    """The image under test (--embedmcp-image); skips the test if none is given."""
+    return _image(request, "image", "the image under test")
+
+
+@pytest.fixture(scope="session")
+def baseline_image(request: pytest.FixtureRequest) -> Path:
+    """The image the bench returns to (--embedmcp-baseline), for A/B tests."""
+    return _image(request, "baseline", "a baseline image")
+
+
+def _image(request: pytest.FixtureRequest, option: str, what: str) -> Path:
+    value = _option(request, option)
+    if not value:
+        pytest.skip(f"no {what} (--embedmcp-{option} or EMBEDMCP_{option.upper()})")
+    path = Path(value)
+    if not path.is_file():
+        raise pytest.UsageError(f"--embedmcp-{option}: {path} is not a file")
+    return path
