@@ -83,6 +83,15 @@ def test_console_and_test_api_over_a_socket_url(env, socket_env, state_dir):
             lab.close()
     assert results[0] == results[1] == {"banner": {"1": "0.9.0"}, "version": {"fw": "0.9.0", "hw": 1}}
 
+    # bench_status checks a socket:// port by connecting to it
+    lab = Lab(REPO_PROFILES, env={**socket_env, "DUMMY_DEVICE_API_PTY": "socket://127.0.0.1:1"},
+              state_dir=state_dir, holder="test-lab")
+    try:
+        status = lab.bench_status("dummy").data["benches"]["dummy"]
+        assert status["uart-con"]["status"] == "ok" and status["uart-api"]["status"] == "unavailable"
+    finally:
+        lab.close()
+
     # a URL nobody serves fails like a missing port, when it is opened
     unserved = {**env, "DUMMY_DEVICE_API_PTY": "socket://127.0.0.1:1"}
     lab = Lab(REPO_PROFILES, env=unserved, state_dir=state_dir, holder="test-lab")

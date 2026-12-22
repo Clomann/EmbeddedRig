@@ -39,6 +39,11 @@ def probe_resource(
     if res.type == "serial_port":
         if "path" in params:
             path = str(params["path"])
+            if path.startswith("socket://"):
+                host, _, port = path.removeprefix("socket://").split("?")[0].rpartition(":")
+                return _probe_tcp(status, host, port, timeout)
+            if "://" in path:
+                return status(UNKNOWN, f"{path}: checked when it is opened")
             return status(OK, path) if os.path.exists(path) else status(UNAVAILABLE, f"{path} does not exist")
         if "match" in params:
             return _probe_usb_serial(status, params["match"])
@@ -48,11 +53,7 @@ def probe_resource(
         host, port = params.get("host"), params.get("port")
         if not host or not port:
             return status(UNKNOWN, "no host/port to probe")
-        try:
-            with socket.create_connection((str(host), int(port)), timeout=timeout):
-                return status(OK, f"{host}:{port} reachable")
-        except OSError as exc:
-            return status(UNAVAILABLE, f"{host}:{port} not reachable ({exc.strerror or exc})")
+        return _probe_tcp(status, str(host), str(port), timeout)
 
     if res.backend:
         impl = registry.get("backends", res.backend)
@@ -63,6 +64,14 @@ def probe_resource(
         return status(UNAVAILABLE, reason) if reason else status(OK, f"backend '{res.backend}' available")
 
     return status(UNKNOWN, f"no check for resource type '{res.type}'")
+
+
+def _probe_tcp(status: Any, host: str, port: str, timeout: float) -> ResourceStatus:
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return status(OK, f"{host}:{port} reachable")
+    except (OSError, ValueError) as exc:
+        return status(UNAVAILABLE, f"{host}:{port} not reachable ({getattr(exc, 'strerror', None) or exc})")
 
 
 def _probe_usb_serial(status: Any, match: dict[str, Any]) -> ResourceStatus:
