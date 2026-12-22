@@ -34,11 +34,14 @@ class HostContext:
 
 
 def find_serial_port(resource: dict[str, Any]) -> tuple[str | None, str | None]:
-    """Return (device path, None) or (None, reason)."""
+    """Return (device path or URL, None) or (None, reason). A ``path`` may be a pyserial URL
+    such as ``socket://host:port``; whether it answers shows only when it is opened."""
     path, match = resource.get("path"), resource.get("match")
     if path:
         if "${" in str(path):
             return None, f"unset environment variable in {path}"
+        if "://" in str(path):
+            return str(path), None
         return (str(path), None) if os.path.exists(str(path)) else (None, f"{path} does not exist")
     if match:
         from serial.tools import list_ports
@@ -49,3 +52,13 @@ def find_serial_port(resource: dict[str, Any]) -> tuple[str | None, str | None]:
                 return port.device, None
         return None, f"no USB serial port matching {match}"
     return None, "serial_port resource needs 'path' or 'match'"
+
+
+def open_serial_port(path: str, baudrate: int, timeout: float) -> Any:
+    """Open a serial device or a pyserial URL (``socket://host:port``, e.g. a simulator's UART
+    or an RTT server). Devices are opened exclusively on POSIX hosts. Raises pyserial's
+    ``SerialException``, ``OSError`` or ``ValueError``."""
+    import serial
+
+    kwargs: dict[str, Any] = {"exclusive": True} if os.name == "posix" and "://" not in path else {}
+    return serial.serial_for_url(path, baudrate=baudrate, timeout=timeout, **kwargs)

@@ -1,16 +1,15 @@
 """Serial transport (UART, USB CDC) for line-based device interfaces.
 
-Interface parameters: ``baud`` (default 115200). The resource gives ``path`` or a USB
-``match`` (vid, pid, serial). Needs pyserial (``pip install 'embedmcp[serial]'``).
+Interface parameters: ``baud`` (default 115200). The resource gives ``path`` (a device or a
+URL such as ``socket://host:port``) or a USB ``match`` (vid, pid, serial). Needs pyserial (``pip install 'embedmcp[serial]'``).
 """
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from embedmcp.core.errors import ResourceUnavailable
-from embedmcp.core.host import HostContext, find_serial_port
+from embedmcp.core.host import HostContext, find_serial_port, open_serial_port
 from embedmcp.device.transports.base import StreamTransport
 
 
@@ -36,10 +35,9 @@ class SerialTransport(StreamTransport):
         path, reason = find_serial_port(self.config.get("resource") or {})
         if path is None:
             raise ResourceUnavailable(f"serial port unavailable: {reason}")
-        kwargs: dict[str, Any] = {"exclusive": True} if os.name == "posix" else {}
         try:
-            self._port = serial.Serial(path, self.baud, timeout=0, **kwargs)
-        except (serial.SerialException, OSError) as exc:
+            self._port = open_serial_port(path, self.baud, timeout=0)
+        except (serial.SerialException, OSError, ValueError) as exc:
             raise ResourceUnavailable(f"cannot open {path}: {exc}") from exc
 
     def close(self) -> None:

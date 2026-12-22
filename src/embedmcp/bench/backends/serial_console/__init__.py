@@ -1,14 +1,14 @@
 """Serial console backend (pyserial): background reader, ring buffer, cursors and expect.
 
-Profile parameters: the ``resource`` is a ``serial_port`` with ``path`` or a USB ``match``
-(``vid``, ``pid``, ``serial``); ``baud`` (default 115200); ``buffer`` in characters (default
-1 000 000). The port is opened exclusively on POSIX hosts.
+Profile parameters: the ``resource`` is a ``serial_port`` with ``path`` (a device or a URL
+such as ``socket://host:port``) or a USB ``match`` (``vid``, ``pid``, ``serial``); ``baud``
+(default 115200); ``buffer`` in characters (default 1 000 000). Devices are opened exclusively
+on POSIX hosts.
 """
 
 from __future__ import annotations
 
 import codecs
-import os
 import re
 import threading
 import time
@@ -17,7 +17,7 @@ from typing import Any
 from embedmcp.bench.backends.base import Backend
 from embedmcp.bench.capabilities.console import Console, ConsoleChunk, ExpectMatch
 from embedmcp.core.errors import ExpectMismatch, InvalidArgument, ResourceUnavailable
-from embedmcp.core.host import HostContext, find_serial_port
+from embedmcp.core.host import HostContext, find_serial_port, open_serial_port
 
 _TAIL = 1000
 
@@ -35,9 +35,8 @@ class SerialConsoleBackend(Backend, Console):
             raise ResourceUnavailable(f"console port unavailable: {reason}")
         self.path = path
         self.limit = int(config.get("buffer", 1_000_000))
-        kwargs: dict[str, Any] = {"exclusive": True} if os.name == "posix" else {}
         try:
-            self._port = serial.Serial(path, baudrate=int(config.get("baud", 115200)), timeout=0.05, **kwargs)
+            self._port = open_serial_port(path, int(config.get("baud", 115200)), timeout=0.05)
         except (serial.SerialException, OSError, ValueError) as exc:
             raise ResourceUnavailable(f"cannot open {path}: {exc}") from exc
         self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
