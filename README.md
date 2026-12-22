@@ -74,6 +74,11 @@ directly, it takes `--embedmcp-target`, `--embedmcp-image` and `--embedmcp-basel
 Each command leases the target while it runs; it fails with `target_busy` while an MCP
 session holds the target. `--json` prints the full result.
 
+`embedmcp hold TARGET -- COMMAND ...` keeps the lease while another tool works on the target
+outside EmbeddedMCP, such as a debugger on the GDB port. The command gets the terminal's stdin
+and stdout, so an MCP server over stdio can be started through it; `hold` prints nothing
+itself unless it fails, and exits with the command's exit code.
+
 The simulator also serves the dummy device API: REST on `$DUMMY_DEVICE_HTTP_PORT` and a
 text-command test API on `$DUMMY_DEVICE_API_PTY`. Through MCP, `device_call` runs an
 operation from the API profile on either interface (`via: rest` or `via: test_api`),

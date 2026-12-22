@@ -69,6 +69,15 @@ def _parser() -> argparse.ArgumentParser:
     test.add_argument("-k", dest="filter", help="pytest -k expression")
     test.add_argument("--image", help="the image under test")
     test.add_argument("--baseline", help="the image the bench returns to, for A/B tests")
+    hold = sub.add_parser(
+        "hold",
+        help="keep the target's lease while another tool runs: embedmcp hold TARGET -- COMMAND ...",
+        description="Lease the target, run COMMAND on this terminal's stdin and stdout (an MCP "
+        "server over stdio works through it), release the lease when it exits. Exits with "
+        "COMMAND's exit code.",
+    )
+    hold.add_argument("target")
+    hold.add_argument("held", nargs=argparse.REMAINDER, metavar="COMMAND", help="the command, after --")
     reset = sub.add_parser("reset", help="reset the target, optionally wait for console output")
     reset.add_argument("target")
     reset.add_argument("--kind", choices=["hard", "soft", "halt"], default="hard")
@@ -161,6 +170,8 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         result = lab.test_run(args.target, args.suite, args.filter, args.image, args.baseline)
         failed = bool(result.ok and (result.data["failed"] or result.data["error"]))
         return _print(result, out) or int(failed)
+    if args.command == "hold":
+        return _hold(lab, args)
     if args.command == "ensure-state":
         return _print(lab.ensure_state(args.target, args.state, args.force), out)
     if args.command == "capture":
@@ -186,6 +197,17 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(result, out)
     print(str(first.data["text"]) + str(result.data["text"]), end="")
     return 0
+
+
+def _hold(lab: Lab, args: argparse.Namespace) -> int:
+    """stdout belongs to the held command, so this prints only failures, to stderr."""
+    command = args.held[1:] if args.held[:1] == ["--"] else args.held
+    result = lab.hold(args.target, command)
+    if not result.ok:
+        print(f"error: {result.summary}", file=sys.stderr)
+        return 1
+    code = int(result.data["exit_code"])
+    return code if code >= 0 else 128 - code  # killed by a signal: like a shell
 
 
 def _print_journal(result: Result, as_json: bool) -> int:

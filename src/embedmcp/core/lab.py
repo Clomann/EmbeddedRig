@@ -33,6 +33,7 @@ from embedmcp.core.errors import (
     UpdateFailed,
 )
 from embedmcp.core.factory import Factory, Registry, Selection
+from embedmcp.core.holds import run_attached
 from embedmcp.core.host import HostContext
 from embedmcp.core.interfaces import DeviceInterface
 from embedmcp.core.journal import Journal
@@ -928,6 +929,29 @@ class Lab:
         rt = self._runtime(name)
         verb = "already held" if held else "acquired"
         return Result.success(f"{name}: lease {verb} by {self.holder}", rt.info())
+
+    @_target_op
+    def hold(self, name: str, command: list[str]) -> Result:
+        """Keep the target's lease while ``command`` runs, then release it (if it wasn't held
+        before): for a tool that reaches the target outside EmbeddedMCP, such as a debugger on
+        the GDB port. The command shares this process's stdin, stdout and stderr, so an MCP
+        server over stdio works through it. No port or probe is opened."""
+        if not command:
+            raise InvalidArgument("hold needs a command to run")
+        self.targets.get(name)
+        held = name in self._runtimes
+        self._runtime(name)
+        try:
+            code = run_attached(command)
+        finally:
+            if not held:
+                with self._lock:
+                    rt = self._runtimes.pop(name, None)
+                if rt is not None:
+                    rt.close()
+        return Result.success(
+            f"{name}: held while {command[0]} ran (exit code {code})", {"command": command, "exit_code": code}
+        )
 
     @_target_op
     def release(self, name: str) -> Result:
