@@ -482,6 +482,11 @@ run the same tools and tests against it.
 
 - probe-rs vs OpenOCD as the default for `driver: auto` on STM32. Proposal: probe-rs (simpler, Rust-native RTT), OpenOCD as fallback.
 - Which oscilloscope model to target first (determines the first SCPI dialect).
+- Renode as a virtual bench for the real firmware: proposed in
+  [decision 0002](doc/design_decisions/0002-renode-virtual-bench.md), waiting for a spike.
+- Debugging through embedded-debugger-mcp instead of our own M6 debug tools: proposed in
+  [decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md), waiting for a
+  spike.
 
 Settled: own bench layer, no Jumpstarter or labgrid for now
 ([decision 0001](doc/design_decisions/0001-no-jumpstarter-for-now.md)).
