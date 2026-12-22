@@ -464,6 +464,12 @@ tests/
   that follows the device mode `4f4b90a`, Saleae backend (Logic 2 automation API, headless
   server) with the dummy/Saleae A/B test `d5ff5d2`. Open: decoders, `signal_measure`, SCPI scope,
   `scope_screenshot`.
+- **M5** in progress: pytest plugin with the `target` fixture and an example bench suite for the
+  dummy device `1aa53cb`, `test_run` (MCP) and `embedmcp test` (CLI) on a target profile's
+  `tests` suites `7195a3e`; updates check the version the image names (`image_version`)
+  `f7c0d4b`. The CAN sniffer's bench suite lives in its firmware repo (`tests/bench`); it ran
+  against a fake of its API, not yet on hardware. Open: `journal_export`, interface-parameterized
+  tests.
 - Beyond the milestones: shared operation journal `946bfc9` (recording only; export is M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.

@@ -61,7 +61,15 @@ embedmcp reset dummy-device --expect 'ready \(fw 2\.0\.0\)'
 embedmcp console dummy-device read --duration 2
 embedmcp capture dummy-device PWM_OUT --duration 0.02       # logic analyzer: frequency, duty cycle
 embedmcp update dummy-device --version 2.0.0                # the device's own update path (REST + IAP)
+embedmcp test dummy-device --image new.bin --baseline old.bin  # the target's bench suite (exit 1 on a failure)
 ```
+
+Bench suites are pytest files that use the plugin's `target` fixture (each method one
+operation; a failed one raises `OperationFailed`). A target profile lists them under `tests`;
+`embedmcp test` and the MCP tool `test_run` run one in its own pytest process and report each
+test from its JUnit XML. `examples/bench/dummy-device` is one for the dummy device; run
+directly, it takes `--embedmcp-target`, `--embedmcp-image` and `--embedmcp-baseline` (needs
+`embedmcp[pytest]`).
 
 Each command leases the target while it runs; it fails with `target_busy` while an MCP
 session holds the target. `--json` prints the full result.
