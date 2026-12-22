@@ -21,6 +21,7 @@ http = ["httpx>=0.27", "zeroconf>=0.130"]
 saleae = ["logic2-automation>=2.4.51"]  # with the headless automation server
 scpi = ["pyvisa>=1.13", "pyvisa-py>=0.7"]
 panel = ["textual>=8.0"]
+pytest = ["pytest>=8.0"]  # bench suites through the plugin and test_run
 dev = [
     "pytest>=8.0", "import-linter>=2.0", "ruff>=0.5", "pyserial>=3.5", "textual>=8.0",
     "logic2-automation>=2.4.51",

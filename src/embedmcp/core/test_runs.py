@@ -3,6 +3,7 @@ pointed at the target, and the outcome read back from its JUnit XML."""
 
 from __future__ import annotations
 
+import importlib.util
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -39,6 +40,8 @@ def run_suite(
     timeout_s: float,
 ) -> TestRun:
     """Run pytest on ``path`` and parse its JUnit XML; output and XML stay in ``run_dir``."""
+    if importlib.util.find_spec("pytest") is None:
+        raise ToolFailed("pytest is not installed where EmbeddedMCP runs", hint="pip install embedmcp[pytest]")
     run_dir.mkdir(parents=True, exist_ok=True)
     junit, output = run_dir / "junit.xml", run_dir / "output.txt"
     cmd = [sys.executable, "-m", "pytest", str(path), "-p", "no:cacheprovider", "-rfE",
