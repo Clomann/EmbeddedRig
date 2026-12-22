@@ -80,3 +80,7 @@ class Updater(ABC):
     @abstractmethod
     def status(self, device: DeviceAccess) -> dict[str, Any]:
         """The running version (``version``) and the update state the device reports."""
+
+    def image_version(self, data: bytes) -> str | None:
+        """The version an image names, if this updater can tell from its bytes."""
+        return None

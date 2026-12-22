@@ -85,7 +85,7 @@ class StepUpdater(Updater):
             raise ConfigError(f"step-updater: unknown phase(s) {', '.join(unknown)}", phases=list(PHASES))
         try:
             pattern = config.get("image_version")
-            self.image_version = re.compile(str(pattern).encode()) if pattern else None
+            self._version_pattern = re.compile(str(pattern).encode()) if pattern else None
         except re.error as exc:
             raise ConfigError(f"step-updater: image_version is not a regular expression: {exc}") from None
 
@@ -94,7 +94,7 @@ class StepUpdater(Updater):
     ) -> UpdateReport:
         data = image.path.read_bytes()
         self._check_image(image, data)
-        expected = image.version or self._image_version(data)
+        expected = image.version or self.image_version(data)
         args = {"image": data, "size": image.size, "crc32": image.crc32, "version": expected, "name": image.path.name}
         durations: dict[str, float] = {}
         old = new = None
@@ -124,8 +124,8 @@ class StepUpdater(Updater):
             return UpdateReport(False, old, new, durations, phase, str(err), expected)
         return UpdateReport(True, old, new, durations, expected_version=expected)
 
-    def _image_version(self, data: bytes) -> str | None:
-        match = self.image_version.search(data) if self.image_version else None
+    def image_version(self, data: bytes) -> str | None:
+        match = self._version_pattern.search(data) if self._version_pattern else None
         if match is None:
             return None
         return (match.group(1) if match.groups() else match.group(0)).decode(errors="replace")

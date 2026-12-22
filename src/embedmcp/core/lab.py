@@ -695,6 +695,17 @@ class Lab:
         return Result.success(summary, data, warnings=warnings)
 
     @_target_op
+    def image_info(self, name: str, image: str | None = None) -> Result:
+        """Size, CRC-32 and the version an update image names (if the target's updater can
+        tell, e.g. through ``image_version``). ``image``: as for ``device_update``."""
+        rt = self._runtime(name)
+        path = self._resolve_image(rt, image, "update")
+        content = path.read_bytes()
+        version = self._updater(rt)[0].image_version(content) if "update" in rt.target.profile.capabilities else None
+        data = {"image": str(path), "size": len(content), "crc32": zlib.crc32(content), "version": version}
+        return Result.success(f"{name}: {path.name} is version {version or 'unknown'}", data)
+
+    @_target_op
     def update_status(self, name: str) -> Result:
         """The version the device runs and the update state it reports."""
         rt = self._runtime(name)

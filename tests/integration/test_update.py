@@ -44,6 +44,7 @@ def test_update_and_compare(mcp):
 def test_update_takes_the_expected_version_from_the_image(mcp, tmp_path):
     image = tmp_path / "image.bin"
     image.write_bytes(build_image("1.3.0"))
+    assert mcp("image_info", target=TARGET, image=str(image))["data"]["version"] == "1.3.0"
 
     result = mcp("device_update", target=TARGET, image=str(image))
     assert result["ok"], result["summary"]

@@ -1,4 +1,4 @@
-"""Software update tools: device_update, update_status."""
+"""Software update tools: device_update, update_status, image_info."""
 
 from __future__ import annotations
 
@@ -28,3 +28,10 @@ def register(server: MCPServer, lab: Lab) -> None:
         """The version the device runs and the update state it reports (e.g. a verified
         image waiting to be applied, or the last error)."""
         return lab.update_status(target).to_dict()
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    def image_info(target: str, image: str | None = None) -> dict[str, Any]:
+        """Size, CRC-32 and the version an update image names, without updating: e.g. to know
+        which version the device should run after flashing it. ``image``: as for
+        device_update."""
+        return lab.image_info(target, image).to_dict()
