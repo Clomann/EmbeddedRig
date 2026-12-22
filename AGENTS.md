@@ -10,6 +10,8 @@ driven by three thin front ends: an MCP server, a pytest plugin and a CLI.
 
 - Plan and milestones: [PLAN.md](PLAN.md)
 - Architecture: [doc/arch.md](doc/arch.md) (diagram source: `doc/images/architecture.drawio`)
+- Design decisions: [doc/design_decisions/](doc/design_decisions/), one numbered file each;
+  follow them, and add a new one rather than silently departing from one
 
 ## Commands
 

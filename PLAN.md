@@ -482,7 +482,9 @@ run the same tools and tests against it.
 
 - probe-rs vs OpenOCD as the default for `driver: auto` on STM32. Proposal: probe-rs (simpler, Rust-native RTT), OpenOCD as fallback.
 - Which oscilloscope model to target first (determines the first SCPI dialect).
-- Whether to wrap labgrid and pytest-embedded concepts or stay standalone. Current proposal: standalone core, borrowing labgrid's resource/driver/strategy ideas, because macOS support matters and the scope is MCU-only.
+
+Settled: own bench layer, no Jumpstarter or labgrid for now
+([decision 0001](doc/design_decisions/0001-no-jumpstarter-for-now.md)).
 
 ## Deferred until a real target exists (dummies until then)
 
