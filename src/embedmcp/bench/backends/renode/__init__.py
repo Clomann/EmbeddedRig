@@ -1,0 +1,218 @@
+"""Renode backend: flash and reset a simulated MCU through a running Renode's monitor.
+
+Renode runs as a service of its own (``renode --disable-xwt --port 1234``), like OpenOCD on a
+bench host; this backend talks to its monitor over TCP. The machine comes from the platform
+script the profile names: when no machine exists yet, the first operation runs it, then the
+``setup`` commands (e.g. a UART socket terminal). The script must load its image from ``$bin``
+in its ``reset`` macro, as Renode's own scripts do (``macro reset`` with
+``sysbus LoadELF $bin`` in its body).
+
+Profile parameters::
+
+    flash:
+      driver: renode
+      resource: sim
+      script: "@scripts/single-node/stm32l072.resc"   # a Renode path (@...) or URL
+      setup:                                           # monitor commands after the script
+        - emulation CreateServerSocketTerminal 3456 "uart" false
+        - connector Connect sysbus.lpuart1 uart
+      timeout: 60                                      # per monitor command, seconds
+    reset: { via: flash }
+
+    # bench resource
+    sim: { type: simulator, backend: renode, host: renode, port: 1234 }
+
+**Flash** pauses the emulation, sets ``$bin`` to the image, loads it, resets the machine and
+starts it, so the image also comes back after every later reset. Images are ELF files that
+Renode reads at the same path (a shared volume, as for OpenOCD). There is no verify (the
+loaded image is the file) and no erase.
+
+**Reset**: ``hard`` and ``soft`` reset the machine and keep it running; ``halt`` leaves it
+paused until the next flash or reset.
+
+The console is the ``serial_console`` backend on that UART socket terminal, reached as
+``socket://host:port``.
+"""
+
+from __future__ import annotations
+
+import re
+import socket
+import time
+from pathlib import Path
+from typing import Any, Self
+
+from embedmcp.bench.backends.base import Backend
+from embedmcp.bench.capabilities.flash import Flasher, FlashReport
+from embedmcp.bench.capabilities.reset import ResetKind, Resetter
+from embedmcp.core.errors import (
+    InvalidArgument,
+    NotSupported,
+    OperationTimeout,
+    ResourceUnavailable,
+    ToolFailed,
+)
+from embedmcp.core.host import HostContext
+
+MONITOR_PORT = 1234
+NO_MACHINE = "monitor"  # the prompt's name while no machine is selected
+
+
+def monitor_address(config: dict[str, Any]) -> tuple[str, int] | None:
+    resource = config.get("resource") or {}
+    if resource.get("host") in (None, ""):
+        return None
+    return str(resource["host"]), int(resource.get("port") or MONITOR_PORT)
+
+
+class RenodeBackend(Backend, Flasher, Resetter):
+    PROVIDES = frozenset({"flash", "reset"})
+    RESOURCE_TYPES = frozenset({"simulator"})
+    PRIORITY = 30
+
+    def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
+        super().__init__(config, ctx)
+        address = monitor_address(config)
+        if address is None:
+            raise ResourceUnavailable("the renode backend needs a resource with the monitor's host (and port)")
+        self.address = address
+        self.script = config.get("script")
+        self.setup = [str(c) for c in config.get("setup") or []]
+        self.timeout = float(config.get("timeout", 60))
+
+    @classmethod
+    def check_available(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
+        address = monitor_address(config)
+        if address is None:  # also keeps driver: auto from choosing Renode for a real board
+            return "needs a simulator resource with the Renode monitor's host (and port)"
+        try:
+            with socket.create_connection(address, timeout=1):
+                return None
+        except OSError as exc:
+            return f"Renode not reachable at {address[0]}:{address[1]} ({exc.strerror or exc})"
+
+    # -- Flasher -----------------------------------------------------------------------
+    def flash(self, image: Path, *, erase: bool = False, verify: bool = True) -> FlashReport:
+        if erase:
+            raise NotSupported("a simulated flash has nothing to erase; flash the image instead")
+        if image.suffix.lower() != ".elf":
+            raise InvalidArgument(f"renode loads ELF images; {image.name} is not one")
+        if any(c.isspace() for c in str(image)):
+            raise InvalidArgument(f"renode cannot load a path with spaces: {image}")
+        started = time.monotonic()
+        with self._monitor() as mon:
+            mon.run("pause")
+            mon.run(f"$bin=@{image}")
+            mon.run("sysbus LoadELF $bin")
+            mon.run("machine Reset")
+            mon.run("start")
+        size = image.stat().st_size if image.exists() else 0
+        return FlashReport(image, size, False, time.monotonic() - started)
+
+    def erase(self) -> None:
+        raise NotSupported("a simulated flash has nothing to erase; flash the image instead")
+
+    # -- Resetter ----------------------------------------------------------------------
+    def reset(self, kind: ResetKind = "hard") -> None:
+        with self._monitor() as mon:
+            if kind == "halt":
+                mon.run("pause")
+                mon.run("machine Reset")
+            else:
+                mon.run("machine Reset")
+                mon.run("start")
+
+    def _monitor(self) -> _Monitor:
+        return _Monitor(self.address, self.timeout, self.script, self.setup)
+
+
+class _Monitor:
+    """Renode's monitor over telnet: each command is echoed, its output ends at the prompt
+    ``(machine-name)``, and errors are printed in red."""
+
+    PROMPT = re.compile(rb"\x1b\[[0-9;]*m\(([^)\r\n]*)\) \x1b\[0m")
+    ERROR = b"\x1b[;031m"
+    ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+    def __init__(self, address: tuple[str, int], timeout: float, script: str | None, setup: list[str]) -> None:
+        self.address = address
+        self.timeout = timeout
+        self.script = script
+        self.setup = setup
+        self.sock: socket.socket | None = None
+        self.machine = ""
+        self._buf = b""
+
+    def __enter__(self) -> Self:
+        host, port = self.address
+        try:
+            self.sock = socket.create_connection(self.address, timeout=self.timeout)
+        except OSError as exc:
+            raise ResourceUnavailable(
+                f"Renode not reachable at {host}:{port}: {exc.strerror or exc}",
+                hint="check that the Renode service runs with its monitor on that port (renode --port)",
+            ) from exc
+        # A new connection gets telnet negotiation, and a prompt only after a line.
+        self.sock.sendall(b"\n")
+        self.machine = self._until_prompt(0)[1]
+        if self.machine == NO_MACHINE:
+            if not self.script:
+                raise ToolFailed(f"Renode at {host}:{port} has no machine, and the profile names no script")
+            self.run(f"include {self.script}")
+            if self.machine == NO_MACHINE:
+                raise ToolFailed(f"the script {self.script} created no machine")
+            for command in self.setup:
+                self.run(command)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        if self.sock is not None:
+            self.sock.close()
+
+    def run(self, command: str) -> str:
+        """Run ``command``; return its output, or raise ``ToolFailed`` with Renode's error."""
+        assert self.sock is not None
+        self._send(command.encode() + b"\n")
+        echo = command.encode() + b"\n\r"
+        start = self._wait_for(echo)
+        raw, self.machine = self._until_prompt(start)
+        text = self.ANSI.sub("", raw.decode(errors="replace")).replace("\r", "").strip()
+        if self.ERROR in raw:
+            raise ToolFailed(f"Renode: {command}: {text}", machine=self.machine)
+        return text
+
+    def _wait_for(self, marker: bytes) -> int:
+        """Read until ``marker`` (the echo) arrives; return where its output starts."""
+        while (i := self._buf.find(marker)) < 0:
+            self._recv()
+        return i + len(marker)
+
+    def _until_prompt(self, start: int) -> tuple[bytes, str]:
+        """Read until a prompt after ``start``; return the output before it and the machine."""
+        while (m := self.PROMPT.search(self._buf, start)) is None:
+            self._recv()
+        out, self._buf = self._buf[start : m.start()], self._buf[m.end() :]
+        return out, m.group(1).decode(errors="replace")
+
+    def _send(self, data: bytes) -> None:
+        assert self.sock is not None
+        try:
+            self.sock.sendall(data)
+        except OSError as exc:
+            raise ResourceUnavailable(f"Renode at {self._where}: {exc.strerror or exc}") from exc
+
+    def _recv(self) -> None:
+        assert self.sock is not None
+        try:
+            chunk = self.sock.recv(65536)
+        except TimeoutError as exc:
+            raise OperationTimeout(f"Renode at {self._where} did not answer within {self.timeout:g} s") from exc
+        except OSError as exc:
+            raise ResourceUnavailable(f"Renode at {self._where}: {exc.strerror or exc}") from exc
+        if not chunk:
+            raise ResourceUnavailable(f"Renode at {self._where} closed the connection (did it crash?)")
+        self._buf += chunk
+
+    @property
+    def _where(self) -> str:
+        return f"{self.address[0]}:{self.address[1]}"

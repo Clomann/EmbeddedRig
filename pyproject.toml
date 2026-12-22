@@ -46,6 +46,7 @@ serial_console = "embedmcp.bench.backends.serial_console:SerialConsoleBackend"
 probe-rs = "embedmcp.bench.backends.probe_rs:ProbeRsBackend"
 openocd = "embedmcp.bench.backends.openocd:OpenOcdBackend"
 saleae = "embedmcp.bench.backends.saleae:SaleaeBackend"
+renode = "embedmcp.bench.backends.renode:RenodeBackend"
 
 [project.entry-points."embedmcp.transports"]
 http = "embedmcp.device.transports.http:HttpTransport"
@@ -68,6 +69,7 @@ packages = ["src/embedmcp", "src/embedmcp_panel"]
 testpaths = ["tests"]
 markers = [
     "hardware: needs the real bench; skipped unless --run-hardware is given",
+    "renode: needs a running Renode; skipped unless --run-renode is given",
 ]
 
 [tool.ruff]

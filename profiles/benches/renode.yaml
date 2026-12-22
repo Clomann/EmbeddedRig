@@ -1,0 +1,7 @@
+# Renode bench: a running Renode reached over TCP (decision 0002). RENODE_HOST is where it
+# runs (e.g. the bench host's renode service); the UART port is the socket terminal that the
+# target's setup creates.
+bench: renode
+resources:
+  sim:  { type: simulator, backend: renode, host: "${RENODE_HOST:-127.0.0.1}", port: "${RENODE_MONITOR_PORT:-1234}" }
+  uart: { type: serial_port, path: "socket://${RENODE_HOST:-127.0.0.1}:${RENODE_UART_PORT:-3456}" }

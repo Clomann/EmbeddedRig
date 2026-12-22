@@ -13,7 +13,7 @@ def test_discovery_tools_are_read_only(mcp):
 
 def test_describe_dummy_target(mcp):
     listing = mcp("target_list")
-    assert listing["ok"] and [t["name"] for t in listing["data"]["targets"]] == ["dummy-device"]
+    assert listing["ok"] and [t["name"] for t in listing["data"]["targets"]] == ["dummy-device", "zephyr-shell-renode"]
 
     out = mcp("target_describe", target="dummy-device")
     assert out["ok"], out["summary"]

@@ -1,0 +1,17 @@
+# Zephyr's shell_module sample in Renode: the regression target of the renode backend (M8
+# stage 1, decision 0002). Its image is a public ELF that Renode's own tests pin; see
+# tests/integration/test_renode.py.
+target: zephyr-shell-renode
+board: renode-stm32l072
+bench: renode
+
+capabilities:
+  flash:
+    driver: renode
+    resource: sim
+    script: "@scripts/single-node/stm32l072.resc"
+    setup:                        # this image's shell is on lpuart1
+      - emulation CreateServerSocketTerminal ${RENODE_UART_PORT:-3456} "uart" false
+      - connector Connect sysbus.lpuart1 uart
+  reset:   { via: flash }
+  console: { driver: serial_console, resource: uart, eol: "\r\n" }
