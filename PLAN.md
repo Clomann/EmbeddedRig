@@ -473,6 +473,11 @@ tests/
   `f7c0d4b`. The CAN sniffer's bench suite lives in its firmware repo (`tests/bench`); it ran
   against a fake of its API, not yet on hardware. Open: `journal_export`, interface-parameterized
   tests.
+- **M6** started: `embedmcp hold` keeps a target's lease while another tool runs, e.g. a
+  debugger's MCP server (decision 0003) `cd90ec7`.
+- **M8** stage 1 started: serial ports and the serial transport open URLs such as
+  `socket://host:port` `4bf396a`. Open: the `renode` backend, the `renode` test marker, the check
+  against `shell_module`.
 - Beyond the milestones: shared operation journal `946bfc9` (recording only; export is M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.

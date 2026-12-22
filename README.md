@@ -79,6 +79,9 @@ outside EmbeddedMCP, such as a debugger on the GDB port. The command gets the te
 and stdout, so an MCP server over stdio can be started through it; `hold` prints nothing
 itself unless it fails, and exits with the command's exit code.
 
+A serial port's `path` may also be a URL such as `socket://host:port`: a simulator's UART or
+an RTT server.
+
 The simulator also serves the dummy device API: REST on `$DUMMY_DEVICE_HTTP_PORT` and a
 text-command test API on `$DUMMY_DEVICE_API_PTY`. Through MCP, `device_call` runs an
 operation from the API profile on either interface (`via: rest` or `via: test_api`),
