@@ -18,7 +18,15 @@ this bench layer, so we checked whether to build on one of them instead.
 |---|---|---|---|
 | [Jumpstarter](https://github.com/jumpstarter-dev/jumpstarter) | Apache-2.0 | HIL framework: exporter on the bench host, client over gRPC, 60+ drivers (probe-rs, pyserial, network, power, CAN, sigrok, …), leases, pytest (`JumpstarterTest`), CLI, its own MCP server (`jmp mcp serve`). Local and direct modes; Kubernetes only for shared labs. | high: bench layer, leases, remote access |
 | [labgrid](https://github.com/labgrid-project/labgrid) + [labgrid-mcp](https://github.com/onurcelep/labgrid-mcp) | LGPL-2.1+ / Apache-2.0 | Mature HIL library: resources, drivers, strategies, coordinator, reservations, pytest. Oriented to embedded Linux boards. labgrid-mcp adds console, power, IO and opt-in flash tools, and keeps test execution out of MCP by design. | high: bench layer, leases |
-| [embedded-debugger-mcp](https://github.com/adancurusul/embedded-debugger-mcp), [embedded-mcp](https://github.com/Murugayesu/embedded-mcp), jlink-mcp, serial MCPs | mostly permissive | Debug probe (memory, breakpoints, RTT), or build, flash and serial over MCP | partial: single tools |
+| [pytest-embedded](https://github.com/espressif/pytest-embedded) (Espressif) | MIT | pytest plugin with a `dut` fixture (`expect` on serial) and services for serial, OpenOCD, QEMU, Wokwi and ESP-IDF. Flashing only for Espressif and Arduino. | medium: pytest plugin, console |
+| [OpenHTF](https://github.com/google/openhtf) (Google) | Apache-2.0 | Hardware test framework for production tests: plugs, phases, measurements with limits and units. Its own test runner. | low: measurements, reporting |
+| [LAVA](https://github.com/Linaro/lava) | GPL-2.0 | Board-farm CI with server and dispatchers, for Linux devices | low, and much heavier |
+| [tbot](https://github.com/Rahix/tbot) | GPL-3.0 | Python automation of U-Boot and Linux shells | low: bootloader and Linux focus |
+| [Robot Framework](https://github.com/robotframework/robotframework) | Apache-2.0 | Generic keyword-based test runner | none as a bench layer; at most another front end |
+| Zephyr twister | Apache-2.0 | Zephyr's test runner | none outside Zephyr |
+| [Renode](https://github.com/renode/renode) | MIT | Simulates whole MCUs and runs the real firmware | none: it complements a bench |
+| [embedded-debugger-mcp](https://github.com/adancurusul/embedded-debugger-mcp) | MIT | Debugging over MCP (memory, breakpoints, RTT, fault diagnosis) via probe-rs or OpenOCD | partial: debugging, which we haven't built (M6) |
+| embedded-mcp (two projects), jlink-mcp, serial MCPs | mostly MIT | Build, flash and serial, or J-Link debugging, over MCP. One of the embedded-mcp repositories is gone, the other inactive. | partial: single tools |
 
 None of them covers what most of EmbeddedMCP is about:
 
@@ -32,6 +40,28 @@ None of them covers what most of EmbeddedMCP is about:
 
 We keep our own bench layer and don't introduce Jumpstarter (or labgrid) now. Jumpstarter is
 the preferred option if a reason from [Revisit when](#revisit-when) comes up.
+
+The other frameworks were not adopted either. labgrid, LAVA and tbot are built around embedded
+Linux boards. OpenHTF and Robot Framework bring their own test runner, where we use pytest.
+pytest-embedded is centred on Espressif's tool chain and has no device API, updates, leases or
+MCP. Renode and embedded-debugger-mcp don't compete with this decision; they can be used next
+to EmbeddedMCP (see [Ideas to take over](#ideas-to-take-over)).
+
+## The option we rejected
+
+How the architecture would look on top of Jumpstarter. Source:
+[images/0001-jumpstarter-option.drawio](images/0001-jumpstarter-option.drawio).
+
+![Architecture on top of Jumpstarter (not adopted)](images/0001-jumpstarter-option.png)
+
+- Red: Jumpstarter used as is: client, exporter with upstream drivers, optional controller,
+  and its own front ends.
+- Orange: our code, rewritten as Jumpstarter driver packages (openocd, saleae-logic2, scpi,
+  dummy).
+- Unchanged: front ends, device interfaces, profiles, test runs, journal, results.
+- Changed: the bench backends become one `jumpstarter` adapter; "resource sessions" become one
+  Jumpstarter client per exporter; leases gain an exporter lease; remote serial and HTTP run as
+  streams through the exporter.
 
 ## Reasons
 
@@ -70,8 +100,17 @@ bench). To keep it that way:
 A `jumpstarter` backend or stream transport would be one more plugin behind the existing
 capability interfaces; the core and the MCP tools would not change.
 
-Debug MCP servers such as embedded-debugger-mcp can run next to ours for GDB-level work. They
-don't compete with this decision.
+## Ideas to take over
+
+- **`expect` on the console** (pytest-embedded): `target.console.expect(pattern, timeout)` in
+  bench tests, rather than reading lines and matching by hand.
+- **Measurements with limits and units** (OpenHTF): a measurement declares its expected range,
+  and the result says pass or fail together with the value.
+- **Debugging next to ours** (embedded-debugger-mcp): a candidate for M6 instead of building
+  our own GDB tools. It attaches through OpenOCD's GDB port, so it must be known to the
+  `target_busy` arbitration.
+- **A virtual bench** (Renode): the real firmware without hardware, next to the dummy simulator
+  (which stays minimal). Worth it only if Renode models the peripherals the firmware needs.
 
 ## Revisit when
 
