@@ -13,10 +13,10 @@ drawio -x -f png -s 2 -b 10 -o doc/images/architecture.png doc/images/architectu
 | Layer | Role |
 |---|---|
 | **Front ends** | MCP server, pytest plugin and CLI. They contain no logic of their own and call the same core library, so an agent session can be replayed as a test. Clients of the MCP server, such as the control panel (`embedmcp_panel`), sit above them and reach the core only over MCP. |
-| **Core library** | Targets and states, leases, resource sessions, config loading, journal, actions and safety gating, result and error types, plus the factories that pick concrete implementations. |
+| **Core library** | Targets and states, leases, resource sessions, config loading, journal, actions and safety gating, result and error types, test runs (a target's bench suite in its own pytest process), plus the factories that pick concrete implementations. |
 | **Bench capabilities** | How we reach the board: flashing, reset, debug, console, build and instruments. Generic interfaces sit on top; tool-specific backends sit below. |
 | **Device interfaces** | What the product itself offers: device API operations and the updater, on top of protocols (REST/JSON, text commands), on top of transports (HTTP, serial). |
-| **Hardware** | Bench hardware, the real target and the dummy device simulator. |
+| **Hardware** | Bench hardware, the real target, Renode (planned) and the dummy device simulator. |
 
 ## Extension points
 
@@ -25,6 +25,20 @@ available. In the diagram, each green bar is a factory, and the stack of cards b
 interchangeable implementations it chooses from, several per layer and one per target or tool. New backends, transports, protocols, API providers and updaters register as Python
 entry points. Adding a board, tool or interface is new configuration and possibly a plugin; the
 core and the MCP tools don't change.
+
+## Planned
+
+Dashed boxes and arrows in the diagram are proposed and not built yet:
+
+- **Renode** ([decision 0002](design_decisions/0002-renode-virtual-bench.md)): a simulated MCU
+  that runs real firmware. A `renode` backend reaches it through Renode's monitor port (flash,
+  reset, power, GDB); the device transports reach the firmware through a TAP device (HTTP) and a
+  UART socket. Serial ports also accept `socket://host:port` for this. A Zephyr dummy firmware
+  in Renode becomes EmbeddedMCP's regression bench and later replaces the Python simulator.
+- **embedded-debugger-mcp** ([decision 0003](design_decisions/0003-embedded-debugger-mcp-for-debugging.md)):
+  a separate MCP server for interactive debugging, next to ours rather than inside it. It
+  attaches to the GDB port of OpenOCD or Renode; `embedmcp hold` keeps our lease on the target
+  while it runs.
 
 ## Deployment
 
@@ -62,3 +76,8 @@ command format and wiring. The IAP flow is shaped like the CAN sniffer firmware'
 profile is close to the real one. Development runs against the dummy device simulator (local
 REST + IAP server and a pty text-command responder) and the `dummy` backends. A real
 target only adds profiles. See [PLAN.md](../PLAN.md) for details.
+
+Planned ([decision 0002](design_decisions/0002-renode-virtual-bench.md)): a small Zephyr dummy
+firmware running in Renode replaces the Python simulator and the `dummy` backends, so every
+scenario runs through the real backends and transports. The simulator stays until the
+firmware has shown that it is fast enough on Linux and on the Mac.

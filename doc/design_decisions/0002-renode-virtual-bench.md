@@ -51,19 +51,63 @@ suite), e.g. `tests/renode/can-sniffer.repl` and `.resc`. EmbeddedMCP stays gene
 | HTTP transport | none: the REST API is reached through the TAP address | — |
 | capability for CAN (later) | inject and read frames, for tests of the sniffer's core function. In Renode through vcan; on hardware through a USB-CAN adapter | later, own decision |
 | profiles | bench `renode` (monitor, GDB and UART ports); the firmware project adds a target such as `can-sniffer-renode` that names its platform script | config |
-| tests | one scenario marked `renode`, skipped by default like `hardware`, against a small public Cortex-M demo | 1 test |
+| tests | scenarios marked `renode`, skipped by default like `hardware`, against Zephyr's `shell_module`, later against the dummy firmware (see below) | a few tests |
 | A/B | `test_run` on `can-sniffer` and `can-sniffer-renode` and compare: no new code, the same suite | — |
 
 No change to the core, the MCP tools or the layering: the backend is one more plugin, and it
 reaches Renode by host and port as [0001](0001-no-jumpstarter-for-now.md) asks.
 
-The dummy simulator stays as it is. Renode doesn't replace it: the simulator runs in
-milliseconds with no dependency, Renode needs a .NET runtime and a firmware build.
+## A dummy firmware in Renode as EmbeddedMCP's own regression bench
+
+Today the dummy device simulator, a Python process, stands in for a device. It fakes the
+probe side: the `dummy` backends pretend to flash and reset. A **dummy firmware** running in
+Renode would take its place. It is a real image, so every scenario goes through the real
+backends and transports: flash, reset, GDB, console, REST and the update.
+
+Its only job is to exercise EmbeddedMCP. It doesn't need to resemble any product; the REST
+endpoints and the update flow keep the generic shape the dummy profiles already describe.
+
+**Built with Zephyr.** Zephyr already has what the firmware needs: the Ethernet driver and
+TCP/IP stack for the boards Renode models, an HTTP server, the shell, flash access and MCUboot.
+Renode tests Zephyr on its models in its own CI. A custom bare-metal app would be smaller to
+build, but Ethernet and TCP/IP are most of the work, and that would mean writing and debugging a
+MAC driver against Renode's model. The firmware's own code stays small (~500–700 lines):
+
+- text commands: a few shell commands
+- REST/JSON: Zephyr's HTTP server with the dummy API's endpoints
+- update: upload, verify and activate through the flash API and MCUboot
+- PWM: one timer output, for the logic analyzer scenarios
+
+The firmware lives in `simulators/dummy_firmware/`, a Zephyr app with no Python. CI builds it
+and publishes the ELF; tests use a pinned image (URL and sha256). Only someone changing the
+firmware needs the Zephyr toolchain. The board is one that Renode models with Ethernet and flash;
+it's chosen in the spike and is a dummy like the rest.
+
+The firmware stays as simple as the Python simulator. Faults still come from outside, and
+Renode is good at that: pause the CPU, cut the network, corrupt flash through the monitor.
+
+| | Python simulator today | Dummy firmware in Renode |
+|---|---|---|
+| Probe side (flash, reset, GDB, console) | faked by the `dummy` backends | real, through the `renode` backend |
+| Text commands, REST, update | Python stand-ins | real firmware |
+| Faults | from outside the process | from outside, through Renode's monitor |
+| Speed | milliseconds | seconds per boot; one instance per test session, reset between tests |
+| Dependencies | Python only | Renode (.NET); on macOS probably in a Linux container for TAP |
+
+**In stages**, so the fast default run stays until the replacement has shown it works:
+
+1. `renode` backend, checked against Zephyr's public `shell_module` from Renode's
+   [Zephyr dashboard](https://zephyr-dashboard.renode.io/): flash, reset, console, text
+   commands, GDB.
+2. The dummy firmware with REST and the update, running in Renode on Linux and on the Mac.
+3. If the run is fast enough on both, the integration scenarios move to it and the Python
+   simulator and the `dummy` backends are deleted. Until then they stay as they are.
 
 ## Deployment
 
 - **Linux only for the full bench:** TAP (Ethernet) and SocketCAN don't work on macOS. On a Mac,
-  console and GDB work, the REST API doesn't.
+  console and GDB work natively; for REST, Renode probably has to run in a Linux container with
+  the port forwarded (to verify in the spike).
 - **Home lab:** a `renode` service from the `antmicro/renode` image, headless (`--disable-xwt`).
   It needs `NET_ADMIN` for its TAP device and a vcan interface on the host, created by Ansible
   like the udev rule. Images come from `/workspace`, as for the hardware.
@@ -82,6 +126,9 @@ milliseconds with no dependency, Renode needs a .NET runtime and a firmware buil
 
 ## Next step
 
-A spike, outside both repos: boot the sniffer's bootloader and app in Renode on Linux, until
-the REST API answers `get_version` through the TAP. That settles the gaps above. Then decide: accepted
-or not.
+Two spikes, then decide: accepted or not.
+
+- The sniffer, outside both repos: boot its bootloader and app in Renode on Linux until the
+  REST API answers `get_version` through the TAP. That settles the gaps above.
+- EmbeddedMCP: stage 1 above, the `renode` backend against `shell_module`, including one boot
+  on the Mac. That shows the boot time and whether Renode runs there.
