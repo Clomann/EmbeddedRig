@@ -72,6 +72,7 @@ def test_flash_reset_and_shell_over_renode(renode_lab, image):
     lab = renode_lab
     flashed = lab.flash(TARGET, image=str(image))
     assert flashed.ok, flashed.summary
+    assert not flashed.warnings, flashed.warnings  # the console was open before the flash
     assert "Zephyr version 2.6.99" in _shell(lab, "kernel version", VERSION)
 
     # a hard reset reboots the same image: the shell comes back and answers

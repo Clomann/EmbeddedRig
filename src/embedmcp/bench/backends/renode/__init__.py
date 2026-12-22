@@ -2,8 +2,9 @@
 
 Renode runs as a service of its own (``renode --disable-xwt --port 1234``), like OpenOCD on a
 bench host; this backend talks to its monitor over TCP. The machine comes from the platform
-script the profile names: when no machine exists yet, the first operation runs it, then the
-``setup`` commands (e.g. a UART socket terminal). The script must load its image from ``$bin``
+script the profile names: when no machine exists yet, opening the session runs it, then the
+``setup`` commands (e.g. a UART socket terminal), so the UART is there before the core opens
+the console to catch the output of the first flash. The script must load its image from ``$bin``
 in its ``reset`` macro, as Renode's own scripts do (``macro reset`` with
 ``sysbus LoadELF $bin`` in its body).
 
@@ -79,6 +80,8 @@ class RenodeBackend(Backend, Flasher, Resetter):
         self.script = config.get("script")
         self.setup = [str(c) for c in config.get("setup") or []]
         self.timeout = float(config.get("timeout", 60))
+        with self._monitor():  # creates the machine (and its UART) if Renode has none yet
+            pass
 
     @classmethod
     def check_available(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
