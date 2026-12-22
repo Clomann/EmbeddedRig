@@ -109,8 +109,9 @@ Renode is good at that: pause the CPU, cut the network, corrupt flash through th
   console and GDB work natively; for REST, Renode probably has to run in a Linux container with
   the port forwarded (to verify in the spike).
 - **Home lab:** a `renode` service from the `antmicro/renode` image, headless (`--disable-xwt`).
-  It needs `NET_ADMIN` for its TAP device and a vcan interface on the host, created by Ansible
-  like the udev rule. Images come from `/workspace`, as for the hardware.
+  Its entrypoint needs `NET_ADMIN` and `/dev/net/tun` to create the TAP device; Renode itself
+  runs without them (see the spike results). CAN needs a vcan interface on the host, created by
+  Ansible like the udev rule. Images come from `/workspace`, as for the hardware.
 - **CI:** the same container. Images about 1 GB.
 
 ## Risks
@@ -124,11 +125,35 @@ Renode is good at that: pause the CPU, cut the network, corrupt flash through th
   byte-swapped through the SocketCAN bridge in 1.15.1 (issue #641); frames can get lost while
   the simulation is paused (issue #997).
 
+## Spike results
+
+**Stage 1 (2026-12-22):** the `renode` backend flashes, resets and halts Zephyr's `shell_module`
+in Renode 1.16.1 on the home lab server; console and text commands go over a UART socket
+terminal (`socket://`). A boot from a fresh Renode takes about 9 s in the test, a run on an
+existing machine about 3 s. Not yet checked: GDB, and Renode on the Mac.
+
+**Ethernet from a container (2026-12-22):** Zephyr's `echo_server` (Renode's own test image for
+`nucleo_f429zi`, platform `stm32f4_discovery-kit`, which has an Ethernet MAC) answered TCP from
+another container on the lab network, in about 30 ms:
+
+- The container starts as root with `NET_ADMIN` and `/dev/net/tun`, creates `tap0` owned by the
+  Renode user (`ip tuntap add dev tap0 mode tap user developer`) and gives it the host side of
+  the firmware's subnet. Renode then runs as that user without privileges:
+  `emulation CreateTap "tap0" "tap"` attaches to the existing device.
+- Other containers reach the firmware through a port forward in the Renode container (`socat`
+  from the container's lab address to the firmware's address). The client, e.g. `embedmcp`,
+  needs no privileges and no route; the REST base URL is `http://renode:PORT`.
+- The `antmicro/renode` image has neither `iproute2` nor `socat`, so the service needs a small
+  derived image.
+
+This board is the candidate for the dummy firmware: Zephyr supports it with Ethernet, and Renode
+tests that combination.
+
 ## Next step
 
 Two spikes, then decide: accepted or not.
 
 - The sniffer, outside both repos: boot its bootloader and app in Renode on Linux until the
   REST API answers `get_version` through the TAP. That settles the gaps above.
-- EmbeddedMCP: stage 1 above, the `renode` backend against `shell_module`, including one boot
-  on the Mac. That shows the boot time and whether Renode runs there.
+- EmbeddedMCP: stage 1 above (done, see the spike results, except the boot on the Mac), then
+  stage 2, the dummy firmware with REST and the update.
