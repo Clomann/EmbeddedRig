@@ -61,6 +61,9 @@ probe to a container. The host runs Docker Compose services on one network:
 - **logic2** runs Saleae's headless Logic 2 automation server and owns the logic analyzer.
   EmbeddedMCP's `saleae` backend talks gRPC to it; the server writes exports to a volume that
   both containers mount at the same path (`export_dir`).
+- **renode** runs Renode with simulated MCUs (decision 0002). EmbeddedMCP's `renode` backend
+  drives it through the monitor port, and the console reaches a simulated UART as
+  `socket://renode:PORT`. It reads images from `/workspace` like OpenOCD.
 - **dev** is the IDE with the toolchain.
 
 Images and sources live in `/workspace`, at the same path in every container, so a path in a
