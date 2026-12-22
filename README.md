@@ -33,6 +33,7 @@ every feature is tested against it end to end.
 ```sh
 pytest tests/integration    # end to end against the dummy device simulator
 pytest --run-hardware       # also the tests that need the real bench
+RENODE_HOST=... RENODE_SHARED_DIR=... pytest --run-renode   # and those that need a running Renode
 ```
 
 ## Use

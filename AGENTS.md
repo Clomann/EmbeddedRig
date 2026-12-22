@@ -18,7 +18,7 @@ driven by three thin front ends: an MCP server, a pytest plugin and a CLI.
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # setup
 .venv/bin/pip install -e .          # re-run after changing entry points in pyproject.toml
-.venv/bin/pytest -q                 # tests (hardware tests skipped; --run-hardware to include)
+.venv/bin/pytest -q                 # tests (hardware and Renode tests skipped; --run-hardware, --run-renode)
 .venv/bin/lint-imports              # layering rules
 .venv/bin/ruff check src tests      # lint
 ```
@@ -65,7 +65,8 @@ them all.
   before/after an update).
 - `tests/unit/` only for logic that is hard to reach end to end (factory selection, config
   validation, parsers); use the mocks in `embedmcp.testing`. Don't mirror every module.
-- `tests/hardware/` is marked `hardware` and skipped by default.
+- `tests/hardware/` is marked `hardware` and skipped by default. Tests that need a running Renode
+  are marked `renode` (`RENODE_HOST`, `RENODE_SHARED_DIR`) and skipped by default too.
 
 ## Commits
 

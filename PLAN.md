@@ -475,9 +475,12 @@ tests/
   tests.
 - **M6** started: `embedmcp hold` keeps a target's lease while another tool runs, e.g. a
   debugger's MCP server (decision 0003) `cd90ec7`.
-- **M8** stage 1 started: serial ports and the serial transport open URLs such as
-  `socket://host:port` `4bf396a`. Open: the `renode` backend, the `renode` test marker, the check
-  against `shell_module`.
+- **M8** stage 1 done: serial ports and the serial transport open URLs such as
+  `socket://host:port` `4bf396a` (checked in `bench_status` `8056a82`); `renode` backend (flash,
+  reset over Renode's monitor) with the `zephyr-shell-renode` target and the `renode` test marker
+  `43129d6`. Checked against Renode 1.16.1 on the lab server: 14 s from a fresh Renode, 2.4 s
+  once its machine exists. Open: a `renode` service in the bench-host project; stage 2, the dummy
+  firmware.
 - Beyond the milestones: shared operation journal `946bfc9` (recording only; export is M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.
