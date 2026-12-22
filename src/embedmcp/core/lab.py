@@ -678,6 +678,7 @@ class Lab:
             "via": iface,
             "old_version": report.old_version,
             "new_version": report.new_version,
+            "expected_version": report.expected_version,
             "phases_s": report.phase_durations_s,
         }
         if not report.ok:
@@ -687,8 +688,8 @@ class Lab:
                 reason=report.detail,
                 **data,
             )
-        if version is None:
-            warnings.append("no version given, so the new version was not compared")
+        if report.expected_version is None:
+            warnings.append("no version given or found in the image, so the new version was not compared")
         took = sum(report.phase_durations_s.values())
         summary = f"{name}: updated {report.old_version or '?'} -> {report.new_version or '?'} in {took:.1f} s"
         return Result.success(summary, data, warnings=warnings)

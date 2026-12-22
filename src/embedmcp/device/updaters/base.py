@@ -37,6 +37,7 @@ class UpdateReport:
     phase_durations_s: dict[str, float] = field(default_factory=dict)
     failed_phase: str | None = None
     detail: str = ""
+    expected_version: str | None = None  # given, or read from the image; None: not checked
 
 
 class DeviceAccess(ABC):

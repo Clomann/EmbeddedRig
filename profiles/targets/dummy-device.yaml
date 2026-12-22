@@ -23,6 +23,7 @@ capabilities:
     interface: rest
     image: image_bin
     image_check: [ { offset: 0, hex: "44554d4d59465700" } ]   # "DUMMYFW\0"
+    image_version: '"version": "([^"]+)"'                     # in the image's JSON header
     status: { method: GET, path: /iap/status }
     phases:
       prepare:   { method: GET, path: /iap/prepare, expect: { $.ok: true }, reason: $.reason }

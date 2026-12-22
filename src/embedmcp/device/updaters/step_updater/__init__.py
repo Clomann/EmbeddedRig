@@ -6,6 +6,7 @@ operation, configured in the target profile::
       interface: rest                   # default: the target's default interface
       image: image_bin                  # build artifact used when no image is given
       image_check: [ { offset: 0, hex: "3db8f396" } ]   # bytes the image must contain
+      image_version: '"app_version":"([^"%]+)"'        # where the image names its version
       status: { method: GET, path: /iap/status }        # update state for update_status
       phases:
         prepare:   { method: GET, path: /iap/prepare, expect: { $.ok: true }, reason: $.reason }
@@ -36,6 +37,10 @@ of them match; a list of conditions holds when any does. ``reason`` is the path 
 device's own explanation, quoted when the step fails. A step with ``until`` is repeated every
 ``interval`` seconds until it holds, or fails when ``fail_if`` holds.
 
+Without a version from the caller, ``image_version`` (a regular expression; its first group,
+else the whole match) finds the expected version in the image itself; an image where it isn't
+found (e.g. an encrypted one) is updated without the comparison.
+
 ``reconnect`` repeats its step until it succeeds again; ``down_first`` first waits until the
 device stops answering, so the old firmware can't pass for the new one. ``check`` reads the
 version at path ``version`` before and after the update and compares it with the expected one.
@@ -43,6 +48,7 @@ version at path ``version`` before and after the update and compares it with the
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from typing import Any
@@ -77,13 +83,19 @@ class StepUpdater(Updater):
         unknown = sorted(set(self.phases) - set(PHASES))
         if unknown:
             raise ConfigError(f"step-updater: unknown phase(s) {', '.join(unknown)}", phases=list(PHASES))
+        try:
+            pattern = config.get("image_version")
+            self.image_version = re.compile(str(pattern).encode()) if pattern else None
+        except re.error as exc:
+            raise ConfigError(f"step-updater: image_version is not a regular expression: {exc}") from None
 
     def update(
         self, image: ImageInfo, device: DeviceAccess, progress: ProgressCallback | None = None
     ) -> UpdateReport:
         data = image.path.read_bytes()
         self._check_image(image, data)
-        args = {"image": data, "size": image.size, "crc32": image.crc32, "version": image.version, "name": image.path.name}
+        expected = image.version or self._image_version(data)
+        args = {"image": data, "size": image.size, "crc32": image.crc32, "version": expected, "name": image.path.name}
         durations: dict[str, float] = {}
         old = new = None
         phase = PHASES[0]
@@ -100,8 +112,8 @@ class StepUpdater(Updater):
                     self._reconnect(device, step, args)
                 elif phase == "check":
                     new = self._version(device, step, args)
-                    if image.version is not None and new != image.version:
-                        raise _PhaseFailed(f"the device runs {new}, expected {image.version}")
+                    if expected is not None and new != expected:
+                        raise _PhaseFailed(f"the device runs {new}, expected {expected}")
                 elif "until" in step:
                     self._poll(device, phase, step, args, progress)
                 else:
@@ -109,8 +121,14 @@ class StepUpdater(Updater):
                 durations[phase] = round(time.monotonic() - started, 3)
                 _report(progress, phase, 1.0, f"{phase} done")
         except (_PhaseFailed, EmbedMCPError) as err:
-            return UpdateReport(False, old, new, durations, phase, str(err))
-        return UpdateReport(True, old, new, durations)
+            return UpdateReport(False, old, new, durations, phase, str(err), expected)
+        return UpdateReport(True, old, new, durations, expected_version=expected)
+
+    def _image_version(self, data: bytes) -> str | None:
+        match = self.image_version.search(data) if self.image_version else None
+        if match is None:
+            return None
+        return (match.group(1) if match.groups() else match.group(0)).decode(errors="replace")
 
     def status(self, device: DeviceAccess) -> dict[str, Any]:
         out: dict[str, Any] = {}
