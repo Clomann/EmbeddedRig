@@ -253,6 +253,7 @@ The dummy consists of:
 | **Dummy device simulator** (`embedmcp.simulators.dummy_device`) | One process that behaves like a DUT: a local HTTP server with the dummy REST API (`/api/version`, `/api/status`, `/api/mode`, `/api/health`) and IAP endpoints shaped like the CAN sniffer's (`/iap/{prepare,upload,status,apply}`). It checks size and CRC, simulates a reboot as a short outage, and reports the new version after activation. It also runs a text-command responder on a pseudo-terminal (pty) that pyserial opens like a real port, and emits periodic `EVT` lines. It stays as simple as the scenarios allow: faults come from outside (a bad image, a test proxy that cuts the connection), not from switches inside the simulator. |
 | `dummy` backends | Flasher, Resetter, Console, Debugger, LogicAnalyzer and Oscilloscope that return plausible, deterministic data. They are wired to the simulator: "flash" sets its firmware version, "reset" restarts it. |
 | `dummy` bench | Resources point at the simulator: `127.0.0.1:<port>` and the pty path. |
+| **Dummy firmware** (planned, `simulators/dummy_firmware/`) | A small Zephyr app with the same dummy API (shell commands, REST, the update steps, one PWM output), run in Renode through the `renode` backend. It replaces the simulator and the `dummy` backends in stages, once it is fast enough on Linux and the Mac ([decision 0002](doc/design_decisions/0002-renode-virtual-bench.md)). CI builds it; tests use a pinned image. It stays as simple as the simulator: faults come from outside, through Renode's monitor. |
 
 The `mock` implementations are a separate thing: in-process test doubles for unit tests. The
 dummy is a running stand-in device for end-to-end use through MCP and pytest.
@@ -340,7 +341,7 @@ safety:
 
 | Group | Tools |
 |---|---|
-| Discovery | `target_list`, `target_describe` (capabilities, chosen backends, actions, states, signals, lease holder), `bench_status` (which resources are connected or available) |
+| Discovery | `target_list`, `target_describe` (capabilities, chosen backends, actions, states, signals, lease holder; planned: GDB address and ELF for an external debugger), `bench_status` (which resources are connected or available) |
 | Lifecycle | `target_acquire`, `target_release`, `ensure_state` |
 | Build / flash | `build`, `flash(image?, erase?, verify)`, `erase` (gated) |
 | Control | `reset(hard\|soft\|halt)`, `power(on\|off\|cycle)` (when a PowerSwitch exists) |
@@ -400,7 +401,7 @@ src/embedmcp/
   bench/                          # ── Bench capabilities
     capabilities/                 #    interfaces: flash, reset, debug, console, build, logic, scope, power, gpio
     backends/                     #    one folder per tool: dummy/, command/, serial_console/,
-                                  #    probe_rs/, openocd/, saleae/, scpi/{dialects/}
+                                  #    probe_rs/, openocd/, saleae/, scpi/{dialects/}, renode/ (planned)
   device/                         # ── Device interfaces
     api/                          #    operation model, binding resolver, providers/{yaml,openapi}
     protocols/                    #    base.py, rest_json/, text_commands/
@@ -408,6 +409,7 @@ src/embedmcp/
     updaters/                     #    base.py, step_updater/
   simulators/                     # ── Stand-in hardware
     dummy_device/                 #    REST + IAP server, pty text commands
+    dummy_firmware/               #    planned: Zephyr app run in Renode, no Python
   testing/                        # in-process mocks of every interface (for unit tests and plugin authors)
 src/embedmcp_panel/               # control panel: a terminal UI that is only an MCP client of the server
 profiles/                         # YAML profiles (data, not code)
@@ -441,8 +443,9 @@ tests/
 | **M3** | Simulator IAP endpoints (shaped like the sniffer's). `Updater` interface, `step-updater` backend, reconnect handling, version check, progress reporting | Agent can update the dummy device over REST, confirm the new version, and run negative tests (corrupt image, dropped connection, refused update) |
 | **M4** | Saleae backend, SCPI scope backend (generic + one dialect), wiring map, `signal_capture`, `signal_measure`, `scope_screenshot` | Agent can check that a `set_mode` command shows up on a signal (PWM frequency/duty, I2C traffic) |
 | **M5** | pytest plugin, journal, `journal_export`, `test_run` with JUnit; tests parameterized over interface bindings | An agent session becomes a CI-runnable test |
-| **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding | Agent can diagnose a HardFault to a source line |
-| **M7** | PSU/DMM/power switch (enables power-fail update tests), safety gating with elicitation, BLE/CAN/USB transports, more updater backends, MCP over HTTP for remote use, Renode sim backend | Full bench automation, remote-capable |
+| **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding. If [decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md) is accepted, the target debug tools come from embedded-debugger-mcp instead, and M6 keeps: `embedmcp hold TARGET -- COMMAND`, GDB address and ELF in `target_describe`, the RTT console through OpenOCD's RTT server (`socket://`), ELF tools that need no target | Agent can diagnose a HardFault to a source line |
+| **M7** | PSU/DMM/power switch (enables power-fail update tests), safety gating with elicitation, BLE/CAN/USB transports, more updater backends, MCP over HTTP for remote use | Full bench automation, remote-capable |
+| **M8** | Virtual bench ([decision 0002](doc/design_decisions/0002-renode-virtual-bench.md)), in stages: (1) serial ports open URLs (`socket://host:port`), `renode` backend (flash, reset, power, debug, console over Renode's monitor), `renode` test marker, checked against Zephyr's public `shell_module`; (2) Zephyr dummy firmware with REST and the update, in Renode on Linux and the Mac; (3) integration scenarios move to it, the Python simulator and `dummy` backends go | The integration suite runs against the dummy firmware in Renode, through the real backends and transports |
 
 ### Status
 
@@ -482,7 +485,8 @@ run the same tools and tests against it.
 
 - probe-rs vs OpenOCD as the default for `driver: auto` on STM32. Proposal: probe-rs (simpler, Rust-native RTT), OpenOCD as fallback.
 - Which oscilloscope model to target first (determines the first SCPI dialect).
-- Renode as a virtual bench for the real firmware: proposed in
+- Renode as a virtual bench for the real firmware, and with a Zephyr dummy firmware as
+  EmbeddedMCP's own regression bench (M8): proposed in
   [decision 0002](doc/design_decisions/0002-renode-virtual-bench.md), waiting for a spike.
 - Debugging through embedded-debugger-mcp instead of our own M6 debug tools: proposed in
   [decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md), waiting for a
