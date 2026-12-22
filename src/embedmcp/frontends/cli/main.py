@@ -63,6 +63,12 @@ def _parser() -> argparse.ArgumentParser:
     update.add_argument("target")
     update.add_argument("--image", help="artifact name or file path (default: the last build's)")
     update.add_argument("--version", help="version the device must run afterwards")
+    test = sub.add_parser("test", help="run one of the target's bench suites")
+    test.add_argument("target")
+    test.add_argument("--suite", help="suite name from the target profile (default: its only one)")
+    test.add_argument("-k", dest="filter", help="pytest -k expression")
+    test.add_argument("--image", help="the image under test")
+    test.add_argument("--baseline", help="the image the bench returns to, for A/B tests")
     reset = sub.add_parser("reset", help="reset the target, optionally wait for console output")
     reset.add_argument("target")
     reset.add_argument("--kind", choices=["hard", "soft", "halt"], default="hard")
@@ -151,6 +157,10 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(lab.flash(args.target, args.image, args.erase, args.verify), out)
     if args.command == "update":
         return _print(lab.device_update(args.target, args.image, args.version), out)
+    if args.command == "test":
+        result = lab.test_run(args.target, args.suite, args.filter, args.image, args.baseline)
+        failed = bool(result.ok and (result.data["failed"] or result.data["error"]))
+        return _print(result, out) or int(failed)
     if args.command == "ensure-state":
         return _print(lab.ensure_state(args.target, args.state, args.force), out)
     if args.command == "capture":

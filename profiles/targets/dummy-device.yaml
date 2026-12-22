@@ -56,3 +56,7 @@ states:
 
 safety:
   allow: []
+
+# Bench suites for test_run (paths relative to the profiles root).
+tests:
+  bench: { path: ../examples/bench/dummy-device }

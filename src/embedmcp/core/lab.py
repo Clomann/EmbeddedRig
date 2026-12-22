@@ -29,6 +29,7 @@ from embedmcp.core.errors import (
     NoDriverAvailable,
     NotSupported,
     SafetyRefused,
+    TargetBusy,
     UpdateFailed,
 )
 from embedmcp.core.factory import Factory, Registry, Selection
@@ -45,6 +46,7 @@ from embedmcp.core.schema import check_result, coerce, validate_args
 from embedmcp.core.signals import describe, logic_channels, read_capture, summarize, write_capture
 from embedmcp.core.states import parse_step
 from embedmcp.core.target import Target, TargetRegistry
+from embedmcp.core.test_runs import run_suite
 from embedmcp.device.api.bindings import resolve_binding
 from embedmcp.device.api.operations import Operation, OperationKind
 from embedmcp.device.transports.base import TransferProgress
@@ -132,6 +134,7 @@ class Lab:
         self._reaper: threading.Thread | None = None
         self._closed = threading.Event()
         self._local = threading.local()  # call depth of operations, per thread
+        self._testing: dict[str, str] = {}  # target -> suite that test_run runs on it
         self.journal = Journal(self.state_dir / "journal.jsonl", self.holder)
         self.reload()
 
@@ -856,6 +859,68 @@ class Lab:
         return rt.sessions.get_or_create(("interface", iface), create)
 
     # -- lifecycle ---------------------------------------------------------------------
+    # -- tests -------------------------------------------------------------------------
+    @_target_op
+    def test_run(
+        self,
+        name: str,
+        suite: str | None = None,
+        filter: str | None = None,
+        image: str | None = None,
+        baseline: str | None = None,
+        *,
+        progress: Progress | None = None,
+    ) -> Result:
+        """Run one of the target's bench suites (``tests`` in the target profile) with pytest
+        and the EmbeddedMCP plugin, and report each test's outcome. ``filter``: a pytest ``-k``
+        expression. ``image``, ``baseline``: the images under test, as for ``device_update``.
+        The suite runs in its own process, which takes the target's lease: this Lab releases
+        it first and refuses other operations on the target until the run ends."""
+        t = self.targets.get(name)
+        suites = t.profile.tests
+        if not suites:
+            raise NotSupported(f"{name} has no test suites", hint="add tests: {<suite>: {path: ...}} to the target profile")
+        if suite is None and len(suites) == 1:
+            suite = next(iter(suites))
+        spec = suites.get(suite or "")
+        if spec is None:
+            raise InvalidArgument(f"{name}: which suite? '{suite}' is not one of them", available=sorted(suites))
+        path = Path(spec.path).expanduser()
+        path = path if path.is_absolute() else self.profiles_root / path
+        if not path.exists():
+            raise ConfigError(f"{name}: test suite '{suite}' not found at {path}")
+        images = {}
+        if image is not None or baseline is not None:
+            rt = self._runtime(name)
+            images = {k: str(self._resolve_image(rt, v, "update")) for k, v in (("image", image), ("baseline", baseline)) if v}
+        args = ["--embedmcp-target", name, "--embedmcp-profiles", str(self.profiles_root)]
+        for key, value in images.items():
+            args += [f"--embedmcp-{key}", value]
+        if filter:
+            args += ["-k", filter]
+        env = {**os.environ, **(self._env or {}), "EMBEDMCP_STATE_DIR": str(self.state_dir)}
+        run_dir = self.state_dir / "test-runs" / f"{name}-{suite}-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**6}"
+        with self._lock:
+            rt_open = self._runtimes.pop(name, None)
+            self._testing[name] = str(suite)
+        try:
+            if rt_open is not None:
+                rt_open.close()
+            with heartbeat(progress, f"{name}: running the suite '{suite}'", interval=self.progress_interval):
+                run = run_suite(path, run_dir, args + spec.args, env, spec.timeout_s)
+        finally:
+            with self._lock:
+                self._testing.pop(name, None)
+        counts = run.counts
+        bad = [x["name"] for x in run.tests if x["outcome"] in ("failed", "error")]
+        summary = f"{name}: {suite}: " + ", ".join(f"{n} {o}" for o, n in counts.items() if n or o == "passed")
+        summary += f" in {run.duration_s:.1f} s" + (f"; failed: {', '.join(bad[:5])}" if bad else "")
+        data = {"suite": suite, "path": str(path), "images": images, **counts, "duration_s": run.duration_s,
+                "exit_code": run.exit_code, "tests": run.tests}
+        warnings = [] if run.tests else ["no test was collected (check filter and images)"]
+        artifacts = [_file_artifact("junit", run.junit), _file_artifact("output", run.output)]
+        return Result.success(summary, data, artifacts=artifacts, warnings=warnings)
+
     @_target_op
     def acquire(self, name: str) -> Result:
         """Lease a target and its bench resources until ``release`` (or the idle timeout)."""
@@ -887,6 +952,11 @@ class Lab:
     def _runtime(self, name: str) -> TargetRuntime:
         """The target's runtime; takes the lease on first use and keeps it."""
         with self._lock:
+            if name in self._testing:
+                raise TargetBusy(
+                    f"{name}: test_run is running the suite '{self._testing[name]}' on it",
+                    hint="retry once test_run has returned",
+                )
             rt = self._runtimes.get(name)
             if rt is None or not rt.lease.active:
                 rt = TargetRuntime(self.targets.get(name), self.leases, self.holder)

@@ -57,3 +57,21 @@ def test_build_flash_reset_and_console(cli, env, state_dir):
     assert "agent-session" in lines[0] and "FAIL" in lines[1] and lines[2].split()[1] == "ok"
     code, out = cli("--json", "leases")
     assert code == 0 and '"dummy-device": null' in out
+
+
+def test_test_command_fails_when_a_test_fails(cli, tmp_path):
+    """For CI: the exit code says whether the bench suite passed."""
+    from embedmcp.simulators.dummy_device.image import build_image
+
+    good, corrupt = tmp_path / "good.bin", tmp_path / "corrupt.bin"
+    good.write_bytes(build_image("2.0.0"))
+    data = bytearray(build_image("2.0.0"))
+    data[len(data) // 2] ^= 0xFF
+    corrupt.write_bytes(bytes(data))
+    baseline = tmp_path / "baseline.bin"
+    baseline.write_bytes(build_image("0.9.0"))
+
+    code, out = cli("test", "dummy-device", "--image", str(good), "--baseline", str(baseline))
+    assert code == 0 and "4 passed" in out, out
+    code, out = cli("test", "dummy-device", "--image", str(corrupt), "--baseline", str(baseline))
+    assert code == 1 and "1 failed" in out, out

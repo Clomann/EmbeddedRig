@@ -69,6 +69,15 @@ class ActionSpec(_WithParams):
     dangerous: bool = False
 
 
+class TestSuiteSpec(BaseModel):
+    """A pytest bench suite for ``test_run``: a directory or file (relative to the profiles
+    root), extra pytest arguments, and how long a run may take."""
+
+    path: str
+    args: list[str] = Field(default_factory=list)
+    timeout_s: float = 1800.0
+
+
 class TargetProfile(BaseModel):
     target: str
     description: str = ""
@@ -83,6 +92,7 @@ class TargetProfile(BaseModel):
     states: dict[str, list[Any]] = Field(default_factory=dict)
     actions: dict[str, ActionSpec] = Field(default_factory=dict)
     safety: dict[str, Any] = Field(default_factory=dict)
+    tests: dict[str, TestSuiteSpec] = Field(default_factory=dict)  # suite name -> spec
 
     @model_validator(mode="before")
     @classmethod
