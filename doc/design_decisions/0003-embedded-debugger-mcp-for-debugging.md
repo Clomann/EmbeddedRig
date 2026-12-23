@@ -1,6 +1,7 @@
 # 0003: Debugging through embedded-debugger-mcp instead of our own tools
 
-- Status: proposed
+- Status: accepted in part (2026-12-23): no debug tools of our own. Which debugger MCP server
+  we use is still open, until the spike below.
 - Date: 2026-12-22
 
 ## Context
@@ -78,3 +79,7 @@ A spike on the bench, with the user's OK since attaching halts the core:
 `read_memory` and `diagnose_fault`, then the same board in Cortex-Debug with that config. The
 dummy device has no GDB server, so it can't stand in here; Renode could, once 0002 runs. Then
 decide: accepted or not.
+
+The maintainer has decided that EmbeddedMCP gets no debug tools of its own, whatever the spike
+shows. If embedded-debugger-mcp fails it, we look for another debugger MCP server. The spike runs
+first against Renode's GDB server (the `zephyr-shell-renode` target), which can't harm the board.

@@ -349,7 +349,7 @@ safety:
 | Device API | `device_call(op, args, via?)` for commands and reads (arguments validated against the operation's schema; `target_describe` lists operations with their schemas). `device_events(op?, since_cursor)` reads buffered notifications. `device_interfaces` shows connection state per interface |
 | Update | `device_update(image, via?, confirm?)` runs the update steps with progress. `update_status` reports the running version and the update state the device reports (e.g. pending image, last error) |
 | Raw access (exploration) | `http_request(iface, method, path, body?)`, `iface_send_raw(iface, hex\|text)`, `iface_receive(iface, timeout)`; later `ble_scan`, `ble_gatt_dump`. Used to discover undocumented behaviour; the findings then go into the API declaration. Writes through raw access are journaled like everything else |
-| Debug | `debug_halt`, `debug_resume`, `read_mem`, `write_mem`, `read_regs`, `backtrace`, `breakpoint`, `read_symbol`, `write_symbol` |
+| Debug | None of our own: a debugger MCP server runs next to EmbeddedMCP ([decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md)); `target_describe` gives it the GDB address and the ELF, `embedmcp hold` keeps the lease |
 | ELF (no hardware, deferred) | `symbolize(addr)`, `decode_fault` (Cortex-M CFSR/HFSR + stacked frame), `size_report` |
 | Signals | `signal_capture(signals, duration, trigger, decoders)` → per-signal stats (freq, duty, edge count, pulse widths) plus decoded frames (UART/I2C/SPI/CAN), truncated, with the full CSV as a resource. `signal_measure(signal, quantity)` routes analog quantities (Vpp, Vrms, rise time, ripple) to the scope and digital ones to the LA. `scope_screenshot` returns image content the model can look at |
 | Tests | `test_run(suite, filter)` → structured results from JUnit |
@@ -443,7 +443,7 @@ tests/
 | **M3** | Simulator IAP endpoints (shaped like the sniffer's). `Updater` interface, `step-updater` backend, reconnect handling, version check, progress reporting | Agent can update the dummy device over REST, confirm the new version, and run negative tests (corrupt image, dropped connection, refused update) |
 | **M4** | Saleae backend, SCPI scope backend (generic + one dialect), wiring map, `signal_capture`, `signal_measure`, `scope_screenshot` | Agent can check that a `set_mode` command shows up on a signal (PWM frequency/duty, I2C traffic) |
 | **M5** | pytest plugin, journal, `journal_export`, `test_run` with JUnit; tests parameterized over interface bindings | An agent session becomes a CI-runnable test |
-| **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding. If [decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md) is accepted, the target debug tools come from embedded-debugger-mcp instead, and M6 keeps: `embedmcp hold TARGET -- COMMAND`, GDB address and ELF in `target_describe`, the RTT console through OpenOCD's RTT server (`socket://`), ELF tools that need no target | Agent can diagnose a HardFault to a source line |
+| **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding. No debug tools of our own ([decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md)): they come from a debugger MCP server such as embedded-debugger-mcp, and M6 keeps: `embedmcp hold TARGET -- COMMAND`, GDB address and ELF in `target_describe`, the RTT console through OpenOCD's RTT server (`socket://`), ELF tools that need no target | Agent can diagnose a HardFault to a source line |
 | **M7** | PSU/DMM/power switch (enables power-fail update tests), safety gating with elicitation, BLE/CAN/USB transports, more updater backends, MCP over HTTP for remote use | Full bench automation, remote-capable |
 | **M8** | Virtual bench ([decision 0002](doc/design_decisions/0002-renode-virtual-bench.md)), in stages: (1) serial ports open URLs (`socket://host:port`), `renode` backend (flash, reset, power, debug, console over Renode's monitor), `renode` test marker, checked against Zephyr's public `shell_module`; (2) Zephyr dummy firmware with REST and the update, in Renode on Linux and the Mac; (3) integration scenarios move to it, the Python simulator and `dummy` backends go | The integration suite runs against the dummy firmware in Renode, through the real backends and transports |
 
@@ -511,9 +511,9 @@ run the same tools and tests against it.
 - Renode as a virtual bench for the real firmware, and with a Zephyr dummy firmware as
   EmbeddedMCP's own regression bench (M8): proposed in
   [decision 0002](doc/design_decisions/0002-renode-virtual-bench.md), waiting for a spike.
-- Debugging through embedded-debugger-mcp instead of our own M6 debug tools: proposed in
+- Which debugger MCP server: embedded-debugger-mcp is proposed in
   [decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md), waiting for a
-  spike.
+  spike (first against Renode). Settled: no debug tools of our own.
 
 Settled: own bench layer, no Jumpstarter or labgrid for now
 ([decision 0001](doc/design_decisions/0001-no-jumpstarter-for-now.md)). Power cuts come first from
