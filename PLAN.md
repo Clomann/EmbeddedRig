@@ -495,7 +495,13 @@ tests/
   until the first release. Step 2, REST over Ethernet: interface `rest` through Renode's TAP
   and a port forward, A/B test over REST too `6c83d81`. The A/B test runs on the pinned release
   `0c14157`, and the profile builds the machine from the same release's Renode script (v0.1.1)
-  `3a690c1`. Open: step 3 (update with MCUboot).
+  `3a690c1`. Step 3, the update with MCUboot: the `renode` backend also flashes HEX images
+  (MCUboot and the application), kept across resets like a real flash; the target updates over
+  REST like the simulator, and `test_dummy_firmware.py` runs the update scenario on both targets
+  (a corrupted image, a refusal while measuring, A to B, B after a reset). Firmware v0.2.0 has it,
+  but it isn't released yet: until EmbeddedMCP pins it, the update scenario runs only on a local
+  build (`DUMMY_FIRMWARE_HEX`, `DUMMY_FIRMWARE_RESC`, `DUMMY_FIRMWARE_UPDATE`) and is skipped
+  without one. Open: release v0.2.0 and pin it; power cuts during an update through Renode.
 - Beyond the milestones: shared operation journal `946bfc9` (export in M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.

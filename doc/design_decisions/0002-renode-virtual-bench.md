@@ -184,6 +184,33 @@ Found on the way:
   answer an unknown POST when the client asks for `Connection: close` (urllib does).
 - Zephyr's HTTP server sends every dynamic response chunked, a 204 too; clients don't mind.
 
+**Stage 2, step 3: the update with MCUboot (2026-12-23):** the firmware (v0.2.0) boots through
+MCUboot (overwrite-only, its default key) and updates itself over REST with the simulator's
+endpoints: the signed image streams into the secondary slot, the firmware checks MCUboot's magic,
+the sizes and the SHA-256 TLV, and after `apply` MCUboot copies the image and the new version
+answers. The `renode` backend now also flashes HEX files (MCUboot merged with the application).
+`test_dummy_firmware.py` runs one update scenario on both targets with the same results: a
+corrupted image fails at verify, the device refuses while it measures, the update from A to B
+passes every phase, and B stays after a reset. About 13 s for both targets (3 of 3 runs, Renode
+1.16.1 in Docker on an idle 4-core host; the upload of 120 KB takes about 3 s, MCUboot's copy
+and the boot about 5 s). Found on the way:
+
+- After a reset Renode's Cortex-M reads its vector table at address 0, where the STM32F4
+  platform has no memory. An ELF image works only because Renode guesses the vector table from
+  the ELF it loads, which is why the backend reloads an ELF on every reset. A HEX image is written
+  once and stays, like a real flash, so an installed update survives the next reset; the
+  firmware's machine maps the flash at 0 as well, as the board does when it boots from flash.
+- Renode's STM32F4 flash controller erases and programs as Zephyr's driver expects, but each
+  program operation costs a few register accesses. With the SoC default of byte writes, on the
+  busy lab server, the upload and MCUboot's copy took about a minute each; the firmware programs
+  words instead (four times fewer operations).
+- The firmware is down for only a few seconds after `apply`. With the REST interface's retry, a
+  request that timed out was repeated after the new version was up, so the update's reconnect
+  never saw the device go down; the target's REST interface has no retries.
+- The pinned release (v0.1.1) predates MCUboot, so until v0.2.0 is released and pinned the update
+  scenario takes a local build, and the profile takes that build's Renode script
+  (`DUMMY_FIRMWARE_RESC`).
+
 ## Next step
 
 Two spikes, then decide: accepted or not.
