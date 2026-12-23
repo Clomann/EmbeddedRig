@@ -494,9 +494,8 @@ tests/
   test against the Python simulator, `test_dummy_firmware.py` `49cc0f3`, on a local build
   until the first release. Step 2, REST over Ethernet: interface `rest` through Renode's TAP
   and a port forward, A/B test over REST too `6c83d81`. The A/B test runs on the pinned release
-  v0.1.0 `0c14157`. Open: step 3 (update with MCUboot), loading the release's Renode script in
-  the profile (the script loads an image itself, which a machine created before the first flash
-  doesn't have yet).
+  `0c14157`, and the profile builds the machine from the same release's Renode script (v0.1.1)
+  `3a690c1`. Open: step 3 (update with MCUboot).
 - Beyond the milestones: shared operation journal `946bfc9` (export in M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.
