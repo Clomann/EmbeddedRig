@@ -162,3 +162,7 @@ embedmcp-panel --url http://127.0.0.1:8000/mcp      # --profiles DIR for the fil
 - **Run:** every tool, with a form generated from its input schema, progress and the result.
   Tools marked `*` act on the bench and take the target's lease like any other client.
 - **Console, Journal, Leases:** live views built on the resources above.
+
+## License
+
+[Apache-2.0](LICENSE).

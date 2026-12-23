@@ -7,6 +7,8 @@ name = "embedmcp"
 version = "0.0.1"
 description = "Generic MCP server and test library for embedded integration tests"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "jsonschema>=4.0",
