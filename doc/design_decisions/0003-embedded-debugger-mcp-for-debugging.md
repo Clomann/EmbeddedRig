@@ -133,10 +133,17 @@ own `monitor reset halt`.
   as OpenOCD saw it too. After `run` the firmware booted and its web server answered after 7 s.
 - On Renode, which answers `E9999`, reset reports an error and a running core keeps running.
 
-Only the CM7 is reachable: the lab's OpenOCD uses `stlink.cfg` (hla mode, one core only) and
-doesn't set `DUAL_CORE`, so the CM4 has no GDB port. The bench-host branch now has
-`OPENOCD_DUAL_CORE=1` with `stlink-dap.cfg` and fixed ports (CM7 3333, CM4 3334, bench-host
-`2230215`); it waits for the deploy.
+**Both cores (2026-12-23):** the lab's OpenOCD first ran `stlink.cfg` (hla mode, one core only)
+without `DUAL_CORE`. It now runs `stlink-dap.cfg` with `OPENOCD_DUAL_CORE=1`, CM7 on 3333 and
+CM4 on 3334 (bench-host `2230215`, `cb2f0d4`). The read-only check passes 26/26:
+- on the CM4 alone: halt, registers, memory, step and a breakpoint match OpenOCD, while the
+  CM7 keeps running and its web server answers
+- with both cores in one server: one session per core, each reporting its own core; halting
+  and running one leaves the other alone
+- the bench's "debugger attached" flag stays set until the last session closes
+
+The sniffer's CM4 was found in its HardFault handler (forced from an imprecise bus fault); that
+is the firmware's state, not the tool's.
 
 On Renode, stepping a core halted in `wfi` executes nothing until an interrupt wakes it.
 Renode also announces the halt with an unasked stop reply on connect; the backend handles it.
@@ -158,8 +165,7 @@ decide: accepted or not.
 The maintainer has decided that EmbeddedMCP gets no debug tools of its own, whatever the spike
 shows. If embedded-debugger-mcp fails it, we look for another debugger MCP server. The spike
 against Renode is done, and so is the plain-GDB backend, tested on Renode and on the real
-board's CM7, reset included (above). The patch lives in `third_party/embedded-debugger-mcp`
+board's CM7 and CM4, reset included (above). The patch lives in `third_party/embedded-debugger-mcp`
 (branch `feat/gdb-backend`), to become a submodule once the fork exists. Still open:
-- the CM4, after the bench-host deploy
 - the ELF matching the board's image, for symbols: the Release ELF is a later build
 - the fork and the upstream PRs
