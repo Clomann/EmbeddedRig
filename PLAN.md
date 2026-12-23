@@ -479,8 +479,10 @@ tests/
   `socket://host:port` `4bf396a` (checked in `bench_status` `8056a82`); `renode` backend (flash,
   reset over Renode's monitor) with the `zephyr-shell-renode` target and the `renode` test marker
   `43129d6`. Checked against Renode 1.16.1 on the lab server: 14 s from a fresh Renode, 2.4 s
-  once its machine exists. Open: a `renode` service in the bench-host project; stage 2, the dummy
-  firmware.
+  once its machine exists. The first flash on a fresh Renode keeps its boot output `86e799d`.
+  The bench-host project runs Renode as a service, with simulated Ethernet through a TAP device and
+  port forwards (spike in decision 0002 `825968b`). Open: stage 2, the dummy firmware, which gets
+  its own repo (EmbeddedMCP-Renode-Dummy-Firmware) and reaches EmbeddedMCP as pinned releases.
 - Beyond the milestones: shared operation journal `946bfc9` (recording only; export is M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.
