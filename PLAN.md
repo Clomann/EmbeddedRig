@@ -341,9 +341,9 @@ safety:
 
 | Group | Tools |
 |---|---|
-| Discovery | `target_list`, `target_describe` (capabilities, chosen backends, actions, states, signals, lease holder; planned: GDB address and ELF for an external debugger), `bench_status` (which resources are connected or available) |
+| Discovery | `target_list`, `target_describe` (capabilities, chosen backends, actions, states, signals, lease holder, GDB address and ELF for an external debugger), `bench_status` (which resources are connected or available) |
 | Lifecycle | `target_acquire`, `target_release`, `ensure_state` |
-| Build / flash | `build`, `flash(image?, erase?, verify)`, `erase` (gated) |
+| Build / flash | `build`, `flash(image?, erase?, verify, confirm?)`, `erase` (gated) |
 | Control | `reset(hard\|soft\|halt)`, `power(on\|off\|cycle)` (when a PowerSwitch exists) |
 | Console | `console_send`, `console_read(since_cursor)`, `console_expect(pattern, timeout)`. A background reader keeps a ring buffer, so no output is lost between calls |
 | Device API | `device_call(op, args, via?)` for commands and reads (arguments validated against the operation's schema; `target_describe` lists operations with their schemas). `device_events(op?, since_cursor)` reads buffered notifications. `device_interfaces` shows connection state per interface |
@@ -478,6 +478,9 @@ tests/
   debugger's MCP server (decision 0003) `cd90ec7`; `target_describe` reports the GDB server's
   address and the ELF from the profile's `gdb` block (Renode's GDB server for the shell
   target) `ed46ff0`.
+- **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
+  confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
+  `--yes` in the CLI) `d3c8df7`.
 - **M8** stage 1 done: serial ports and the serial transport open URLs such as
   `socket://host:port` `4bf396a` (checked in `bench_status` `8056a82`); `renode` backend (flash,
   reset over Renode's monitor) with the `zephyr-shell-renode` target and the `renode` test marker
