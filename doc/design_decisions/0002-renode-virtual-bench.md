@@ -78,10 +78,12 @@ MAC driver against Renode's model. The firmware's own code stays small (~500–7
 - update: upload, verify and activate through the flash API and MCUboot
 - PWM: one timer output, for the logic analyzer scenarios
 
-The firmware lives in `simulators/dummy_firmware/`, a Zephyr app with no Python. CI builds it
-and publishes the ELF; tests use a pinned image (URL and sha256). Only someone changing the
-firmware needs the Zephyr toolchain. The board is one that Renode models with Ethernet and flash;
-it's chosen in the spike and is a dummy like the rest.
+The firmware lives in its own repo, EmbeddedMCP-Renode-Dummy-Firmware (Apache-2.0, like
+Zephyr), not in this one and not as a submodule. Its CI builds it and publishes releases; tests
+here pin a release by URL and sha256, as `test_renode.py` pins Zephyr's `shell_module`. A
+firmware change reaches EmbeddedMCP as a pin bump, and two releases make an A/B pair. Only
+someone changing the firmware needs the Zephyr toolchain. The board is Zephyr's `nucleo_f429zi`
+on Renode's `stm32f4_discovery-kit` platform, which has an Ethernet MAC and a flash controller.
 
 The firmware stays as simple as the Python simulator. Faults still come from outside, and
 Renode is good at that: pause the CPU, cut the network, corrupt flash through the monitor.
@@ -148,6 +150,20 @@ another container on the lab network, in about 30 ms:
 
 This board is the candidate for the dummy firmware: Zephyr supports it with Ethernet, and Renode
 tests that combination.
+
+**Stage 2, step 1: the dummy firmware's UARTs (2026-12-23):** the firmware (Zephyr v4.5.1,
+`nucleo_f429zi`) answers the console and the text-command test API in Renode 1.16.1. The target
+`dummy-firmware-renode` builds its machine from the profile's `setup` alone (no script), and
+`test_dummy_firmware.py` runs one scenario on it and on the Python simulator with the same
+results: banner, console commands, `get_version`, `get_status`, `set_mode`, measurement events
+and error replies. About 18 s from a fresh Renode, 7 s on an existing machine. Found on the way:
+
+- Renode's STM32F4 platform clocks SysTick at 72 MHz, Zephyr's board at 168 MHz, so every
+  Zephyr timeout took 2.33 times as long in virtual time. The machine overrides the NVIC's
+  `systickFrequency`; setting the `Frequency` property alone is undone by every reset.
+- Right after a reset Renode's virtual time runs at about a third of the wall clock for a few
+  seconds (translation warms up), then close to real time. Tests wait for device-timed things
+  (events) with a deadline, not a fixed sleep.
 
 ## Next step
 
