@@ -125,9 +125,18 @@ firmware's web server. Nothing was written, flashed or reset. All 23 checks pass
 
 Renode passes all 28 checks again with both fixes.
 
+**Reset (2026-12-23):** the GDB protocol has no standard reset, so the backend uses the server's
+own `monitor reset halt`.
+- It checks the reply and that the target then reports a halt, and continues when the target
+  should run.
+- On the real board (one reset, with the user's OK) the CM7 halted at the reset vector in flash,
+  as OpenOCD saw it too. After `run` the firmware booted and its web server answered after 7 s.
+- On Renode, which answers `E9999`, reset reports an error and a running core keeps running.
+
 Only the CM7 is reachable: the lab's OpenOCD uses `stlink.cfg` (hla mode, one core only) and
-doesn't set `DUAL_CORE`, so the CM4 has no GDB port. Dual-core debugging needs `stlink-dap.cfg`,
-`DUAL_CORE 1` and port 3334 opened.
+doesn't set `DUAL_CORE`, so the CM4 has no GDB port. The bench-host branch now has
+`OPENOCD_DUAL_CORE=1` with `stlink-dap.cfg` and fixed ports (CM7 3333, CM4 3334, bench-host
+`2230215`); it waits for the deploy.
 
 On Renode, stepping a core halted in `wfi` executes nothing until an interrupt wakes it.
 Renode also announces the halt with an unasked stop reply on connect; the backend handles it.
@@ -149,8 +158,8 @@ decide: accepted or not.
 The maintainer has decided that EmbeddedMCP gets no debug tools of its own, whatever the spike
 shows. If embedded-debugger-mcp fails it, we look for another debugger MCP server. The spike
 against Renode is done, and so is the plain-GDB backend, tested on Renode and on the real
-board's CM7 (above). Still open:
-- the CM4: the lab's OpenOCD has to open it first
-- reset in the `gdb` backend through OpenOCD's `monitor reset halt`, checked afterwards (testing
-  it resets the board)
+board's CM7, reset included (above). The patch lives in `third_party/embedded-debugger-mcp`
+(branch `feat/gdb-backend`), to become a submodule once the fork exists. Still open:
+- the CM4, after the bench-host deploy
+- the ELF matching the board's image, for symbols: the Release ELF is a later build
 - the fork and the upstream PRs
