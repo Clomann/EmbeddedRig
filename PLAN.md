@@ -350,7 +350,7 @@ safety:
 | Update | `device_update(image, via?, confirm?)` runs the update steps with progress. `update_status` reports the running version and the update state the device reports (e.g. pending image, last error) |
 | Raw access (exploration) | `http_request(iface, method, path, body?)`, `iface_send_raw(iface, hex\|text)`, `iface_receive(iface, timeout)`; later `ble_scan`, `ble_gatt_dump`. Used to discover undocumented behaviour; the findings then go into the API declaration. Writes through raw access are journaled like everything else |
 | Debug | `debug_halt`, `debug_resume`, `read_mem`, `write_mem`, `read_regs`, `backtrace`, `breakpoint`, `read_symbol`, `write_symbol` |
-| ELF (no hardware) | `symbolize(addr)`, `decode_fault` (Cortex-M CFSR/HFSR + stacked frame), `size_report` |
+| ELF (no hardware, deferred) | `symbolize(addr)`, `decode_fault` (Cortex-M CFSR/HFSR + stacked frame), `size_report` |
 | Signals | `signal_capture(signals, duration, trigger, decoders)` → per-signal stats (freq, duty, edge count, pulse widths) plus decoded frames (UART/I2C/SPI/CAN), truncated, with the full CSV as a resource. `signal_measure(signal, quantity)` routes analog quantities (Vpp, Vrms, rise time, ripple) to the scope and digital ones to the LA. `scope_screenshot` returns image content the model can look at |
 | Tests | `test_run(suite, filter)` → structured results from JUnit |
 | Extensibility | `action_run(name, args)` |
@@ -504,7 +504,8 @@ run the same tools and tests against it.
 ## Open decisions
 
 - probe-rs vs OpenOCD as the default for `driver: auto` on STM32. Proposal: probe-rs (simpler, Rust-native RTT), OpenOCD as fallback.
-- Which oscilloscope model to target first (determines the first SCPI dialect).
+- Which oscilloscope model to target first (determines the first SCPI dialect). There is no
+  scope on the bench yet, so the SCPI backend and `scope_screenshot` wait.
 - Renode as a virtual bench for the real firmware, and with a Zephyr dummy firmware as
   EmbeddedMCP's own regression bench (M8): proposed in
   [decision 0002](doc/design_decisions/0002-renode-virtual-bench.md), waiting for a spike.
@@ -513,7 +514,11 @@ run the same tools and tests against it.
   spike.
 
 Settled: own bench layer, no Jumpstarter or labgrid for now
-([decision 0001](doc/design_decisions/0001-no-jumpstarter-for-now.md)).
+([decision 0001](doc/design_decisions/0001-no-jumpstarter-for-now.md)). Power cuts come first from
+Renode (the simulated board is switched off during an update, and MCUboot has to recover), later
+from a managed USB hub on the real bench; both behind the same PowerSwitch capability. The ELF
+tools (`symbolize`, `decode_fault`, `size_report`) are deferred: an external debugger covers most
+of them (decision 0003).
 
 ## Deferred until a real target exists (dummies until then)
 
