@@ -354,7 +354,7 @@ safety:
 | Signals | `signal_capture(signals, duration, trigger, decoders)` → per-signal stats (freq, duty, edge count, pulse widths) plus decoded frames (UART/I2C/SPI/CAN), truncated, with the full CSV as a resource. `signal_measure(signal, quantity)` routes analog quantities (Vpp, Vrms, rise time, ripple) to the scope and digital ones to the LA. `scope_screenshot` returns image content the model can look at |
 | Tests | `test_run(suite, filter)` → structured results from JUnit |
 | Extensibility | `action_run(name, args)` |
-| Journal | `journal_export(format=pytest)` |
+| Journal | `journal_export(target, since?, holder?)` → a pytest file that replays the operations |
 
 **Result convention:** every tool returns `{ok, summary, data, artifacts[], warnings[]}`. Errors are typed (`TargetBusy`, `NoDriverAvailable`, `Timeout`, `ExpectMismatch` with log tail, `SafetyRefused`).
 
@@ -367,7 +367,7 @@ safety:
 - **Leases:** each target and each resource can be acquired exclusively, with a timeout. Tools that mutate state require the lease. A single home lab can work with auto-acquire, but the mechanism should exist from day one.
 - **Long operations:** builds, flashing and long captures report MCP progress notifications. Background-task support comes later.
 - **Safety:** `dangerous` operations are refused unless the target profile allows them. They also need an explicit `confirm: true` argument (or MCP elicitation). Option bytes, readout protection and OTP are excluded by default.
-- **Journal:** every call is recorded with its arguments, results, durations and artifact references. `journal_export` produces a pytest file that uses the plugin's fixtures. Recording is in place: top-level target operations go to `journal.jsonl` in the state directory, shared by every server, test run and CLI call; the export is M5.
+- **Journal:** every call is recorded with its arguments, results, durations and artifact references. `journal_export` produces a pytest file that uses the plugin's fixtures. Recording is in place: top-level target operations go to `journal.jsonl` in the state directory, shared by every server, test run and CLI call. The journal keeps no result data, so the export checks that each step succeeds, or fails with the recorded code, again.
 - **Transport:** stdio for local use. Streamable HTTP for later remote use: the server runs on the lab host next to the hardware.
 - **Testing the tool itself:** the dummy device simulator is the regression bench. Tests are mostly end-to-end scenarios and A/B comparisons (two builds, two interfaces, before/after an update) through the MCP tools; unit tests only where logic is hard to reach end to end. `mock` backends, `pyvisa-sim` for SCPI, and Renode/QEMU `sim` backends later.
 
@@ -471,8 +471,9 @@ tests/
   dummy device `1aa53cb`, `test_run` (MCP) and `embedmcp test` (CLI) on a target profile's
   `tests` suites `7195a3e`; updates check the version the image names (`image_version`)
   `f7c0d4b`. The CAN sniffer's bench suite lives in its firmware repo (`tests/bench`); it ran
-  against a fake of its API, not yet on hardware. Open: `journal_export`, interface-parameterized
-  tests.
+  against a fake of its API, not yet on hardware. `journal_export` (MCP) and `embedmcp
+  journal-export` (CLI) turn the journaled operations into a pytest replay `710d079`. Open:
+  interface-parameterized tests.
 - **M6** started: `embedmcp hold` keeps a target's lease while another tool runs, e.g. a
   debugger's MCP server (decision 0003) `cd90ec7`.
 - **M8** stage 1 done: serial ports and the serial transport open URLs such as
@@ -483,7 +484,7 @@ tests/
   The bench-host project runs Renode as a service, with simulated Ethernet through a TAP device and
   port forwards (spike in decision 0002 `825968b`). Open: stage 2, the dummy firmware, which gets
   its own repo (EmbeddedMCP-Renode-Dummy-Firmware) and reaches EmbeddedMCP as pinned releases.
-- Beyond the milestones: shared operation journal `946bfc9` (recording only; export is M5),
+- Beyond the milestones: shared operation journal `946bfc9` (export in M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.
 
