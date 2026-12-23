@@ -7,15 +7,17 @@ firmware implements the simulator's contract: console and test API over the UART
 A second scenario runs the firmware next to Zephyr's ``shell_module`` (``test_renode.py``) in
 one Renode: each target selects its own machine.
 
-Needs ``--run-renode``, a Renode at ``RENODE_HOST`` as for ``test_renode.py``, and the
-firmware's ELF in ``DUMMY_FIRMWARE_ELF`` (a local build until the firmware has releases to pin).
-Renode must read the image at the same path: ``RENODE_SHARED_DIR`` names a directory both see.
+Needs ``--run-renode`` and a Renode at ``RENODE_HOST`` as for ``test_renode.py``. The image is
+the firmware's pinned release (URL and SHA-256 below); ``DUMMY_FIRMWARE_ELF`` names a local build
+instead, while working on the firmware. Renode must read the image at the same path:
+``RENODE_SHARED_DIR`` names a directory both see.
 For REST, Renode's host needs the TAP device ``tap0`` (192.0.2.2/24) and a TCP port
 ``RENODE_HTTP_PORT`` (default 8080) that forwards to the firmware's 192.0.2.1:80.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -41,17 +43,30 @@ pytestmark = pytest.mark.renode
 FIRMWARE = "dummy-firmware-renode"
 SIMULATOR = "dummy-device"
 VERSION_MARKER = rb"DUMMYFW_VERSION=([0-9A-Za-z.+-]+)"
+RELEASE = "0.1.0"  # a new release is a pin bump: version and SHA-256 from its SHA256SUMS
+RELEASE_URL = (
+    "https://github.com/Clomann/EmbeddedMCP-Renode-Dummy-Firmware/releases/download/"
+    f"v{RELEASE}/dummy-firmware-{RELEASE}.elf"
+)
+RELEASE_SHA256 = "847d0b38577c1ad3738dfb609377beb573312638019b5385ee910afbe2ff110a"
 
 
 @pytest.fixture(scope="module")
 def firmware_image() -> Path:
-    source = os.environ.get("DUMMY_FIRMWARE_ELF")
-    if not source:
-        pytest.skip("set DUMMY_FIRMWARE_ELF to the dummy firmware's ELF")
+    """The pinned release (or the local build in ``DUMMY_FIRMWARE_ELF``), in the directory
+    Renode shares; the release is downloaded once."""
     shared = Path(os.environ.get("RENODE_SHARED_DIR") or tempfile.gettempdir())
-    path = shared / "dummy-firmware.elf"
-    if Path(source).resolve() != path.resolve():
-        shutil.copyfile(source, path)
+    if source := os.environ.get("DUMMY_FIRMWARE_ELF"):
+        path = shared / "dummy-firmware.elf"
+        if Path(source).resolve() != path.resolve():
+            shutil.copyfile(source, path)
+        return path
+    path = shared / f"dummy-firmware-{RELEASE}.elf"
+    if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != RELEASE_SHA256:
+        with urllib.request.urlopen(RELEASE_URL, timeout=60) as response:
+            data = response.read()
+        assert hashlib.sha256(data).hexdigest() == RELEASE_SHA256, "the pinned release changed"
+        path.write_bytes(data)
     return path
 
 
