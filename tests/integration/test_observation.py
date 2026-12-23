@@ -27,7 +27,8 @@ def test_resources_show_the_bench_without_touching_it(mcp, sim, env, state_dir):
     assert profiles["errors"] == [] and profiles["target_problems"] == {}
 
     # observing takes nothing: no lease, no journal entry, no open console
-    assert read(mcp, "embedmcp://leases")["data"]["targets"] == {"dummy-device": None, "zephyr-shell-renode": None}
+    assert read(mcp, "embedmcp://leases")["data"]["targets"] == {
+        "dummy-device": None, "dummy-firmware-renode": None, "zephyr-shell-renode": None}
     assert read(mcp, "embedmcp://journal")["data"]["entries"] == []
     assert read(mcp, "embedmcp://dummy-device/console")["data"]["open"] is False
 

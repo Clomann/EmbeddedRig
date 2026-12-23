@@ -1,19 +1,18 @@
 """Renode backend: flash and reset a simulated MCU through a running Renode's monitor.
 
 Renode runs as a service of its own (``renode --disable-xwt --port 1234``), like OpenOCD on a
-bench host; this backend talks to its monitor over TCP. The machine comes from the platform
-script the profile names: when no machine exists yet, opening the session runs it, then the
-``setup`` commands (e.g. a UART socket terminal), so the UART is there before the core opens
-the console to catch the output of the first flash. The script must load its image from ``$bin``
-in its ``reset`` macro, as Renode's own scripts do (``macro reset`` with
-``sysbus LoadELF $bin`` in its body).
+bench host; this backend talks to its monitor over TCP. When no machine exists yet, opening the
+session creates it: it runs the platform script the profile names (if any), then the ``setup``
+commands (e.g. a UART socket terminal, or the whole machine: ``mach create`` and
+``machine LoadPlatformDescription``), so the UART is there before the core opens the console
+to catch the output of the first flash.
 
 Profile parameters::
 
     flash:
       driver: renode
       resource: sim
-      script: "@scripts/single-node/stm32l072.resc"   # a Renode path (@...) or URL
+      script: "@scripts/single-node/stm32l072.resc"   # optional: a Renode path (@...) or URL
       setup:                                           # monitor commands after the script
         - emulation CreateServerSocketTerminal 3456 "uart" false
         - connector Connect sysbus.lpuart1 uart
@@ -23,8 +22,9 @@ Profile parameters::
     # bench resource
     sim: { type: simulator, backend: renode, host: renode, port: 1234 }
 
-**Flash** pauses the emulation, sets ``$bin`` to the image, loads it, resets the machine and
-starts it, so the image also comes back after every later reset. Images are ELF files that
+**Flash** pauses the emulation, sets ``$bin`` to the image, defines the ``reset`` macro to load
+it, loads it, resets the machine and starts it, so the image also comes back after every later
+reset, including one the firmware requests itself. Images are ELF files that
 Renode reads at the same path (a shared volume, as for OpenOCD). There is no verify (the
 loaded image is the file) and no erase.
 
@@ -106,6 +106,7 @@ class RenodeBackend(Backend, Flasher, Resetter):
         with self._monitor() as mon:
             mon.run("pause")
             mon.run(f"$bin=@{image}")
+            mon.run('macro reset "sysbus LoadELF $bin"')  # every later reset reloads the image
             mon.run("sysbus LoadELF $bin")
             mon.run("machine Reset")
             mon.run("start")
@@ -159,13 +160,16 @@ class _Monitor:
         self.sock.sendall(b"\n")
         self.machine = self._until_prompt(0)[1]
         if self.machine == NO_MACHINE:
-            if not self.script:
-                raise ToolFailed(f"Renode at {host}:{port} has no machine, and the profile names no script")
-            self.run(f"include {self.script}")
-            if self.machine == NO_MACHINE:
-                raise ToolFailed(f"the script {self.script} created no machine")
+            if not self.script and not self.setup:
+                raise ToolFailed(f"Renode at {host}:{port} has no machine, and the profile names no script or setup")
+            if self.script:
+                self.run(f"include {self.script}")
+                if self.machine == NO_MACHINE:
+                    raise ToolFailed(f"the script {self.script} created no machine")
             for command in self.setup:
                 self.run(command)
+            if self.machine == NO_MACHINE:
+                raise ToolFailed("the setup commands created no machine (mach create)")
         return self
 
     def __exit__(self, *exc: object) -> None:

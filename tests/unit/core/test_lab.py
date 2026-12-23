@@ -19,7 +19,7 @@ def lab():
 def test_list_targets(lab):
     r = lab.list_targets()
     assert r.ok
-    assert [t["name"] for t in r.data["targets"]] == ["dummy-device", "zephyr-shell-renode"]
+    assert [t["name"] for t in r.data["targets"]] == ["dummy-device", "dummy-firmware-renode", "zephyr-shell-renode"]
     assert any("DUMMY_DEVICE_CONSOLE_PTY" in w for w in r.warnings)
 
 

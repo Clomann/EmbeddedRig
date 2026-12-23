@@ -1,0 +1,33 @@
+# The dummy firmware (repo EmbeddedMCP-Renode-Dummy-Firmware) in Renode: a Zephyr application
+# that implements the dummy-device API on real UARTs, so the dummy device's scenarios also run
+# against firmware (M8 stage 2, decision 0002). Console on usart3, test API on usart2. The
+# machine comes from the setup alone; its image is a release ELF (tests/integration/
+# test_dummy_firmware.py).
+target: dummy-firmware-renode
+board: renode-stm32f429
+bench: renode
+api: dummy-device
+
+capabilities:
+  flash:
+    driver: renode
+    resource: sim
+    setup:                        # the firmware's board clocks SysTick at 168 MHz, not 72
+      - mach create "dummy"
+      - 'machine LoadPlatformDescriptionFromString "using \"platforms/boards/stm32f4_discovery-kit.repl\"; nvic: { systickFrequency: 168000000 }"'
+      - emulation CreateServerSocketTerminal ${RENODE_UART_PORT:-3456} "con" false
+      - connector Connect sysbus.usart3 con
+      - emulation CreateServerSocketTerminal ${RENODE_API_PORT:-3457} "api" false
+      - connector Connect sysbus.usart2 api
+  reset:   { via: flash }
+  console: { driver: serial_console, resource: uart, eol: "\r\n" }
+
+interfaces:
+  test_api: { transport: serial, resource: uart-api, baud: 115200, protocol: text-commands,
+              eol: "\r\n", echo: false, end: { prompt: '> ' }, error: '^ERR (?P<code>\d+)', timeout: 2.0 }
+  default:  test_api
+
+states:
+  app:
+    - reset.hard
+    - console.expect: { pattern: 'dummy-device ready', timeout: 10 }
