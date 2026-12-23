@@ -50,6 +50,12 @@ def _parser() -> argparse.ArgumentParser:
     journal = sub.add_parser("journal", help="show recent operations on the bench")
     journal.add_argument("--target")
     journal.add_argument("--limit", type=int, default=20)
+    export = sub.add_parser(
+        "journal-export", help="write the journaled operations on a target as a pytest file to stdout"
+    )
+    export.add_argument("target")
+    export.add_argument("--since", type=int, help="journal cursor to start after")
+    export.add_argument("--holder", help="only this holder's operations (see: embedmcp journal)")
 
     build = sub.add_parser("build", help="build the target's firmware")
     build.add_argument("target")
@@ -160,6 +166,8 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(lab.lease_status(), out)
     if args.command == "journal":
         return _print_journal(lab.journal_read(limit=args.limit, target=args.target), out)
+    if args.command == "journal-export":
+        return _print_export(lab.journal_export(args.target, args.since, args.holder), out)
     if args.command == "build":
         return _print(lab.build(args.target, args.variant), out)
     if args.command == "flash":
@@ -217,6 +225,16 @@ def _print_journal(result: Result, as_json: bool) -> int:
         stamp = time.strftime("%H:%M:%S", time.localtime(e["time"]))
         mark = "ok  " if e["ok"] else "FAIL"
         print(f"{stamp} {mark} {e['holder']:<20} {e['op']:<14} {e['summary']}")
+    return 0
+
+
+def _print_export(result: Result, as_json: bool) -> int:
+    """The pytest source on stdout, so it can go to a file; what was left out on stderr."""
+    if as_json or not result.ok:
+        return _print(result, as_json)
+    sys.stdout.write(result.data["code"])
+    for s in result.data["skipped"]:
+        print(f"left out: {s['op']}: {s['reason']}", file=sys.stderr)
     return 0
 
 

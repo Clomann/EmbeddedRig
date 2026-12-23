@@ -3,7 +3,7 @@
 Every process that uses the same state directory (MCP server, pytest run, CLI command) appends
 to the same file, so the journal shows what happened on the bench, whoever did it. Readers pass
 the cursor (a byte offset) they got last time, as with console output. Entries carry the call
-and the outcome, not the bulky result data; M5 turns them into pytest files.
+and the outcome, not the bulky result data; ``core.journal_export`` turns them into pytest files.
 """
 
 from __future__ import annotations

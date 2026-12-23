@@ -46,6 +46,7 @@ embedmcp registry                 # installed implementations
 embedmcp profiles                 # profiles after validation and ${VAR} expansion, with source files
 embedmcp leases                   # who holds each target and bench resource
 embedmcp journal --limit 20       # recent operations by every server, test run and CLI call
+embedmcp journal-export dummy-device > test_session.py   # those operations as a pytest replay
 embedmcp serve                    # MCP server on stdio
 embedmcp serve --transport streamable-http --port 8000   # over HTTP, for remote clients
 ```
@@ -71,6 +72,13 @@ operation; a failed one raises `OperationFailed`). A target profile lists them u
 test from its JUnit XML. `examples/bench/dummy-device` is one for the dummy device; run
 directly, it takes `--embedmcp-target`, `--embedmcp-image` and `--embedmcp-baseline` (needs
 `embedmcp[pytest]`).
+
+An exploratory session becomes such a test with `journal_export` (MCP) or `embedmcp
+journal-export TARGET` (CLI): the journaled operations on the target, optionally after a
+journal cursor (`--since`) or of one holder (`--holder`), as one test that replays them through
+the `target` fixture. Each step must succeed, or fail with the recorded error code, again;
+results are not compared, so add assertions where they matter. Failures of the bench or of the
+call itself (busy target, bad arguments), `hold` and `test_run` are left out, and listed.
 
 Each command leases the target while it runs; it fails with `target_busy` while an MCP
 session holds the target. `--json` prints the full result.

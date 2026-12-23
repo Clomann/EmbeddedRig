@@ -37,6 +37,7 @@ from embedmcp.core.holds import run_attached
 from embedmcp.core.host import HostContext
 from embedmcp.core.interfaces import DeviceInterface
 from embedmcp.core.journal import Journal
+from embedmcp.core.journal_export import to_pytest
 from embedmcp.core.leases import LeaseManager, default_state_dir
 from embedmcp.core.progress import HEARTBEAT_S, Progress, heartbeat
 from embedmcp.core.progress import report as report_progress
@@ -101,6 +102,8 @@ def _target_op(fn: Callable[..., Result]) -> Callable[..., Result]:
 
     wrapper.__name__ = fn.__name__
     wrapper.__doc__ = fn.__doc__
+    wrapper.__wrapped__ = fn  # type: ignore[attr-defined]  # inspect.signature sees the parameters
+    wrapper.journaled = True  # type: ignore[attr-defined]
     return wrapper
 
 
@@ -284,6 +287,27 @@ class Lab:
         return Result.success(
             f"{n} journal entr{'y' if n == 1 else 'ies'}", {**page, "file": str(self.journal.path)}
         )
+
+    @_guarded
+    def journal_export(self, target: str, since: int | None = None, holder: str | None = None) -> Result:
+        """A pytest file that replays the journaled operations on ``target`` (after cursor
+        ``since``, only those of ``holder`` if given) through the pytest plugin. Steps must
+        succeed, or fail with the recorded code, again; see ``core.journal_export``."""
+        entries, cursor, reset = [], since or 0, False
+        while True:
+            page = self.journal.read(cursor, 1000)
+            reset = reset or page["reset"]
+            entries += [
+                e for e in page["entries"]
+                if e.get("target") == target and (holder is None or e.get("holder") == holder)
+            ]
+            if not page["entries"] or page["end"] == cursor:
+                break
+            cursor = page["end"]
+        code, steps, skipped = to_pytest(entries, target, _journaled_signature)
+        data = {"code": code, "steps": steps, "skipped": skipped, "end": cursor, "reset": reset}
+        warnings = [f"{len(skipped)} journal entr{'y' if len(skipped) == 1 else 'ies'} left out"] if skipped else []
+        return Result.success(f"{target}: {steps} step(s) exported as a pytest file", data, warnings=warnings)
 
     @_guarded
     def console_peek(self, name: str, since: int | None = None, max_chars: int = 4000) -> Result:
@@ -1137,6 +1161,12 @@ def _file_artifact(name: str, path: Path) -> Artifact:
 
 def _skipped(result: Result) -> bool:
     return bool(result.ok and isinstance(result.data, dict) and result.data.get("skipped"))
+
+
+def _journaled_signature(op: str) -> inspect.Signature | None:
+    """The parameters of the journaled operation ``op`` (``None`` if there is none)."""
+    fn = getattr(Lab, op, None)
+    return inspect.signature(fn) if getattr(fn, "journaled", False) else None
 
 
 def _capability_config(t: Target, spec: CapabilitySpec | InterfaceSpec) -> dict[str, Any]:

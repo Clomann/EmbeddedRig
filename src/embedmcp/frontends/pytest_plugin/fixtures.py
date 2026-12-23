@@ -56,25 +56,38 @@ class BenchTarget:
                     raise
                 time.sleep(interval)
 
-    def flash(self, image: str | Path, verify: bool = True) -> dict[str, Any]:
-        return _data(self.lab.flash(self.name, str(image), verify=verify))
+    def flash(self, image: str | Path | None = None, verify: bool = True) -> dict[str, Any]:
+        """Flash ``image`` (default: the last build's)."""
+        return _data(self.lab.flash(self.name, _path(image), verify=verify))
 
     def reset(self, kind: str = "hard") -> dict[str, Any]:
         return _data(self.lab.reset(self.name, kind))
 
-    def update(self, image: str | Path, version: str | None = None) -> dict[str, Any]:
+    def update(self, image: str | Path | None = None, version: str | None = None) -> dict[str, Any]:
         """Update through the device's own update path; ``old_version``, ``new_version``, ..."""
-        return _data(self.lab.device_update(self.name, str(image), version))
+        return _data(self.lab.device_update(self.name, _path(image), version))
 
     def update_status(self) -> dict[str, Any]:
         return _data(self.lab.update_status(self.name))
 
-    def image_info(self, image: str | Path) -> dict[str, Any]:
+    def image_info(self, image: str | Path | None = None) -> dict[str, Any]:
         """Size, CRC-32 and the version the image names (``None`` if unknown)."""
-        return _data(self.lab.image_info(self.name, str(image)))
+        return _data(self.lab.image_info(self.name, _path(image)))
 
     def ensure_state(self, state: str, force: bool = False) -> dict[str, Any]:
         return _data(self.lab.ensure_state(self.name, state, force))
+
+    def run(self, op: str, **args: Any) -> Any:
+        """Any other operation on the target, by its core name (``console_expect``,
+        ``signal_capture``, ...), as ``journal_export`` writes them; its data."""
+        fn = getattr(self.lab, op, None)
+        if not getattr(fn, "journaled", False):
+            raise ValueError(f"'{op}' is not an operation on a target")
+        return _data(fn(self.name, **args))
+
+
+def _path(image: str | Path | None) -> str | None:
+    return None if image is None else str(image)
 
 
 def _data(result: Result) -> Any:
