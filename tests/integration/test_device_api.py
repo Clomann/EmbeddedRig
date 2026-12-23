@@ -7,7 +7,7 @@ import shutil
 import time
 
 import yaml
-from helpers import REPO_PROFILES
+from helpers import REPO_PROFILES, Proxy
 
 from embedmcp.core.lab import Lab
 
@@ -47,6 +47,22 @@ def test_rejected_arguments_device_errors_and_a_down_device(mcp):
     down = mcp("device_call", target="dummy-device", op="get_version")
     assert down["error"]["code"] == "resource_unavailable" and "not reachable" in down["summary"]
     assert mcp("device_interfaces", target="dummy-device")["data"]["interfaces"]["rest"]["reachable"] is False
+
+
+def test_busy_device_on_reads(sim, env, tmp_path):
+    """A read that meets a busy device (409, e.g. another client on the same path) is retried
+    like one that can't reach it; a command is not."""
+    proxy = Proxy(sim.rest.port, busy=1)
+    lab = Lab(REPO_PROFILES, env={**env, "DUMMY_DEVICE_HTTP_PORT": str(proxy.port)}, state_dir=tmp_path / "state")
+    try:
+        status = lab.device_call("dummy-device", "get_status", via="rest")
+        assert status.ok, status.summary
+        proxy.busy = 1
+        command = lab.device_call("dummy-device", "set_mode", {"mode": "measure"}, via="rest")
+        assert not command.ok and "409" in command.summary
+    finally:
+        lab.close()
+        proxy.close()
 
 
 def test_answer_that_breaks_the_result_schema(env, state_dir, tmp_path):

@@ -8,8 +8,9 @@ Interface parameters (the resource gives ``host`` and ``port``)::
 
 With a ``progress`` callback the body goes out in chunks and each chunk is reported once
 the connection took it, so the count runs ahead of the device by what the socket buffers
-hold. GET and HEAD are retried ``retries`` times when the device can't be reached. HTTP error
-statuses are returned as responses; only an unreachable device raises.
+hold. GET and HEAD are retried ``retries`` times when the device can't be reached or is busy
+(409, 503: Zephyr's HTTP server, for one, serves a path to one client at a time). Other HTTP
+error statuses are returned as responses; only an unreachable device raises.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from embedmcp.core.host import HostContext
 from embedmcp.device.transports.base import RequestTransport, Response, TransferProgress
 
 _CHUNK = 16 * 1024
+_BUSY = (409, 503)  # the device is busy: a read may be repeated
 
 
 class HttpTransport(RequestTransport):
@@ -90,6 +92,10 @@ class HttpTransport(RequestTransport):
                 with urllib.request.urlopen(req, timeout=timeout or self.timeout, context=self._ssl) as resp:
                     return Response(resp.status, resp.read(), dict(resp.headers))
             except urllib.error.HTTPError as err:
+                if err.code in _BUSY and attempt + 1 < attempts:
+                    err.close()
+                    time.sleep(0.2)
+                    continue
                 return Response(err.code, err.read(), dict(err.headers))
             except (urllib.error.URLError, OSError) as exc:
                 if attempt + 1 < attempts:

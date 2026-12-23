@@ -45,10 +45,14 @@ class Pty:
 
 class Proxy:
     """TCP proxy to a local port, standing in for a poor link: it cuts a connection once the
-    client sent more than ``limit`` bytes on it, and waits ``delay_s`` per KiB the client sends."""
+    client sent more than ``limit`` bytes on it, and waits ``delay_s`` per KiB the client sends.
+    ``busy`` stands in for a device that serves a path to one client at a time (as Zephyr's
+    HTTP server does): the first ``busy`` connections get ``409 Conflict`` without reaching it."""
 
-    def __init__(self, port: int, limit: int | None = None, delay_s: float = 0.0) -> None:
-        self.target, self.limit, self.delay_s = port, limit, delay_s
+    BUSY = b"HTTP/1.1 409 Conflict\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+    def __init__(self, port: int, limit: int | None = None, delay_s: float = 0.0, busy: int = 0) -> None:
+        self.target, self.limit, self.delay_s, self.busy = port, limit, delay_s, busy
         self.server = socket.create_server(("127.0.0.1", 0))
         self.port = self.server.getsockname()[1]
         threading.Thread(target=self._accept, daemon=True).start()
@@ -59,6 +63,12 @@ class Proxy:
                 client, _ = self.server.accept()
             except OSError:
                 return
+            if self.busy > 0:
+                self.busy -= 1
+                client.recv(65536)
+                client.sendall(self.BUSY)
+                client.close()
+                continue
             upstream = socket.create_connection(("127.0.0.1", self.target))
             threading.Thread(target=self._pump, args=(client, upstream, self.limit, self.delay_s), daemon=True).start()
             threading.Thread(target=self._pump, args=(upstream, client, None, 0.0), daemon=True).start()
