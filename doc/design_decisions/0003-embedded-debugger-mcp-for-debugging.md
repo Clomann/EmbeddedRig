@@ -115,6 +115,20 @@ shows with a newer Rust. Run against Renode the same way as the spike above, all
 - Steps move one instruction.
 - The console answers after `run` and after `disconnect`.
 
+**Plain-GDB backend, on the real board (2026-12-23):** the CAN sniffer's CM7, through the lab's
+OpenOCD 0.12 (ST-LINK in hla mode). Ground truth was OpenOCD's own view over Tcl and the
+firmware's web server. Nothing was written, flashed or reset. All 23 checks pass after two fixes:
+- **No-ack mode.** While the core runs, OpenOCD sends keep-alive packets and blocks until they
+  are acknowledged, so it froze between tool calls. The backend now asks for `QStartNoAckMode`.
+- **Stepping off breakpoints.** OpenOCD steps without regard to breakpoints, so `step` and `run`
+  from a breakpoint stopped there again. The backend moves off it first, as GDB does.
+
+Renode passes all 28 checks again with both fixes.
+
+Only the CM7 is reachable: the lab's OpenOCD uses `stlink.cfg` (hla mode, one core only) and
+doesn't set `DUAL_CORE`, so the CM4 has no GDB port. Dual-core debugging needs `stlink-dap.cfg`,
+`DUAL_CORE 1` and port 3334 opened.
+
 On Renode, stepping a core halted in `wfi` executes nothing until an interrupt wakes it.
 Renode also announces the halt with an unasked stop reply on connect; the backend handles it.
 
@@ -134,6 +148,9 @@ decide: accepted or not.
 
 The maintainer has decided that EmbeddedMCP gets no debug tools of its own, whatever the spike
 shows. If embedded-debugger-mcp fails it, we look for another debugger MCP server. The spike
-against Renode is done, and so is the plain-GDB backend that makes Renode work (above). Still
-open: the spike on the real board's OpenOCD, both cores (the CM4 needs its own session on the
-next GDB port, which the lab's OpenOCD does not open yet), and the fork and upstream PRs.
+against Renode is done, and so is the plain-GDB backend, tested on Renode and on the real
+board's CM7 (above). Still open:
+- the CM4: the lab's OpenOCD has to open it first
+- reset in the `gdb` backend through OpenOCD's `monitor reset halt`, checked afterwards (testing
+  it resets the board)
+- the fork and the upstream PRs
