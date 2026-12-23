@@ -1,7 +1,8 @@
 # The dummy firmware (repo EmbeddedMCP-Renode-Dummy-Firmware) in Renode: a Zephyr application
 # that implements the dummy-device API on real UARTs, so the dummy device's scenarios also run
-# against firmware (M8 stage 2, decision 0002). Console on usart3, test API on usart2. The
-# machine comes from the setup alone; its image is a release ELF (tests/integration/
+# against firmware (M8 stage 2, decision 0002). Console on usart3, test API on usart2, REST
+# over Ethernet through Renode's host TAP device tap0, which must exist (the bench's dut-net).
+# The machine comes from the setup alone; its image is a release ELF (tests/integration/
 # test_dummy_firmware.py).
 target: dummy-firmware-renode
 board: renode-stm32f429
@@ -20,10 +21,20 @@ capabilities:
       - connector Connect sysbus.usart3 con
       - emulation CreateServerSocketTerminal ${RENODE_API_PORT:-3458} "api" false
       - connector Connect sysbus.usart2 api
+      # Renode's MAC model raises its IRQ while no DMA interrupt is enabled, and Zephyr's
+      # driver then loops in its ISR. The ISR reads MACSR first: drop the line there unless
+      # an enabled DMA status bit is pending (as the firmware's renode/dummy.resc does).
+      - 'sysbus AddWatchpointHook 0x40028038 DoubleWord Read "pending = self.ReadDoubleWord(0x40029014) & self.ReadDoubleWord(0x4002901C) & 0x1FFFB; (pending == 0) and self.Machine[''sysbus.ethernet''].IRQ.Set(False)"'
+      - logLevel 3 sysbus.ethernet
+      - emulation CreateSwitch "dummy_switch"
+      - connector Connect sysbus.ethernet dummy_switch
+      - emulation CreateTap "tap0" "dummy_tap"
+      - connector Connect host.dummy_tap dummy_switch
   reset:   { via: flash }
   console: { driver: serial_console, resource: uart-con, eol: "\r\n" }
 
 interfaces:
+  rest:     { transport: http, resource: dut-net, timeout: 3.0, protocol: rest-json, health: /api/health }
   test_api: { transport: serial, resource: uart-api, baud: 115200, protocol: text-commands,
               eol: "\r\n", echo: false, end: { prompt: '> ' }, error: '^ERR (?P<code>\d+)', timeout: 2.0 }
   default:  test_api

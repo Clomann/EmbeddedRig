@@ -3,22 +3,27 @@
 The same scenario runs on the target ``dummy-device`` (the simulator) and on
 ``dummy-firmware-renode`` (the Zephyr firmware from the repo EmbeddedMCP-Renode-Dummy-Firmware
 in a running Renode), and both must give the same results. This is the evidence that the
-firmware implements the simulator's contract. So far over the UARTs: console and test API.
+firmware implements the simulator's contract: console and test API over the UARTs, and REST.
 A second scenario runs the firmware next to Zephyr's ``shell_module`` (``test_renode.py``) in
 one Renode: each target selects its own machine.
 
 Needs ``--run-renode``, a Renode at ``RENODE_HOST`` as for ``test_renode.py``, and the
 firmware's ELF in ``DUMMY_FIRMWARE_ELF`` (a local build until the firmware has releases to pin).
 Renode must read the image at the same path: ``RENODE_SHARED_DIR`` names a directory both see.
+For REST, Renode's host needs the TAP device ``tap0`` (192.0.2.2/24) and a TCP port
+``RENODE_HTTP_PORT`` (default 8080) that forwards to the firmware's 192.0.2.1:80.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -73,17 +78,38 @@ def firmware_lab(state_dir, firmware_image):
 
 
 @pytest.fixture
-def simulator_lab(state_dir, version):
+def firmware_url() -> str:
+    host = os.environ.get("RENODE_HOST") or "127.0.0.1"
+    return f"http://{host}:{os.environ.get('RENODE_HTTP_PORT') or 8080}"
+
+
+@pytest.fixture
+def simulator(version):
     with DummyDeviceSimulator(fw_version=version) as sim:
-        lab = Lab(REPO_PROFILES, env=sim.env(), state_dir=state_dir / "sim", holder="test-dummy-firmware")
-        yield lab
-        lab.close()
+        yield sim
 
 
-def _call(lab: Lab, target: str, op: str, **args: Any) -> Any:
-    out = lab.device_call(target, op, args=args or None, via="test_api")
+@pytest.fixture
+def simulator_lab(state_dir, simulator):
+    lab = Lab(REPO_PROFILES, env=simulator.env(), state_dir=state_dir / "sim", holder="test-dummy-firmware")
+    yield lab
+    lab.close()
+
+
+def _call(lab: Lab, target: str, op: str, via: str = "test_api", **args: Any) -> Any:
+    out = lab.device_call(target, op, args=args or None, via=via)
     assert out.ok, out.summary
     return out.data["result"]
+
+
+def _http(url: str, method: str, path: str, body: bytes | None = None) -> tuple[int, str]:
+    """A raw request, for the replies the device API doesn't reach (errors)."""
+    request = urllib.request.Request(url + path, data=body, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.read().decode()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode()
 
 
 def _console(lab: Lab, target: str, command: str, reply: str) -> str:
@@ -93,9 +119,9 @@ def _console(lab: Lab, target: str, command: str, reply: str) -> str:
     return out.data["groups"]["1"] if out.data["groups"] else out.data["match"].strip()
 
 
-def scenario(lab: Lab, target: str) -> dict[str, Any]:
-    """Boot, console, test API reads and commands, and measurement events; returns what a
-    test can compare between the two targets."""
+def scenario(lab: Lab, target: str, url: str) -> dict[str, Any]:
+    """Boot, console, test API reads and commands, measurement events, and REST (the device
+    at ``url``); returns what a test can compare between the two targets."""
     seen: dict[str, Any] = {}
     assert lab.reset(target, "hard").ok
     banner = lab.console_expect(target, r"dummy-device ready \(fw (\S+)\)\r\n> ", 10)
@@ -137,17 +163,45 @@ def scenario(lab: Lab, target: str) -> dict[str, Any]:
     while raw.count("> ") < 3 and time.monotonic() < deadline:
         raw += lab.iface_receive(target, "test_api", timeout=0.5).data["text"]
     seen["raw_errors"] = raw
+
+    seen["rest_version"] = _call(lab, target, "get_version", via="rest")
+    assert _call(lab, target, "set_mode", via="rest", mode="sleep") is None
+    status = _call(lab, target, "get_status", via="rest")
+    assert isinstance(status.pop("uptime_s"), int)
+    seen["rest_status"] = status
+    assert _call(lab, target, "set_mode", via="rest", mode="idle") is None
+    seen["rest_raw"] = [
+        _http(url, "GET", "/api/health"),
+        _http(url, "PUT", "/api/mode", b'{"mode": "turbo"}'),
+        _http(url, "PUT", "/api/mode", b"{}"),
+        _http(url, "GET", "/api/nope"),
+        _http(url, "GET", "/api/mode"),
+        _http(url, "PUT", "/api/version", b"{}"),
+    ]
+    code, body = _http(url, "PUT", "/api/mode", b"nope")  # the error text is the parser's own
+    seen["rest_bad_json"] = code, list(json.loads(body))
     return seen
 
 
-def test_firmware_and_simulator_agree_over_the_uarts(firmware_lab, simulator_lab, version):
-    firmware = scenario(firmware_lab, FIRMWARE)
-    simulator = scenario(simulator_lab, SIMULATOR)
-    assert firmware == simulator
+def test_firmware_and_simulator_agree(firmware_lab, firmware_url, simulator_lab, simulator, version):
+    simulator_url = f"http://127.0.0.1:{simulator.env()['DUMMY_DEVICE_HTTP_PORT']}"
+    firmware = scenario(firmware_lab, FIRMWARE, firmware_url)
+    assert firmware == scenario(simulator_lab, SIMULATOR, simulator_url)
     assert firmware["banner"] == version and firmware["version"] == {"fw": version, "hw": 1}
     assert firmware["status"] == {"mode": "idle", "temp_c": 21, "hum_pct": 40}
     assert firmware["event"] == {"temp": 21, "hum": 40} and firmware["events_idle"] == []
     assert firmware["raw_errors"] == "ERR 2 invalid mode 'turbo'\r\n> ERR 1 unknown command 'fly'\r\n> > "
+    assert firmware["rest_version"] == firmware["version"]
+    assert firmware["rest_status"] == {"mode": "sleep", "temp_c": 21, "hum_pct": 40}
+    assert firmware["rest_raw"] == [
+        (200, '{"ok": true}'),
+        (400, '{"error": "invalid mode \'turbo\'"}'),
+        (400, '{"error": "invalid mode \'None\'"}'),
+        (404, '{"error": "no such resource /api/nope"}'),
+        (404, '{"error": "no such resource /api/mode"}'),
+        (404, '{"error": "no such resource /api/version"}'),
+    ]
+    assert firmware["rest_bad_json"] == (400, ["error"])
 
 
 def test_firmware_and_shell_module_share_one_renode(firmware_lab, shell_image, version):

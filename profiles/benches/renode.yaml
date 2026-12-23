@@ -1,10 +1,13 @@
 # Renode bench: a running Renode reached over TCP (decision 0002). RENODE_HOST is where it
 # runs (e.g. the bench host's renode service); the UART ports are the socket terminals that
 # the targets' setups create, one set of ports per target, since targets share one Renode:
-# uart for zephyr-shell-renode, uart-con and uart-api for dummy-firmware-renode.
+# uart for zephyr-shell-renode, uart-con and uart-api for dummy-firmware-renode. dut-net is
+# a TCP port of RENODE_HOST that forwards to the dummy firmware's REST API (192.0.2.1:80 on
+# Renode's TAP device tap0, 192.0.2.2/24 on the host side).
 bench: renode
 resources:
   sim:      { type: simulator, backend: renode, host: "${RENODE_HOST:-127.0.0.1}", port: "${RENODE_MONITOR_PORT:-1234}" }
   uart:     { type: serial_port, path: "socket://${RENODE_HOST:-127.0.0.1}:${RENODE_UART_PORT:-3456}" }
   uart-con: { type: serial_port, path: "socket://${RENODE_HOST:-127.0.0.1}:${RENODE_CON_PORT:-3457}" }
   uart-api: { type: serial_port, path: "socket://${RENODE_HOST:-127.0.0.1}:${RENODE_API_PORT:-3458}" }
+  dut-net:  { type: network_endpoint, host: "${RENODE_HOST:-127.0.0.1}", port: "${RENODE_HTTP_PORT:-8080}" }
