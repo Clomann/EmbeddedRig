@@ -98,9 +98,31 @@ exist and print what the tool parses (`pc (/32): 0x...`). Two findings hold eith
 - Failures can look like success: an unknown `monitor` command still ends in `OK`, and a register
   is parsed from whatever text comes back. Check the state yourself before trusting a result.
 
-A small upstream change would make it work with any GDB server (Renode, QEMU, J-Link's,
-pyOCD's): registers through `g`/`p`, `run` through `c`, `halt` through `^C`, and `c` before
-detaching. It's MIT, so a fork is possible too.
+**Plain-GDB backend, against Renode (2026-12-23):** a new `backend: "gdb"` for
+embedded-debugger-mcp, next to `openocd` and `probe-rs`, which stay unchanged. It uses
+standard packets only:
+- Registers come from the server's target description, which Renode provides.
+- `run`, `halt` and `step` send `c`, `^C` and `s`, and the backend tracks the run state. Tools
+  refuse to act on a running core instead of hanging.
+- `disconnect` removes the session's breakpoints and leaves the core running.
+- Reset reports that it is unsupported; reset belongs to the bench.
+
+About 650 lines of code and 300 of tests. A fake GDB server drives the unit tests; upstream's
+tests and format check pass, and clippy finds nothing beyond what its unchanged `main` already
+shows with a newer Rust. Run against Renode the same way as the spike above, all 28 checks pass:
+- PC and SP match Renode.
+- A breakpoint is hit and named as the halt reason.
+- Steps move one instruction.
+- The console answers after `run` and after `disconnect`.
+
+On Renode, stepping a core halted in `wfi` executes nothing until an interrupt wakes it.
+Renode also announces the halt with an unasked stop reply on connect; the backend handles it.
+
+The change lives in a local copy for now (`feat/gdb-backend`). The plan:
+1. The user forks the project.
+2. An issue upstream comes first, then small PRs: the backend, then memory writes off by
+   default, a behaviour change for the maintainer to decide.
+3. Our bench uses the fork until upstream merges.
 
 ## Next step
 
@@ -112,5 +134,6 @@ decide: accepted or not.
 
 The maintainer has decided that EmbeddedMCP gets no debug tools of its own, whatever the spike
 shows. If embedded-debugger-mcp fails it, we look for another debugger MCP server. The spike
-against Renode is done (above); the one on the real board's OpenOCD is still open, and so is the
-choice between that and an upstream change for plain GDB servers.
+against Renode is done, and so is the plain-GDB backend that makes Renode work (above). Still
+open: the spike on the real board's OpenOCD, both cores (the CM4 needs its own session on the
+next GDB port, which the lab's OpenOCD does not open yet), and the fork and upstream PRs.
