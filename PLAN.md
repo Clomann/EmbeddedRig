@@ -475,7 +475,9 @@ tests/
   journal-export` (CLI) turn the journaled operations into a pytest replay `710d079`. A test
   that takes the `via` fixture runs once per device interface `3bb9a47`. M5 is done.
 - **M6** started: `embedmcp hold` keeps a target's lease while another tool runs, e.g. a
-  debugger's MCP server (decision 0003) `cd90ec7`.
+  debugger's MCP server (decision 0003) `cd90ec7`; `target_describe` reports the GDB server's
+  address and the ELF from the profile's `gdb` block (Renode's GDB server for the shell
+  target) `ed46ff0`.
 - **M8** stage 1 done: serial ports and the serial transport open URLs such as
   `socket://host:port` `4bf396a` (checked in `bench_status` `8056a82`); `renode` backend (flash,
   reset over Renode's monitor) with the `zephyr-shell-renode` target and the `renode` test marker
