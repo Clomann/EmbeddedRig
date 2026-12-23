@@ -68,7 +68,8 @@ them all.
 - `tests/hardware/` is marked `hardware` and skipped by default. Tests that need a running Renode
   are marked `renode` (`RENODE_HOST`, `RENODE_SHARED_DIR`) and skipped by default too;
   `test_dummy_firmware.py` downloads the dummy firmware's pinned release (or takes a local
-  build from `DUMMY_FIRMWARE_ELF`).
+  build from `DUMMY_FIRMWARE_ELF`); its update scenario needs a local MCUboot build until such a
+  release is pinned (`DUMMY_FIRMWARE_HEX`, `DUMMY_FIRMWARE_RESC`, `DUMMY_FIRMWARE_UPDATE`).
 
 ## Commits
 

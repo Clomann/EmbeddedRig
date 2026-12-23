@@ -13,6 +13,13 @@ instead, while working on the firmware. Renode must read the image at the same p
 ``RENODE_SHARED_DIR`` names a directory both see.
 For REST, Renode's host needs the TAP device ``tap0`` (192.0.2.2/24) and a TCP port
 ``RENODE_HTTP_PORT`` (default 8080) that forwards to the firmware's 192.0.2.1:80.
+
+The update (step 3, MCUboot) runs the same scenario on both targets too. Until a release with it
+is pinned, it needs a local build and is skipped without one: ``DUMMY_FIRMWARE_HEX`` (the flash
+image, MCUboot and the application), ``DUMMY_FIRMWARE_RESC`` (that build's ``renode/dummy.resc``:
+the pinned release's machine predates MCUboot) and ``DUMMY_FIRMWARE_UPDATE`` (the signed image of
+a second build with another version). The HEX image replaces the release in the scenarios above
+as well. Use a fresh Renode: a machine that exists keeps the script it was created from.
 """
 
 from __future__ import annotations
@@ -37,6 +44,7 @@ from test_renode import _shell, shell_module_image
 
 from embedmcp.core.lab import Lab
 from embedmcp.simulators.dummy_device import DummyDeviceSimulator
+from embedmcp.simulators.dummy_device.image import build_image
 
 pytestmark = pytest.mark.renode
 
@@ -51,17 +59,38 @@ RELEASE_URL = (
 RELEASE_SHA256 = "417ec39b25b3f8b10cff4466ec77043fbc863cc5ded7d4df7cc0ff406a29071e"
 
 
+def _shared(name: str, source: str | None = None) -> Path:
+    """``name`` in the directory Renode shares, copied from ``source`` if given."""
+    path = Path(os.environ.get("RENODE_SHARED_DIR") or tempfile.gettempdir()) / name
+    if source is not None and Path(source).resolve() != path.resolve():
+        shutil.copyfile(source, path)
+    return path
+
+
+def _image_bytes(path: Path) -> bytes:
+    """The bytes of an image file; the data records of an Intel HEX file."""
+    if path.suffix.lower() != ".hex":
+        return path.read_bytes()
+    lines = path.read_text().split()
+    return b"".join(bytes.fromhex(line[9:-2]) for line in lines if line[7:9] == "00")
+
+
+def _version_of(data: bytes) -> str:
+    m = re.search(VERSION_MARKER, data)
+    assert m, "the image has no version marker"
+    return m.group(1).decode()
+
+
 @pytest.fixture(scope="module")
 def firmware_image() -> Path:
-    """The pinned release (or the local build in ``DUMMY_FIRMWARE_ELF``), in the directory
-    Renode shares; the release is downloaded once."""
-    shared = Path(os.environ.get("RENODE_SHARED_DIR") or tempfile.gettempdir())
+    """The pinned release (or the local build in ``DUMMY_FIRMWARE_HEX`` or
+    ``DUMMY_FIRMWARE_ELF``), in the directory Renode shares; the release is downloaded once."""
+    if source := os.environ.get("DUMMY_FIRMWARE_HEX"):
+        assert os.environ.get("DUMMY_FIRMWARE_RESC"), "a HEX image needs its machine: DUMMY_FIRMWARE_RESC"
+        return _shared("dummy-firmware.hex", source)
     if source := os.environ.get("DUMMY_FIRMWARE_ELF"):
-        path = shared / "dummy-firmware.elf"
-        if Path(source).resolve() != path.resolve():
-            shutil.copyfile(source, path)
-        return path
-    path = shared / f"dummy-firmware-{RELEASE}.elf"
+        return _shared("dummy-firmware.elf", source)
+    path = _shared(f"dummy-firmware-{RELEASE}.elf")
     if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != RELEASE_SHA256:
         with urllib.request.urlopen(RELEASE_URL, timeout=60) as response:
             data = response.read()
@@ -72,9 +101,7 @@ def firmware_image() -> Path:
 
 @pytest.fixture(scope="module")
 def version(firmware_image) -> str:
-    m = re.search(VERSION_MARKER, firmware_image.read_bytes())
-    assert m, "the image has no version marker"
-    return m.group(1).decode()
+    return _version_of(_image_bytes(firmware_image))
 
 
 @pytest.fixture(scope="module")
@@ -85,6 +112,8 @@ def shell_image() -> Path:
 @pytest.fixture
 def firmware_lab(state_dir, firmware_image):
     env = {k: v for k, v in os.environ.items() if k.startswith("RENODE_")}
+    if source := os.environ.get("DUMMY_FIRMWARE_RESC"):
+        env["DUMMY_FIRMWARE_RESC"] = f"@{_shared('dummy-firmware.resc', source)}"
     lab = Lab(REPO_PROFILES, env=env, state_dir=state_dir / "fw", holder="test-dummy-firmware")
     flashed = lab.flash(FIRMWARE, image=str(firmware_image))
     assert flashed.ok and not flashed.warnings, flashed
@@ -217,6 +246,75 @@ def test_firmware_and_simulator_agree(firmware_lab, firmware_url, simulator_lab,
         (404, '{"error": "no such resource /api/version"}'),
     ]
     assert firmware["rest_bad_json"] == (400, ["error"])
+
+
+@pytest.fixture
+def update_image() -> Path:
+    """The signed image of a second local build (step 3) to update to."""
+    source = os.environ.get("DUMMY_FIRMWARE_UPDATE")
+    if not (source and os.environ.get("DUMMY_FIRMWARE_HEX")):
+        pytest.skip("the update needs a local step-3 build until its release is pinned: "
+                    "DUMMY_FIRMWARE_HEX, DUMMY_FIRMWARE_RESC and DUMMY_FIRMWARE_UPDATE")
+    return Path(source)
+
+
+def _failure(result) -> tuple[str, str, str]:
+    assert result.error is not None, result.summary
+    return result.error["code"], result.error["details"]["failed_phase"], result.error["details"]["reason"]
+
+
+def update_scenario(lab: Lab, target: str, image: Path, tmp: Path) -> dict[str, Any]:
+    """A corrupted image, an update while the device measures, then the update to ``image``,
+    and a reset after it; returns what a test can compare between the two targets."""
+    seen: dict[str, Any] = {}
+    assert lab.reset(target, "hard").ok
+    assert lab.console_expect(target, r"dummy-device ready", 20).ok
+    seen["before"] = _call(lab, target, "get_version", via="rest")
+
+    corrupt = bytearray(image.read_bytes())
+    corrupt[len(corrupt) // 2] ^= 0xFF  # in the image's body, which its hash or CRC covers
+    (tmp / f"corrupt-{image.name}").write_bytes(corrupt)
+    seen["corrupt"] = _failure(lab.device_update(target, str(tmp / f"corrupt-{image.name}")))
+    state = lab.update_status(target).data["state"]
+    assert state.pop("upload_received") == state.pop("upload_total") == len(corrupt)
+    seen["corrupt_state"] = state
+
+    assert _call(lab, target, "set_mode", via="rest", mode="measure") is None
+    seen["measuring"] = _failure(lab.device_update(target, str(image)))
+    assert _call(lab, target, "set_mode", via="rest", mode="idle") is None
+
+    updated = lab.device_update(target, str(image))
+    assert updated.ok, updated.summary
+    seen["update"] = {k: updated.data[k] for k in ("old_version", "new_version", "expected_version")}
+    seen["phases"] = list(updated.data["phases_s"])
+    seen["after"] = [_call(lab, target, "get_version", via=via) for via in ("rest", "test_api")]
+    seen["status_after"] = lab.update_status(target).data
+
+    assert lab.reset(target, "hard").ok  # the new version stays
+    assert lab.console_expect(target, r"dummy-device ready", 20).ok
+    seen["after_reset"] = _call(lab, target, "get_version", via="rest")
+    return seen
+
+
+def test_update_on_firmware_and_simulator_agree(firmware_lab, update_image, simulator_lab, version, tmp_path):
+    new = _version_of(update_image.read_bytes())
+    assert new != version, "the update image must have another version than the flash image"
+    simulator_image = tmp_path / "simulator-update.bin"
+    simulator_image.write_bytes(build_image(new))
+    firmware = update_scenario(firmware_lab, FIRMWARE, update_image, tmp_path)
+    assert firmware == update_scenario(simulator_lab, SIMULATOR, simulator_image, tmp_path)
+    assert firmware["before"] == {"fw": version, "hw": 1}
+    assert firmware["corrupt"] == ("update_failed", "verify", "verify failed: verify")
+    assert firmware["corrupt_state"] == {
+        "logger_active": False, "upload_state": "ready", "verify_state": "error",
+        "verified": False, "apply_ready": False, "error_reason": "verify",
+    }
+    assert firmware["measuring"] == ("update_failed", "prepare", "prepare refused: logger_running")
+    assert firmware["update"] == {"old_version": version, "new_version": new, "expected_version": new}
+    assert firmware["phases"] == ["prepare", "upload", "verify", "activate", "reconnect", "check"]
+    assert firmware["after"] == [{"fw": new, "hw": 1}] * 2 and firmware["after_reset"] == {"fw": new, "hw": 1}
+    assert firmware["status_after"]["version"] == new
+    assert firmware["status_after"]["state"]["upload_state"] == "idle"
 
 
 def test_firmware_and_shell_module_share_one_renode(firmware_lab, shell_image, version):
