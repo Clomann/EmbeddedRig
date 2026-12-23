@@ -34,6 +34,11 @@ VERSION = r"Zephyr version \S+\r?\n"  # up to the line end: output arrives in pi
 
 @pytest.fixture(scope="module")
 def image() -> Path:
+    return shell_module_image()
+
+
+def shell_module_image() -> Path:
+    """The pinned image, downloaded once into the directory Renode shares."""
     shared = Path(os.environ.get("RENODE_SHARED_DIR") or tempfile.gettempdir())
     path = shared / "zephyr-shell_module-lpuart.elf"
     size, sha1 = IMAGE_URL.rsplit("-s_", 1)[1].split("-")

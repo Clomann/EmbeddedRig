@@ -12,15 +12,16 @@ capabilities:
   flash:
     driver: renode
     resource: sim
+    machine: dummy
     setup:                        # the firmware's board clocks SysTick at 168 MHz, not 72
       - mach create "dummy"
       - 'machine LoadPlatformDescriptionFromString "using \"platforms/boards/stm32f4_discovery-kit.repl\"; nvic: { systickFrequency: 168000000 }"'
-      - emulation CreateServerSocketTerminal ${RENODE_UART_PORT:-3456} "con" false
+      - emulation CreateServerSocketTerminal ${RENODE_CON_PORT:-3457} "con" false
       - connector Connect sysbus.usart3 con
-      - emulation CreateServerSocketTerminal ${RENODE_API_PORT:-3457} "api" false
+      - emulation CreateServerSocketTerminal ${RENODE_API_PORT:-3458} "api" false
       - connector Connect sysbus.usart2 api
   reset:   { via: flash }
-  console: { driver: serial_console, resource: uart, eol: "\r\n" }
+  console: { driver: serial_console, resource: uart-con, eol: "\r\n" }
 
 interfaces:
   test_api: { transport: serial, resource: uart-api, baud: 115200, protocol: text-commands,

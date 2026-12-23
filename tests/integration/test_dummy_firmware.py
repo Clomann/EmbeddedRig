@@ -4,6 +4,8 @@ The same scenario runs on the target ``dummy-device`` (the simulator) and on
 ``dummy-firmware-renode`` (the Zephyr firmware from the repo EmbeddedMCP-Renode-Dummy-Firmware
 in a running Renode), and both must give the same results. This is the evidence that the
 firmware implements the simulator's contract. So far over the UARTs: console and test API.
+A second scenario runs the firmware next to Zephyr's ``shell_module`` (``test_renode.py``) in
+one Renode: each target selects its own machine.
 
 Needs ``--run-renode``, a Renode at ``RENODE_HOST`` as for ``test_renode.py``, and the
 firmware's ELF in ``DUMMY_FIRMWARE_ELF`` (a local build until the firmware has releases to pin).
@@ -22,6 +24,9 @@ from typing import Any
 
 import pytest
 from helpers import REPO_PROFILES
+from test_renode import TARGET as SHELL
+from test_renode import VERSION as SHELL_VERSION
+from test_renode import _shell, shell_module_image
 
 from embedmcp.core.lab import Lab
 from embedmcp.simulators.dummy_device import DummyDeviceSimulator
@@ -34,7 +39,7 @@ VERSION_MARKER = rb"DUMMYFW_VERSION=([0-9A-Za-z.+-]+)"
 
 
 @pytest.fixture(scope="module")
-def image() -> Path:
+def firmware_image() -> Path:
     source = os.environ.get("DUMMY_FIRMWARE_ELF")
     if not source:
         pytest.skip("set DUMMY_FIRMWARE_ELF to the dummy firmware's ELF")
@@ -46,17 +51,22 @@ def image() -> Path:
 
 
 @pytest.fixture(scope="module")
-def version(image) -> str:
-    m = re.search(VERSION_MARKER, image.read_bytes())
+def version(firmware_image) -> str:
+    m = re.search(VERSION_MARKER, firmware_image.read_bytes())
     assert m, "the image has no version marker"
     return m.group(1).decode()
 
 
+@pytest.fixture(scope="module")
+def shell_image() -> Path:
+    return shell_module_image()
+
+
 @pytest.fixture
-def firmware_lab(state_dir, image):
+def firmware_lab(state_dir, firmware_image):
     env = {k: v for k, v in os.environ.items() if k.startswith("RENODE_")}
     lab = Lab(REPO_PROFILES, env=env, state_dir=state_dir / "fw", holder="test-dummy-firmware")
-    flashed = lab.flash(FIRMWARE, image=str(image))
+    flashed = lab.flash(FIRMWARE, image=str(firmware_image))
     assert flashed.ok and not flashed.warnings, flashed
     yield lab
     lab.close()
@@ -138,3 +148,24 @@ def test_firmware_and_simulator_agree_over_the_uarts(firmware_lab, simulator_lab
     assert firmware["status"] == {"mode": "idle", "temp_c": 21, "hum_pct": 40}
     assert firmware["event"] == {"temp": 21, "hum": 40} and firmware["events_idle"] == []
     assert firmware["raw_errors"] == "ERR 2 invalid mode 'turbo'\r\n> ERR 1 unknown command 'fly'\r\n> > "
+
+
+def test_firmware_and_shell_module_share_one_renode(firmware_lab, shell_image, version):
+    """Two targets, two machines in one Renode. Both lease the bench's Renode, so one target at
+    a time; each operation acts on its own target's machine."""
+    lab = firmware_lab
+    assert lab.release(FIRMWARE).ok
+    assert lab.flash(SHELL, image=str(shell_image)).ok
+    _shell(lab, "kernel version", SHELL_VERSION)
+    assert lab.release(SHELL).ok
+
+    # the firmware's machine kept running: it answers at once, and resets on its own
+    assert _call(lab, FIRMWARE, "get_version") == {"fw": version, "hw": 1}
+    assert lab.reset(FIRMWARE, "hard").ok
+    assert lab.console_expect(FIRMWARE, r"dummy-device ready", 10).ok
+    assert lab.release(FIRMWARE).ok
+
+    # and the shell's machine kept running through that reset
+    _shell(lab, "kernel version", SHELL_VERSION)
+    assert lab.reset(SHELL, "hard").ok
+    _shell(lab, "kernel version", SHELL_VERSION)

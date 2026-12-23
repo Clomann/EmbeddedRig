@@ -9,6 +9,7 @@ capabilities:
   flash:
     driver: renode
     resource: sim
+    machine: STM32L072            # the script's machine
     script: "@scripts/single-node/stm32l072.resc"
     setup:                        # this image's shell is on lpuart1
       - emulation CreateServerSocketTerminal ${RENODE_UART_PORT:-3456} "uart" false

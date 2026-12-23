@@ -1,17 +1,21 @@
 """Renode backend: flash and reset a simulated MCU through a running Renode's monitor.
 
 Renode runs as a service of its own (``renode --disable-xwt --port 1234``), like OpenOCD on a
-bench host; this backend talks to its monitor over TCP. When no machine exists yet, opening the
-session creates it: it runs the platform script the profile names (if any), then the ``setup``
-commands (e.g. a UART socket terminal, or the whole machine: ``mach create`` and
-``machine LoadPlatformDescription``), so the UART is there before the core opens the console
-to catch the output of the first flash.
+bench host; this backend talks to its monitor over TCP. Opening a session selects the target's
+machine by its name (``machine``), so several targets can share one Renode. When the machine
+doesn't exist yet (or, without a name, when Renode has no machine at all), the session creates
+it: it runs the platform script the profile names (if any), then the ``setup`` commands (e.g. a
+UART socket terminal, or the whole machine: ``mach create`` and ``machine
+LoadPlatformDescription``), so the UART is there before the core opens the console to catch the
+output of the first flash. Machines in one Renode share its TCP ports: give each target's socket
+terminals their own.
 
 Profile parameters::
 
     flash:
       driver: renode
       resource: sim
+      machine: STM32L072                               # the name the script or setup creates
       script: "@scripts/single-node/stm32l072.resc"   # optional: a Renode path (@...) or URL
       setup:                                           # monitor commands after the script
         - emulation CreateServerSocketTerminal 3456 "uart" false
@@ -77,6 +81,7 @@ class RenodeBackend(Backend, Flasher, Resetter):
         if address is None:
             raise ResourceUnavailable("the renode backend needs a resource with the monitor's host (and port)")
         self.address = address
+        self.name = str(config["machine"]) if config.get("machine") else None
         self.script = config.get("script")
         self.setup = [str(c) for c in config.get("setup") or []]
         self.timeout = float(config.get("timeout", 60))
@@ -89,7 +94,9 @@ class RenodeBackend(Backend, Flasher, Resetter):
         if address is None:  # also keeps driver: auto from choosing Renode for a real board
             return "needs a simulator resource with the Renode monitor's host (and port)"
         try:
-            with socket.create_connection(address, timeout=1):
+            # Renode's monitor serves one client at a time and frees the slot late after an
+            # operation, so a busy Renode can take a few seconds to accept the next one.
+            with socket.create_connection(address, timeout=5):
                 return None
         except OSError as exc:
             return f"Renode not reachable at {address[0]}:{address[1]} ({exc.strerror or exc})"
@@ -127,7 +134,7 @@ class RenodeBackend(Backend, Flasher, Resetter):
                 mon.run("start")
 
     def _monitor(self) -> _Monitor:
-        return _Monitor(self.address, self.timeout, self.script, self.setup)
+        return _Monitor(self.address, self.timeout, self.name, self.script, self.setup)
 
 
 class _Monitor:
@@ -138,9 +145,12 @@ class _Monitor:
     ERROR = b"\x1b[;031m"
     ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
-    def __init__(self, address: tuple[str, int], timeout: float, script: str | None, setup: list[str]) -> None:
+    def __init__(
+        self, address: tuple[str, int], timeout: float, name: str | None, script: str | None, setup: list[str]
+    ) -> None:
         self.address = address
         self.timeout = timeout
+        self.name = name
         self.script = script
         self.setup = setup
         self.sock: socket.socket | None = None
@@ -159,18 +169,31 @@ class _Monitor:
         # A new connection gets telnet negotiation, and a prompt only after a line.
         self.sock.sendall(b"\n")
         self.machine = self._until_prompt(0)[1]
-        if self.machine == NO_MACHINE:
-            if not self.script and not self.setup:
-                raise ToolFailed(f"Renode at {host}:{port} has no machine, and the profile names no script or setup")
-            if self.script:
-                self.run(f"include {self.script}")
-                if self.machine == NO_MACHINE:
-                    raise ToolFailed(f"the script {self.script} created no machine")
-            for command in self.setup:
-                self.run(command)
-            if self.machine == NO_MACHINE:
-                raise ToolFailed("the setup commands created no machine (mach create)")
+        if self.name is not None and self.machine != self.name:
+            try:
+                self.run(f'mach set "{self.name}"')
+            except ToolFailed:
+                pass  # no such machine yet: created below
+        if self.machine == NO_MACHINE or (self.name is not None and self.machine != self.name):
+            self._create()
         return self
+
+    def _create(self) -> None:
+        host, port = self.address
+        wanted = f"the machine '{self.name}'" if self.name else "a machine"
+        if not self.script and not self.setup:
+            raise ToolFailed(f"Renode at {host}:{port} lacks {wanted}, and the profile names no script or setup")
+        before = self.machine
+        if self.script:
+            self.run(f"include {self.script}")
+        for command in self.setup:
+            self.run(command)
+        if self.machine in (NO_MACHINE, before) or (self.name is not None and self.machine != self.name):
+            raise ToolFailed(
+                f"the profile's script and setup should create {wanted}; Renode's current machine is "
+                f"'{self.machine}'",
+                hint="name the machine the setup creates (mach create \"...\") in the profile's 'machine'",
+            )
 
     def __exit__(self, *exc: object) -> None:
         if self.sock is not None:

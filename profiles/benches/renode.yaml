@@ -1,8 +1,10 @@
 # Renode bench: a running Renode reached over TCP (decision 0002). RENODE_HOST is where it
 # runs (e.g. the bench host's renode service); the UART ports are the socket terminals that
-# the target's setup creates.
+# the targets' setups create, one set of ports per target, since targets share one Renode:
+# uart for zephyr-shell-renode, uart-con and uart-api for dummy-firmware-renode.
 bench: renode
 resources:
   sim:      { type: simulator, backend: renode, host: "${RENODE_HOST:-127.0.0.1}", port: "${RENODE_MONITOR_PORT:-1234}" }
   uart:     { type: serial_port, path: "socket://${RENODE_HOST:-127.0.0.1}:${RENODE_UART_PORT:-3456}" }
-  uart-api: { type: serial_port, path: "socket://${RENODE_HOST:-127.0.0.1}:${RENODE_API_PORT:-3457}" }
+  uart-con: { type: serial_port, path: "socket://${RENODE_HOST:-127.0.0.1}:${RENODE_CON_PORT:-3457}" }
+  uart-api: { type: serial_port, path: "socket://${RENODE_HOST:-127.0.0.1}:${RENODE_API_PORT:-3458}" }
