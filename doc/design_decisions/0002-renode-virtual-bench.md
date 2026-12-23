@@ -165,6 +165,25 @@ and error replies. About 18 s from a fresh Renode, 7 s on an existing machine. F
   seconds (translation warms up), then close to real time. Tests wait for device-timed things
   (events) with a deadline, not a fixed sleep.
 
+**Stage 2, step 2: REST over Ethernet (2026-12-23):** the firmware answers the dummy device's
+REST API with Zephyr's HTTP server on 192.0.2.1:80; Renode connects its MAC through a switch to
+the host's TAP device `tap0` (192.0.2.2/24), and the bench reaches it through a port forward on
+Renode's host (`dut-net`, `renode:8080` in the bench-host). The A/B scenario now also covers REST:
+the operations, health, and the error replies for invalid modes and unknown paths and methods,
+with the same results on both targets (3 of 3 runs, about 32 s with the shell module test).
+Found on the way:
+
+- Renode 1.16.1's Synopsys Ethernet MAC model raises its interrupt after the DMA is started even
+  while no DMA interrupt is enabled. Zephyr's STM32 driver (HAL API V2) starts the DMA before it
+  enables the interrupts, so its ISR finds no cause to clear and runs forever; virtual time
+  nearly stops. Zephyr's own `echo_server` hangs the same way. The machine's setup adds a
+  watchpoint hook on MACSR, which the ISR reads first, that lowers the line unless an enabled
+  DMA status bit is pending. Worth reporting to Renode.
+- The firmware's and the simulator's REST errors differ in two places the scenario leaves out:
+  for a body that isn't JSON the simulator returns Python's parser message, and it doesn't
+  answer an unknown POST when the client asks for `Connection: close` (urllib does).
+- Zephyr's HTTP server sends every dynamic response chunked, a 204 too; clients don't mind.
+
 ## Next step
 
 Two spikes, then decide: accepted or not.
