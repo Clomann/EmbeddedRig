@@ -72,6 +72,36 @@ Renode has its own GDB server ([0002](0002-renode-virtual-bench.md)). The tool's
 speaks plain GDB protocol, so it may work against Renode too. Unverified: it may send
 OpenOCD-specific `monitor` commands that Renode doesn't know.
 
+## Spike results
+
+**Against Renode (2026-12-23):** embedded-debugger-mcp v0.4.0 (`b6d4d8b`, built from source:
+12 minutes, a 22 MB binary; MCP over stdio through rmcp 0.3.2) with `backend: openocd` against
+Renode 1.16.1's GDB server, on the dummy firmware v0.1.1 (machine from its release script). An
+MCP client called each tool; Renode's instruction counter and the firmware's console were the
+ground truth.
+
+| Works | Doesn't work |
+|---|---|
+| `connect` | `run`: it sends `monitor resume`, which Renode doesn't know; Renode prints the error and answers `OK`, so the tool reports success while the core stays stopped |
+| `read_memory`: the vector table matches the ELF | `reset`: `monitor reset run`, refused (`E9999`) or without effect |
+| `write_memory`, and with `security.allow_memory_write = false` it is refused | Registers: `monitor reg pc` makes Renode list all registers, and the tool takes the first value, **r0**, as PC, SP and LR alike, without an error. `get_status`, `halt`, `step`, `diagnose_fault` and `unwind_exception` report that wrong PC |
+| `set_breakpoint` and `clear_breakpoint` (accepted, not tried for a hit) | Leaving the board running: attaching stops the core (also with `halt_after_connect: false`), and neither `run` nor `disconnect` starts it again |
+| `diagnose_fault`'s fault registers (read as memory) | |
+
+Plain GDB packets work with Renode: `c` resumed the core and the console answered again; `^C`
+stopped it. The tool only uses OpenOCD's own `monitor` commands for execution control and
+registers, so **Renode can't stand in for the OpenOCD path**; on a real OpenOCD these commands
+exist and print what the tool parses (`pc (/32): 0x...`). Two findings hold either way:
+
+- **Memory writes are allowed by default** (`allow_memory_write = true` in its config). Our
+  configuration has to turn them off, as the Safety section assumes.
+- Failures can look like success: an unknown `monitor` command still ends in `OK`, and a register
+  is parsed from whatever text comes back. Check the state yourself before trusting a result.
+
+A small upstream change would make it work with any GDB server (Renode, QEMU, J-Link's,
+pyOCD's): registers through `g`/`p`, `run` through `c`, `halt` through `^C`, and `c` before
+detaching. It's MIT, so a fork is possible too.
+
 ## Next step
 
 A spike on the bench, with the user's OK since attaching halts the core:
@@ -81,5 +111,6 @@ dummy device has no GDB server, so it can't stand in here; Renode could, once 00
 decide: accepted or not.
 
 The maintainer has decided that EmbeddedMCP gets no debug tools of its own, whatever the spike
-shows. If embedded-debugger-mcp fails it, we look for another debugger MCP server. The spike runs
-first against Renode's GDB server (the `zephyr-shell-renode` target), which can't harm the board.
+shows. If embedded-debugger-mcp fails it, we look for another debugger MCP server. The spike
+against Renode is done (above); the one on the real board's OpenOCD is still open, and so is the
+choice between that and an upstream change for plain GDB servers.
