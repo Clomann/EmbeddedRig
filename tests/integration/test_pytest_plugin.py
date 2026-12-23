@@ -30,9 +30,9 @@ def test_bench_suite_runs_against_the_target(env, state_dir, tmp_path):
     run = run_suite(env, "--embedmcp-target", "dummy-device", "--embedmcp-profiles", str(REPO_PROFILES),
                     "--embedmcp-image", str(image), "--embedmcp-baseline", str(baseline))
     assert run.returncode == 0, run.stdout[-3000:]
-    assert "4 passed" in run.stdout
+    assert "6 passed" in run.stdout  # one test runs per interface
 
     # without a target the suite skips, and says why
     run = run_suite(env)
     assert run.returncode == 0, run.stdout[-3000:]
-    assert "4 skipped" in run.stdout and "no target under test" in run.stdout
+    assert "5 skipped" in run.stdout and "no target under test" in run.stdout

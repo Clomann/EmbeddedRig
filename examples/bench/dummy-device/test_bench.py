@@ -22,6 +22,17 @@ def test_device_answers(target):
     assert target.call("get_status")["mode"] == "idle"
 
 
+@pytest.mark.embedmcp_ops("set_mode", "get_status")
+def test_mode_round_trip(target, via):
+    """Runs once per interface that binds both operations (REST and the serial test API)."""
+    try:
+        target.call("set_mode", via=via, mode="measure")
+        assert target.call("get_status", via=via)["mode"] == "measure"
+    finally:
+        target.call("set_mode", via=via, mode="idle")  # updates are refused while measuring
+    assert target.call("get_status", via=via)["mode"] == "idle"
+
+
 def test_update_to_image_and_back(target, image, baseline_image):
     """A/B: update to the image under test, then back to the baseline."""
     to = target.update(image)

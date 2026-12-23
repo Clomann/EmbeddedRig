@@ -1,4 +1,4 @@
-"""Fixtures: embedmcp_lab, target, image, baseline_image.
+"""Fixtures: embedmcp_lab, target, image, baseline_image, and ``via`` (see ``plugin``).
 
 ``target`` is the target under test as a ``BenchTarget``: each method runs one operation of
 the core (as the MCP tools do) and returns its data, or raises ``OperationFailed``, an
@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -100,12 +99,22 @@ def _option(request: pytest.FixtureRequest, name: str) -> str | None:
     return request.config.getoption(f"--embedmcp-{name}")
 
 
+LAB_KEY = pytest.StashKey[Lab]()
+
+
+def session_lab(config: pytest.Config) -> Lab:
+    """The session's Lab on the profiles root, made on first use (collection may need it);
+    the plugin closes it, releasing its leases, when the session ends."""
+    if LAB_KEY not in config.stash:
+        root = Path(config.getoption("--embedmcp-profiles") or "profiles")
+        config.stash[LAB_KEY] = Lab(root, holder=f"pytest:{os.getpid()}")
+    return config.stash[LAB_KEY]
+
+
 @pytest.fixture(scope="session")
-def embedmcp_lab(request: pytest.FixtureRequest) -> Iterator[Lab]:
-    """A Lab on the profiles root; it releases its leases when the session ends."""
-    lab = Lab(Path(_option(request, "profiles") or "profiles"), holder=f"pytest:{os.getpid()}")
-    yield lab
-    lab.close()
+def embedmcp_lab(request: pytest.FixtureRequest) -> Lab:
+    """The session's Lab on the profiles root; it releases its leases when the session ends."""
+    return session_lab(request.config)
 
 
 @pytest.fixture(scope="session")
@@ -115,6 +124,13 @@ def target(request: pytest.FixtureRequest, embedmcp_lab: Lab) -> BenchTarget:
     if not name:
         pytest.skip("no target under test (--embedmcp-target or EMBEDMCP_TARGET)")
     return BenchTarget(embedmcp_lab, name)
+
+
+@pytest.fixture
+def via(request: pytest.FixtureRequest) -> str | None:
+    """The device interface this run of the test uses; the plugin runs a test that takes it once
+    per interface of the target (narrowed by ``@pytest.mark.embedmcp_ops``)."""
+    return getattr(request, "param", None)
 
 
 @pytest.fixture(scope="session")

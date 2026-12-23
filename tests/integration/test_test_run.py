@@ -24,8 +24,10 @@ def test_suite_passes(mcp, tmp_path):
     result = mcp("test_run", target=TARGET, **images(tmp_path, build_image("2.0.0")))
     assert result["ok"], result["summary"]
     data = result["data"]
-    assert (data["passed"], data["failed"], data["error"], data["skipped"]) == (4, 0, 0, 0)
+    assert (data["passed"], data["failed"], data["error"], data["skipped"]) == (6, 0, 0, 0)
     assert data["tests"][0]["name"] == "test_device_answers"
+    names = {t["name"] for t in data["tests"]}
+    assert {"test_mode_round_trip[rest]", "test_mode_round_trip[test_api]"} <= names  # one run per interface
     junit = next(a for a in result["artifacts"] if a["name"] == "junit")
     assert Path(urlparse(junit["uri"]).path).is_file()
 
@@ -39,7 +41,7 @@ def test_suite_reports_failures(mcp, tmp_path):
     corrupt[len(corrupt) // 2] ^= 0xFF  # not the last byte, which the suite flips itself
     result = mcp("test_run", target=TARGET, **images(tmp_path, bytes(corrupt)))
     assert result["ok"], result["summary"]
-    assert (result["data"]["passed"], result["data"]["failed"]) == (3, 1)
+    assert (result["data"]["passed"], result["data"]["failed"]) == (5, 1)
     assert "failed: test_update_to_image_and_back" in result["summary"]
     failed = next(t for t in result["data"]["tests"] if t["outcome"] == "failed")
     assert "update failed in verify" in failed["message"]

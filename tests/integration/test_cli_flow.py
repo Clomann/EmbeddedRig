@@ -72,6 +72,6 @@ def test_test_command_fails_when_a_test_fails(cli, tmp_path):
     baseline.write_bytes(build_image("0.9.0"))
 
     code, out = cli("test", "dummy-device", "--image", str(good), "--baseline", str(baseline))
-    assert code == 0 and "4 passed" in out, out
+    assert code == 0 and "6 passed" in out, out
     code, out = cli("test", "dummy-device", "--image", str(corrupt), "--baseline", str(baseline))
     assert code == 1 and "1 failed" in out, out

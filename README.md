@@ -71,7 +71,9 @@ operation; a failed one raises `OperationFailed`). A target profile lists them u
 `embedmcp test` and the MCP tool `test_run` run one in its own pytest process and report each
 test from its JUnit XML. `examples/bench/dummy-device` is one for the dummy device; run
 directly, it takes `--embedmcp-target`, `--embedmcp-image` and `--embedmcp-baseline` (needs
-`embedmcp[pytest]`).
+`embedmcp[pytest]`). A test that takes the `via` fixture runs once per device interface of the
+target, e.g. over REST and over the serial test API; `@pytest.mark.embedmcp_ops("set_mode",
+"get_status")` narrows that to the interfaces binding those operations.
 
 An exploratory session becomes such a test with `journal_export` (MCP) or `embedmcp
 journal-export TARGET` (CLI): the journaled operations on the target, optionally after a
