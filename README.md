@@ -88,7 +88,10 @@ session holds the target. `--json` prints the full result.
 `embedmcp hold TARGET -- COMMAND ...` keeps the lease while another tool works on the target
 outside EmbeddedMCP, such as a debugger on the GDB port. The command gets the terminal's stdin
 and stdout, so an MCP server over stdio can be started through it; `hold` prints nothing
-itself unless it fails, and exits with the command's exit code.
+itself unless it fails, and exits with the command's exit code. Where that debugger connects
+comes from the target profile: `gdb: { resource: probe, port: 3333, elf: image_elf }` makes
+`target_describe` report the GDB server's address (the resource's host) and the ELF (a build
+artifact or a path) with whether it exists.
 
 A serial port's `path` may also be a URL such as `socket://host:port`: a simulator's UART or
 an RTT server.

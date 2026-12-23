@@ -178,6 +178,9 @@ class Lab:
         warnings = [f"config: {p}" for p in t.problems]
         warnings += [f"capability '{k}': {c['problem']}" for k, c in caps.items() if c.get("problem")]
         warnings += [f"interface '{k}': {i['problem']}" for k, i in ifaces.items() if i.get("problem")]
+        gdb = self._describe_gdb(t) if t.profile.gdb else None
+        if gdb and gdb.get("problem"):
+            warnings.append(f"gdb: {gdb['problem']}")
 
         n_caps = sum(1 for c in caps.values() if c["selected"])
         n_ifaces = sum(1 for i in ifaces.values() if i["usable"])
@@ -196,6 +199,7 @@ class Lab:
                 for k, a in t.profile.actions.items()
             },
             "signals": t.profile.wiring,
+            "gdb": gdb,
             "lease": self._lease_info(t.name),
         }
         summary = (
@@ -1103,6 +1107,39 @@ class Lab:
             config=config,
             resource_type=resource.type if resource else None,
         )
+
+    def _describe_gdb(self, t: Target) -> dict[str, Any]:
+        """The GDB server's address and the ELF, for an external debugger (no lease needed)."""
+        spec = t.profile.gdb
+        assert spec is not None
+        name, resource = t.resource(spec.resource)
+        host = resource.model_dump().get("host") if resource else None
+        out: dict[str, Any] = {
+            "resource": name,
+            "address": f"{host}:{spec.port}" if host else None,
+            "elf": None,
+            "elf_exists": False,
+        }
+        if resource is None:
+            out["problem"] = f"no bench resource '{name}'"
+        elif not host:
+            out["problem"] = f"bench resource '{name}' has no host"
+        if spec.elf:
+            path = self._artifact_path(t, spec.elf) or Path(spec.elf).expanduser()
+            out["elf"], out["elf_exists"] = str(path), path.is_file()
+        return out
+
+    def _artifact_path(self, t: Target, key: str) -> Path | None:
+        """Where artifact ``key`` is: from this process's last build, else as the build
+        capability declares it (``artifacts`` under ``cwd``)."""
+        rt = self._runtimes.get(t.name)
+        if rt is not None and key in rt.artifacts:
+            return rt.artifacts[key]
+        build = t.profile.capabilities.get("build")
+        declared = (build.params.get("artifacts") or {}) if build else {}
+        if key not in declared:
+            return None
+        return Path(str(build.params.get("cwd") or ".")).expanduser().resolve() / str(declared[key])
 
     def _describe_interface(self, t: Target, name: str) -> dict[str, Any]:
         spec = t.profile.interfaces[name]

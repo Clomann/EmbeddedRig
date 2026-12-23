@@ -78,6 +78,17 @@ class TestSuiteSpec(BaseModel):
     timeout_s: float = 1800.0
 
 
+class GdbSpec(BaseModel):
+    """Where an external debugger finds the target: the GDB server on a bench resource's host
+    (e.g. OpenOCD's or Renode's) and the ELF with the symbols, as a build artifact name or a
+    path. EmbeddedMCP only reports them (``target_describe``); ``embedmcp hold`` keeps the lease
+    while the debugger works."""
+
+    resource: str
+    port: int = 3333
+    elf: str | None = None
+
+
 class TargetProfile(BaseModel):
     target: str
     description: str = ""
@@ -93,6 +104,7 @@ class TargetProfile(BaseModel):
     actions: dict[str, ActionSpec] = Field(default_factory=dict)
     safety: dict[str, Any] = Field(default_factory=dict)
     tests: dict[str, TestSuiteSpec] = Field(default_factory=dict)  # suite name -> spec
+    gdb: GdbSpec | None = None
 
     @model_validator(mode="before")
     @classmethod

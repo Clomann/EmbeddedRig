@@ -13,5 +13,9 @@ capabilities:
     setup:                        # this image's shell is on lpuart1
       - emulation CreateServerSocketTerminal ${RENODE_UART_PORT:-3456} "uart" false
       - connector Connect sysbus.lpuart1 uart
+      - machine StartGdbServer ${RENODE_GDB_PORT:-3333}
   reset:   { via: flash }
   console: { driver: serial_console, resource: uart, eol: "\r\n" }
+
+# For an external debugger (target_describe reports it): Renode's GDB server for this machine.
+gdb: { resource: sim, port: "${RENODE_GDB_PORT:-3333}" }

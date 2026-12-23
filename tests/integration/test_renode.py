@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+import socket
 import tempfile
 import urllib.request
 from pathlib import Path
@@ -83,6 +85,19 @@ def test_flash_reset_and_shell_over_renode(renode_lab, image):
     assert lab.reset(TARGET, "halt").ok
     assert lab.console_send(TARGET, "kernel version").ok
     assert not lab.console_expect(TARGET, r"Zephyr version", 1.5).ok
+    assert lab.reset(TARGET, "hard").ok
+    _shell(lab, "kernel version", VERSION)
+
+    # an external debugger finds Renode's GDB server where target_describe says, and it answers
+    gdb = lab.describe_target(TARGET).data["gdb"]
+    host, port = gdb["address"].rsplit(":", 1)
+    with socket.create_connection((host, int(port)), timeout=5) as s:
+        s.sendall(b"+$?#3f")  # why did the target stop
+        reply = b""
+        while not re.search(rb"\$[^#]*#[0-9a-f]{2}", reply):
+            reply += s.recv(1024)
+        assert re.search(rb"\$[ST][0-9a-f]{2}", reply), reply
+        s.sendall(b"+$D#44")  # detach
     assert lab.reset(TARGET, "hard").ok
     _shell(lab, "kernel version", VERSION)
 
