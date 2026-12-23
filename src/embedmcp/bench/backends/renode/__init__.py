@@ -26,11 +26,15 @@ Profile parameters::
     # bench resource
     sim: { type: simulator, backend: renode, host: renode, port: 1234 }
 
-**Flash** pauses the emulation, sets ``$bin`` to the image, defines the ``reset`` macro to load
-it, loads it, resets the machine and starts it, so the image also comes back after every later
-reset, including one the firmware requests itself. Images are ELF files that
-Renode reads at the same path (a shared volume, as for OpenOCD). There is no verify (the
-loaded image is the file) and no erase.
+**Flash** pauses the emulation, sets ``$bin`` to the image, loads it, resets the machine and
+starts it. Images are files that Renode reads at the same path (a shared volume, as for
+OpenOCD): an ELF file, or an Intel HEX file such as a bootloader merged with an application.
+An ELF file is loaded again on every later reset, including one the firmware requests itself
+(the ``reset`` macro), since Renode sets up the CPU from it. A HEX file is written once, like a
+real flash that keeps its content across resets, so what the firmware writes to its flash (an
+update its bootloader installs) survives them; the machine then has to boot from its flash on
+its own, e.g. with the flash mapped where the CPU reads its vector table after a reset. There is
+no verify (the loaded image is the file) and no erase.
 
 **Reset**: ``hard`` and ``soft`` reset the machine and keep it running; ``halt`` leaves it
 paused until the next flash or reset.
@@ -60,6 +64,7 @@ from embedmcp.core.errors import (
 from embedmcp.core.host import HostContext
 
 MONITOR_PORT = 1234
+LOADERS = {".elf": "LoadELF", ".hex": "LoadHEX"}  # by file suffix
 NO_MACHINE = "monitor"  # the prompt's name while no machine is selected
 
 
@@ -105,16 +110,18 @@ class RenodeBackend(Backend, Flasher, Resetter):
     def flash(self, image: Path, *, erase: bool = False, verify: bool = True) -> FlashReport:
         if erase:
             raise NotSupported("a simulated flash has nothing to erase; flash the image instead")
-        if image.suffix.lower() != ".elf":
-            raise InvalidArgument(f"renode loads ELF images; {image.name} is not one")
+        loader = LOADERS.get(image.suffix.lower())
+        if loader is None:
+            raise InvalidArgument(f"renode loads ELF and HEX images; {image.name} is neither")
         if any(c.isspace() for c in str(image)):
             raise InvalidArgument(f"renode cannot load a path with spaces: {image}")
         started = time.monotonic()
         with self._monitor() as mon:
             mon.run("pause")
             mon.run(f"$bin=@{image}")
-            mon.run('macro reset "sysbus LoadELF $bin"')  # every later reset reloads the image
-            mon.run("sysbus LoadELF $bin")
+            # every later reset reloads an ELF image; a HEX image stays in flash as written
+            mon.run(f'macro reset "{"sysbus LoadELF $bin" if loader == "LoadELF" else ""}"')
+            mon.run(f"sysbus {loader} $bin")
             mon.run("machine Reset")
             mon.run("start")
         size = image.stat().st_size if image.exists() else 0

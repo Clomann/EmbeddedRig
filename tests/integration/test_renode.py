@@ -106,7 +106,7 @@ def test_flash_reset_and_shell_over_renode(renode_lab, image):
     assert lab.reset(TARGET, "hard").ok
     _shell(lab, "kernel version", VERSION)
 
-    # only ELF images
+    # only ELF and HEX images
     bin_image = image.with_suffix(".bin")
     bin_image.write_bytes(b"\0" * 16)
     refused = lab.flash(TARGET, image=str(bin_image))
