@@ -3,12 +3,10 @@ whose endpoints are shaped like the CAN sniffer's. Before/after A/B, and the way
 
 from __future__ import annotations
 
-import socket
-import threading
 import time
 
 import anyio
-from helpers import REPO_PROFILES
+from helpers import REPO_PROFILES, Proxy
 from mcp import Client
 
 from embedmcp.core.lab import Lab
@@ -136,46 +134,3 @@ def test_connection_drops_during_upload(sim, env, tmp_path):
         lab.close()
         proxy.close()
 
-
-class Proxy:
-    """TCP proxy to a local port, standing in for a poor link: it cuts a connection once the
-    client sent more than ``limit`` bytes on it, and waits ``delay_s`` per KiB the client sends."""
-
-    def __init__(self, port: int, limit: int | None = None, delay_s: float = 0.0) -> None:
-        self.target, self.limit, self.delay_s = port, limit, delay_s
-        self.server = socket.create_server(("127.0.0.1", 0))
-        self.port = self.server.getsockname()[1]
-        threading.Thread(target=self._accept, daemon=True).start()
-
-    def _accept(self) -> None:
-        while True:
-            try:
-                client, _ = self.server.accept()
-            except OSError:
-                return
-            upstream = socket.create_connection(("127.0.0.1", self.target))
-            threading.Thread(target=self._pump, args=(client, upstream, self.limit, self.delay_s), daemon=True).start()
-            threading.Thread(target=self._pump, args=(upstream, client, None, 0.0), daemon=True).start()
-
-    @staticmethod
-    def _pump(src: socket.socket, dst: socket.socket, limit: int | None, delay_s: float) -> None:
-        sent = 0
-        try:
-            while data := src.recv(1024):
-                if limit is not None and sent + len(data) > limit:
-                    dst.sendall(data[: limit - sent])
-                    break
-                dst.sendall(data)
-                sent += len(data)
-                time.sleep(delay_s)
-        except OSError:
-            pass
-        for s in (src, dst):
-            try:
-                s.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            s.close()
-
-    def close(self) -> None:
-        self.server.close()
