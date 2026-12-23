@@ -33,6 +33,7 @@ NOT_DEVICE_RESULTS = frozenset(
         "target_busy",
         "resource_unavailable",
         "tool_failed",
+        "safety_refused",
         "error",
     }
 )

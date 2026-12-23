@@ -85,6 +85,10 @@ call itself (busy target, bad arguments), `hold` and `test_run` are left out, an
 Each command leases the target while it runs; it fails with `target_busy` while an MCP
 session holds the target. `--json` prints the full result.
 
+Dangerous steps, such as erasing the whole flash (`flash --erase`), need the target profile's
+`safety.allow` and a confirmation: `--yes` in the CLI, `confirm` in MCP. The MCP `flash` tool
+asks the user itself when the client supports elicitation.
+
 `embedmcp hold TARGET -- COMMAND ...` keeps the lease while another tool works on the target
 outside EmbeddedMCP, such as a debugger on the GDB port. The command gets the terminal's stdin
 and stdout, so an MCP server over stdio can be started through it; `hold` prints nothing

@@ -371,16 +371,16 @@ class Lab:
         image: str | None = None,
         erase: bool = False,
         verify: bool = True,
+        confirm: bool = False,
         *,
         progress: Progress | None = None,
     ) -> Result:
-        """Program an image: an artifact name, a path, or (default) the last build's image."""
+        """Program an image: an artifact name, a path, or (default) the last build's image.
+        ``erase`` wipes the whole flash first: the profile must allow it, and ``confirm`` must
+        be true."""
         rt = self._runtime(name)
-        if erase and "flash.erase_all" not in (rt.target.profile.safety.get("allow") or []):
-            raise SafetyRefused(
-                f"{name}: erasing the whole flash is not allowed by the target profile",
-                hint="add 'flash.erase_all' to safety.allow in the target profile",
-            )
+        if erase:
+            _check_dangerous(rt.target, "flash.erase_all", "erasing the whole flash", confirm)
         path = self._resolve_image(rt, image)
         rt.state = None
         flasher = self._capability(rt, "flash")
@@ -1198,6 +1198,24 @@ def _file_artifact(name: str, path: Path) -> Artifact:
 
 def _skipped(result: Result) -> bool:
     return bool(result.ok and isinstance(result.data, dict) and result.data.get("skipped"))
+
+
+def _check_dangerous(t: Target, operation: str, what: str, confirm: bool) -> None:
+    """A dangerous operation needs the target profile's ``safety.allow`` and an explicit
+    confirmation (an argument, or a front end asking the user)."""
+    if operation not in (t.profile.safety.get("allow") or []):
+        raise SafetyRefused(
+            f"{t.name}: {what} is not allowed by the target profile",
+            operation=operation,
+            hint=f"add '{operation}' to safety.allow in the target profile",
+        )
+    if not confirm:
+        raise SafetyRefused(
+            f"{t.name}: {what} needs a confirmation",
+            operation=operation,
+            needs_confirmation=True,
+            hint="repeat it with confirm=true once the user agreed",
+        )
 
 
 def _journaled_signature(op: str) -> inspect.Signature | None:
