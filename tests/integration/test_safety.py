@@ -15,6 +15,7 @@ from helpers import REPO_PROFILES
 from mcp import Client, types
 
 from embedmcp.frontends.mcp_server.server import create_server
+from embedmcp.frontends.pytest_plugin import BenchTarget, OperationFailed
 
 TARGET = "dummy-device"
 
@@ -56,6 +57,10 @@ def test_erasing_needs_a_confirmation(mcp, lab, env, state_dir, profiles):
     assert refused["error"]["code"] == "safety_refused"
     assert refused["error"]["details"]["needs_confirmation"] is True
     assert mcp("flash", target=TARGET, erase=True, confirm=True)["ok"]
+
+    # a bench test sees the refusal with its hint
+    with pytest.raises(OperationFailed, match=r"\(hint: repeat it with confirm=true"):
+        BenchTarget(lab, TARGET).run("flash", erase=True)
 
     # a client that supports elicitation asks the user; a decline keeps the refusal
     result, asked = _flash_through_client(lab, "accept")

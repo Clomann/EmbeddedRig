@@ -27,7 +27,7 @@ class OperationFailed(AssertionError):
         self.result = result
         self.code: str | None = error.get("code")
         self.details: dict[str, Any] = error.get("details") or {}
-        hint = error.get("hint")
+        hint = self.details.get("hint")
         super().__init__(result.summary + (f" (hint: {hint})" if hint else ""))
 
 
