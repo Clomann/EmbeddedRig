@@ -43,12 +43,12 @@ pytestmark = pytest.mark.renode
 FIRMWARE = "dummy-firmware-renode"
 SIMULATOR = "dummy-device"
 VERSION_MARKER = rb"DUMMYFW_VERSION=([0-9A-Za-z.+-]+)"
-RELEASE = "0.1.0"  # a new release is a pin bump: version and SHA-256 from its SHA256SUMS
+RELEASE = "0.1.1"  # a new release is a pin bump: version and SHA-256 from its SHA256SUMS
 RELEASE_URL = (
     "https://github.com/Clomann/EmbeddedMCP-Renode-Dummy-Firmware/releases/download/"
     f"v{RELEASE}/dummy-firmware-{RELEASE}.elf"
 )
-RELEASE_SHA256 = "847d0b38577c1ad3738dfb609377beb573312638019b5385ee910afbe2ff110a"
+RELEASE_SHA256 = "417ec39b25b3f8b10cff4466ec77043fbc863cc5ded7d4df7cc0ff406a29071e"
 
 
 @pytest.fixture(scope="module")
