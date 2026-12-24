@@ -82,7 +82,8 @@ class GdbSpec(BaseModel):
     """Where an external debugger finds the target: the GDB server on a bench resource's host
     (e.g. OpenOCD's or Renode's) and the ELF with the symbols, as a build artifact name or a
     path. EmbeddedMCP only reports them (``target_describe``); ``embedmcp hold`` keeps the lease
-    while the debugger works."""
+    while the debugger works. A target with several cores names one per core instead
+    (``gdb: {cm7: {...}, cm4: {...}}``)."""
 
     resource: str
     port: int = 3333
@@ -104,7 +105,7 @@ class TargetProfile(BaseModel):
     actions: dict[str, ActionSpec] = Field(default_factory=dict)
     safety: dict[str, Any] = Field(default_factory=dict)
     tests: dict[str, TestSuiteSpec] = Field(default_factory=dict)  # suite name -> spec
-    gdb: GdbSpec | None = None
+    gdb: GdbSpec | dict[str, GdbSpec] | None = None  # one server, or one per core
 
     @model_validator(mode="before")
     @classmethod

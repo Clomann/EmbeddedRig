@@ -20,7 +20,7 @@ from typing import Any
 from embedmcp.bench.capabilities import CAPABILITY_INTERFACES
 from embedmcp.bench.capabilities.logic import Trigger
 from embedmcp.core.config.loader import load_profiles
-from embedmcp.core.config.models import CapabilitySpec, InterfaceSpec
+from embedmcp.core.config.models import CapabilitySpec, GdbSpec, InterfaceSpec
 from embedmcp.core.errors import (
     BuildFailed,
     ConfigError,
@@ -178,9 +178,14 @@ class Lab:
         warnings = [f"config: {p}" for p in t.problems]
         warnings += [f"capability '{k}': {c['problem']}" for k, c in caps.items() if c.get("problem")]
         warnings += [f"interface '{k}': {i['problem']}" for k, i in ifaces.items() if i.get("problem")]
-        gdb = self._describe_gdb(t) if t.profile.gdb else None
-        if gdb and gdb.get("problem"):
-            warnings.append(f"gdb: {gdb['problem']}")
+        gdb: dict[str, Any] | None = None
+        if isinstance(t.profile.gdb, GdbSpec):
+            gdb = self._describe_gdb(t, t.profile.gdb)
+            if gdb.get("problem"):
+                warnings.append(f"gdb: {gdb['problem']}")
+        elif t.profile.gdb:
+            gdb = {core: self._describe_gdb(t, spec) for core, spec in t.profile.gdb.items()}
+            warnings += [f"gdb '{core}': {d['problem']}" for core, d in gdb.items() if d.get("problem")]
 
         n_caps = sum(1 for c in caps.values() if c["selected"])
         n_ifaces = sum(1 for i in ifaces.values() if i["usable"])
@@ -1108,10 +1113,8 @@ class Lab:
             resource_type=resource.type if resource else None,
         )
 
-    def _describe_gdb(self, t: Target) -> dict[str, Any]:
+    def _describe_gdb(self, t: Target, spec: GdbSpec) -> dict[str, Any]:
         """The GDB server's address and the ELF, for an external debugger (no lease needed)."""
-        spec = t.profile.gdb
-        assert spec is not None
         name, resource = t.resource(spec.resource)
         host = resource.model_dump().get("host") if resource else None
         out: dict[str, Any] = {
