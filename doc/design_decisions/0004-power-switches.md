@@ -126,5 +126,10 @@ through `command`.
 **A real hub (2026-12-24):** a 7-port USB 2.1 hub built from two Realtek RTS5411 chips, both
 reporting per-port power switching. `embedmcp power` switched a free port off, on and through a
 3 s cycle, with uhubctl 2.5.0 in a container on the Linux bench; the port's status followed each
-time, and the port's LED went out with uhubctl's off (seen on site). Not tested yet: the port of
-a board's power cable, which waits for the home lab deploy.
+time, and the port's LED went out with uhubctl's off (seen on site). After the home lab deploy,
+`embedmcp power can-sniffer` switched port 2 of the hub's other chip, the port of the board's
+second cable, which looked like its power: uhubctl reported the port off for 5 s, but the
+board's network link and OpenOCD stayed up, so the board took no cut. Either it draws its 5 V
+from the ST-LINK's own USB port (the NUCLEO's default power jumper), or that chip reports a port
+off while VBUS stays on. To check on site: the port's LED and the board's power LED while the
+port is off, and the board's power jumper.
