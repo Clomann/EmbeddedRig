@@ -486,17 +486,17 @@ tests/
   writes and flash erase off. Checked on Renode, QEMU and both cores of the real board
   (decision 0003); upstream PRs drafted. ELF tools that need no target, through pyelftools
   (extra `elf`), checked against binutils on the dummy firmware's release: `elf_symbolize`
-  `68ec1a1`, `elf_size_report` per memory region `3a08f31`, `fault_decode` for Cortex-M dumps
-  (Zephyr's, register lines), which takes a HardFault from a log to a source line `1b4b60f`.
+  `3e5b5a4`, `elf_size_report` per memory region `c6427f2`, `fault_decode` for Cortex-M dumps
+  (Zephyr's, register lines), which takes a HardFault from a log to a source line `51ad57d`.
   Open: RTT console through OpenOCD's RTT server.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
-  `--yes` in the CLI) `d3c8df7`. Power switches (decision 0004 `fcf13a2`): a target's outlet is
+  `--yes` in the CLI) `d3c8df7`. Power switches (decision 0004 `3e89258`): a target's outlet is
   a bench resource (`power_switch`) with its own lease, switched by `power` (MCP), `embedmcp
-  power` (CLI) and `target.power` `5c27c5c` `08ad4c0`; what loses power with it (`powers`, e.g.
+  power` (CLI) and `target.power` `c5e9902` `74a4fa4`; what loses power with it (`powers`, e.g.
   a probe and a USB-UART on one cable) is closed before the cut and waited for after it
-  `f1cc1b3`. Backends: `command`, `uhubctl` for a managed USB hub's port (tested against a fake
-  uhubctl) `029f551`, `renode` (pauses; boots with the RAM cleared) `dd3fad9`. Open: the real
+  `7681b81`. Backends: `command`, `uhubctl` for a managed USB hub's port (tested against a fake
+  uhubctl) `6911995`, `renode` (pauses; boots with the RAM cleared) `24cef1b`. Open: the real
   hub, with uhubctl and USB access in the home lab; smart plugs.
 - **M8** stage 1 done: serial ports and the serial transport open URLs such as
   `socket://host:port` `4bf396a` (checked in `bench_status` `8056a82`); `renode` backend (flash,
