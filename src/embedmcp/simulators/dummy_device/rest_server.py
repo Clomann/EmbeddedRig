@@ -26,7 +26,10 @@ class RestServer:
         self._server = ThreadingHTTPServer((host, port), handler)
         self._server.daemon_threads = True
         self.host, self.port = self._server.server_address[:2]
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True, name="rest")
+        # close() waits for the server's next poll (0.5 s by default), at every stop
+        self._thread = threading.Thread(
+            target=self._server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True, name="rest"
+        )
 
     def start(self) -> None:
         self._thread.start()
