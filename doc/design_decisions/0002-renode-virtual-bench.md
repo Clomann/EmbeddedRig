@@ -242,6 +242,55 @@ keeps the image and its trailer until the copy is done, and only then are they e
   erased flash. MCUboot's recovery doesn't depend on that (it erases and copies again), but in
   Renode flash programmed without an erase goes unnoticed.
 
+**Stage 3 gate: measured (2026-12-24).** Measurements only; whether stage 3 goes ahead is
+still open. Renode 1.16.1 in Docker with the pinned release v0.2.0. On the Mac (2-core i5 from
+2017, Docker Desktop) pytest ran on macOS through the port forwards; on the lab server (4-core
+i7 from 2011) it ran in a Python container on Renode's Docker network. Ranges cover at least 3
+runs; the load average is given where it differed.
+
+| | Mac | Linux |
+|---|---|---|
+| default suite (`pytest -q`, Python simulator) | 163–175 s (load 2–3) | 143–146 s (load 1) |
+| the same after the simulator stops at once (`2ab5283`; a Mac run at load 55 left out) | 109–117 s | 105–129 s |
+| Renode up: start to monitor prompt (not counting 28–59 s of apt-get for iproute2 and socat, which a derived image saves) | 3.3–4.5 s | 3.0–4.6 s |
+| first flash on a fresh Renode, until the banner | 4.8–6.9 s | 4.4–6.9 s |
+| flash again / reset / power cycle, until the banner | 0.8–0.9 / 0.5–1.0 / 0.6–0.7 s | 0.5 / 0.4 / 0.4–0.9 s |
+| REST call / test API call (Python simulator: 1–6 ms) | 15–20 / 3–4 ms | 10–34 / 2–7 ms |
+| update, all phases (120 KB; Python simulator: 0.5 s) | 6.7–15.5 s | 7.4–15.2 s |
+| `test_dummy_firmware.py` and `test_renode.py` (7 tests) | 60–77 s (load 2–7) | 89–101 s (load 1–2) |
+| the two A/B scenarios in one pytest run, 10 runs | 19–27 s; 25–30 s with 3 busy cores | 21–56 s (load 3–7) |
+
+Boots cost little: Renode skips the time the CPU sleeps. Updates are what cost. The upload is
+bound by the flash model and by frames the Ethernet model drops while its receive ring is full,
+and the reconnect comes in steps of the REST timeout (3 s). A scenario without an update takes
+4–7 s on both hosts, one with an update 10–32 s. Today's suite runs about 10 updates and 9
+uploads that fail verify. On Linux, connects to the monitor in quick succession took 1 s at
+times (up to 6 of 20: a retransmitted SYN while Renode still frees the last client's slot), and
+the backend opens one per operation and per availability check. Docker Desktop's port forward
+hides that on the Mac. An idle Renode kept one core 70–85 % busy (Mac).
+
+Run unchanged, with `dummy-device` swapped for the firmware and a fresh flash before each test,
+9 of the 64 integration tests that use the Python simulator pass (3 of them with fake tools),
+and 11 with the version strings swapped. Six test the simulator itself. Eleven check backends
+against fake tools (probe-rs, OpenOCD, uhubctl, the Saleae server's simulated analyzer) and need
+no device. The rest need test changes (versions, the default interface, the dummy bench's
+resource names, pokes into the simulator), a second firmware version for A/B (the `build`
+variants), or what is missing: PWM and an analyzer that sees a Renode pin (signals, analyzers),
+`erase` and `matches` in the `renode` backend (safety, `ensure_state`), a GDB server in the
+firmware's machine, and a pty for the scenarios that remove or bridge one. The two A/B scenarios
+passed in all 36 runs (23 on the Mac, 13 on Linux). Seen on the way:
+
+- The lease test fails on Linux (8 of 12 runs, none of 12 on the Mac). `describe_target` reads
+  the lease after checking the backends, which takes about 1 s there because of the monitor
+  connects: longer than the test's 0.3 s idle release.
+- A flipped last byte of the signed image passes the firmware's verify: it is in the signature,
+  which only MCUboot checks. MCUboot rejects the image and boots the old one faster than the
+  reconnect polls, so `down_first` never sees the device go down and the update fails after
+  120 s. The example bench suite and `test_update.py` flip that byte.
+- The first REST request on a newly created machine timed out once (3 s, no retries).
+- On the firmware a serial reply can arrive in pieces; a test that reads it with one
+  `iface_receive` gets the first bytes only.
+
 ## Next step
 
 Two spikes, then decide: accepted or not.
