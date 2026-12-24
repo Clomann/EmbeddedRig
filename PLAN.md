@@ -482,8 +482,8 @@ tests/
   address and the ELF from the profile's `gdb` block (Renode's GDB server for the shell
   target) `ed46ff0`, one server per core for a target with several `b7500e5`. The debugger
   is embedded-debugger-mcp with a plain-GDB backend of ours, in the user's fork, a submodule
-  in `third_party/` `483955b`; the home lab builds it into the embedmcp image with memory
-  writes and flash erase off. Checked on Renode, QEMU and both cores of the real board
+  in `third_party/` `483955b`; the home lab builds it into the embedmcp image. Checked on
+  Renode, QEMU and both cores of the real board
   (decision 0003); upstream PRs drafted. ELF tools that need no target, through pyelftools
   (extra `elf`), checked against binutils on the dummy firmware's release: `elf_symbolize`
   `3e5b5a4`, `elf_size_report` per memory region `c6427f2`, `fault_decode` for Cortex-M dumps
@@ -494,10 +494,12 @@ tests/
   the lease that refuse flash, reset and power, `debug_call` for its other tools, the mode
   switch and the MCP tools `503df61`; `target.debug()` and the journal export `b0ec1cc`;
   `embedmcp debug` and `debug-mode` `173b683`; the Renode targets, checked with the real binary
-  on the dummy firmware `3249bb5`. Step 2 done: `debug_step` `9799b0b`; `debug_breakpoint` at
-  addresses or symbols of the ELF, and `debug_wait` for the hit `6be9b63`; on the firmware in
-  Renode, a REST request stops at a breakpoint on its handler `1d5ad9f`.
-  Open: RTT console through OpenOCD's RTT server.
+  on the dummy firmware `3249bb5`. Step 2 done: `debug_step` `56741d9`; `debug_breakpoint` at
+  addresses or symbols of the ELF, and `debug_wait` for the hit `2306938`; on the firmware in
+  Renode, a REST request stops at a breakpoint on its handler `b535371`.
+  Open: the CAN sniffer through EmbeddedMCP's debug tools (its profile in the home lab has
+  them; the deploy, and a read-only check on both cores with the user's OK, are still to
+  come); RTT console through OpenOCD's RTT server.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
   `--yes` in the CLI) `d3c8df7`. Power switches (decision 0004 `3e89258`): a target's outlet is

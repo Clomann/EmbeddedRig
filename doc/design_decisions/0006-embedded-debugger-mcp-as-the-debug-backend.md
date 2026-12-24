@@ -68,7 +68,7 @@ source of truth.
      - `debug_call`: any other of its tools by name, forwarded in the session (below)
      - the mode switch
   2. Then `debug_step` and `debug_breakpoint` (set, clear, list), and `debug_wait` for a hit
-     (built: `9799b0b`, `6be9b63`, checked on the firmware in Renode `1d5ad9f`). A breakpoint
+     (built: `56741d9`, `2306938`, checked on the firmware in Renode `b535371`). A breakpoint
      goes at an address or a symbol of the core's ELF: `FILE:SYMBOL` picks a static function
      that several files define (the dummy firmware has two `handler`s), as GDB's `break
      FILE:FUNCTION`, and `+OFFSET` goes into one. The session lists the breakpoints it set;
