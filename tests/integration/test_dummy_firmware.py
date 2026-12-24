@@ -8,18 +8,21 @@ A second scenario runs the firmware next to Zephyr's ``shell_module`` (``test_re
 one Renode: each target selects its own machine.
 
 Needs ``--run-renode`` and a Renode at ``RENODE_HOST`` as for ``test_renode.py``. The image is
-the firmware's pinned release (URL and SHA-256 below); ``DUMMY_FIRMWARE_ELF`` names a local build
-instead, while working on the firmware. Renode must read the image at the same path:
-``RENODE_SHARED_DIR`` names a directory both see.
+the firmware's pinned release (version and SHA-256 below): its HEX file with MCUboot and the
+application, in the machine from the same release's Renode script (the target profile). Renode
+must read the image at the same path: ``RENODE_SHARED_DIR`` names a directory both see.
 For REST, Renode's host needs the TAP device ``tap0`` (192.0.2.2/24) and a TCP port
 ``RENODE_HTTP_PORT`` (default 8080) that forwards to the firmware's 192.0.2.1:80.
 
-The update (step 3, MCUboot) runs the same scenario on both targets too. Until a release with it
-is pinned, it needs a local build and is skipped without one: ``DUMMY_FIRMWARE_HEX`` (the flash
-image, MCUboot and the application), ``DUMMY_FIRMWARE_RESC`` (that build's ``renode/dummy.resc``:
-the pinned release's machine predates MCUboot) and ``DUMMY_FIRMWARE_UPDATE`` (the signed image of
-a second build with another version). The HEX image replaces the release in the scenarios above
-as well. Use a fresh Renode: a machine that exists keeps the script it was created from.
+The update (step 3, MCUboot) runs the same scenario on both targets too, by default with the
+release's own signed image: the version stays, but the image goes the whole way, from the upload
+to MCUboot's copy. ``DUMMY_FIRMWARE_UPDATE`` names the signed image of a build with another
+version, for an update from A to B.
+
+While working on the firmware, a local build replaces the release: ``DUMMY_FIRMWARE_HEX`` (the
+flash image) with ``DUMMY_FIRMWARE_RESC`` (that build's ``renode/dummy.resc``), or
+``DUMMY_FIRMWARE_ELF`` for a build without MCUboot (no update then). Use a fresh Renode: a
+machine that exists keeps the script it was created from.
 """
 
 from __future__ import annotations
@@ -51,12 +54,13 @@ pytestmark = pytest.mark.renode
 FIRMWARE = "dummy-firmware-renode"
 SIMULATOR = "dummy-device"
 VERSION_MARKER = rb"DUMMYFW_VERSION=([0-9A-Za-z.+-]+)"
-RELEASE = "0.1.1"  # a new release is a pin bump: version and SHA-256 from its SHA256SUMS
-RELEASE_URL = (
-    "https://github.com/Clomann/EmbeddedMCP-Renode-Dummy-Firmware/releases/download/"
-    f"v{RELEASE}/dummy-firmware-{RELEASE}.elf"
-)
-RELEASE_SHA256 = "417ec39b25b3f8b10cff4466ec77043fbc863cc5ded7d4df7cc0ff406a29071e"
+RELEASE = "0.2.0"  # a new release is a pin bump: version and SHA-256s from its SHA256SUMS,
+# and the Renode script's URL in the target profile
+RELEASE_URL = "https://github.com/Clomann/EmbeddedMCP-Renode-Dummy-Firmware/releases/download/v{version}/{name}"
+RELEASE_SHA256 = {
+    "hex": "d19c983f8447de0ba9f89b8c87a1bb0b50ca1e489e14d405d2e505118a3af77e",  # flash image
+    "signed.bin": "801e554f92d31ca744deadf278d39dedc925055f853c3671219ac7a8c10dab49",  # update image
+}
 
 
 def _shared(name: str, source: str | None = None) -> Path:
@@ -64,6 +68,19 @@ def _shared(name: str, source: str | None = None) -> Path:
     path = Path(os.environ.get("RENODE_SHARED_DIR") or tempfile.gettempdir()) / name
     if source is not None and Path(source).resolve() != path.resolve():
         shutil.copyfile(source, path)
+    return path
+
+
+def _release(kind: str) -> Path:
+    """The pinned release's file of ``kind`` (``hex``, ``signed.bin``), in the directory Renode
+    shares; downloaded once and checked against its SHA-256."""
+    name = f"dummy-firmware-{RELEASE}.{kind}"
+    path = _shared(name)
+    if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != RELEASE_SHA256[kind]:
+        with urllib.request.urlopen(RELEASE_URL.format(version=RELEASE, name=name), timeout=60) as response:
+            data = response.read()
+        assert hashlib.sha256(data).hexdigest() == RELEASE_SHA256[kind], "the pinned release changed"
+        path.write_bytes(data)
     return path
 
 
@@ -83,20 +100,14 @@ def _version_of(data: bytes) -> str:
 
 @pytest.fixture(scope="module")
 def firmware_image() -> Path:
-    """The pinned release (or the local build in ``DUMMY_FIRMWARE_HEX`` or
-    ``DUMMY_FIRMWARE_ELF``), in the directory Renode shares; the release is downloaded once."""
+    """The pinned release's HEX image (or the local build in ``DUMMY_FIRMWARE_HEX`` or
+    ``DUMMY_FIRMWARE_ELF``), in the directory Renode shares."""
     if source := os.environ.get("DUMMY_FIRMWARE_HEX"):
         assert os.environ.get("DUMMY_FIRMWARE_RESC"), "a HEX image needs its machine: DUMMY_FIRMWARE_RESC"
         return _shared("dummy-firmware.hex", source)
     if source := os.environ.get("DUMMY_FIRMWARE_ELF"):
         return _shared("dummy-firmware.elf", source)
-    path = _shared(f"dummy-firmware-{RELEASE}.elf")
-    if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != RELEASE_SHA256:
-        with urllib.request.urlopen(RELEASE_URL, timeout=60) as response:
-            data = response.read()
-        assert hashlib.sha256(data).hexdigest() == RELEASE_SHA256, "the pinned release changed"
-        path.write_bytes(data)
-    return path
+    return _release("hex")
 
 
 @pytest.fixture(scope="module")
@@ -250,12 +261,12 @@ def test_firmware_and_simulator_agree(firmware_lab, firmware_url, simulator_lab,
 
 @pytest.fixture
 def update_image() -> Path:
-    """The signed image of a second local build (step 3) to update to."""
-    source = os.environ.get("DUMMY_FIRMWARE_UPDATE")
-    if not (source and os.environ.get("DUMMY_FIRMWARE_HEX")):
-        pytest.skip("the update needs a local step-3 build until its release is pinned: "
-                    "DUMMY_FIRMWARE_HEX, DUMMY_FIRMWARE_RESC and DUMMY_FIRMWARE_UPDATE")
-    return Path(source)
+    """The signed image to update to: ``DUMMY_FIRMWARE_UPDATE``, else the pinned release's own."""
+    if os.environ.get("DUMMY_FIRMWARE_ELF"):
+        pytest.skip("DUMMY_FIRMWARE_ELF is a build without MCUboot: no update")
+    if source := os.environ.get("DUMMY_FIRMWARE_UPDATE"):
+        return Path(source)
+    return _release("signed.bin")
 
 
 def _failure(result) -> tuple[str, str, str]:
@@ -297,8 +308,7 @@ def update_scenario(lab: Lab, target: str, image: Path, tmp: Path) -> dict[str, 
 
 
 def test_update_on_firmware_and_simulator_agree(firmware_lab, update_image, simulator_lab, version, tmp_path):
-    new = _version_of(update_image.read_bytes())
-    assert new != version, "the update image must have another version than the flash image"
+    new = _version_of(update_image.read_bytes())  # the flash image's own version by default
     simulator_image = tmp_path / "simulator-update.bin"
     simulator_image.write_bytes(build_image(new))
     firmware = update_scenario(firmware_lab, FIRMWARE, update_image, tmp_path)

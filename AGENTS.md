@@ -70,9 +70,9 @@ them all.
   validation, parsers); use the mocks in `embedmcp.testing`. Don't mirror every module.
 - `tests/hardware/` is marked `hardware` and skipped by default. Tests that need a running Renode
   are marked `renode` (`RENODE_HOST`, `RENODE_SHARED_DIR`) and skipped by default too;
-  `test_dummy_firmware.py` downloads the dummy firmware's pinned release (or takes a local
-  build from `DUMMY_FIRMWARE_ELF`); its update scenario needs a local MCUboot build until such a
-  release is pinned (`DUMMY_FIRMWARE_HEX`, `DUMMY_FIRMWARE_RESC`, `DUMMY_FIRMWARE_UPDATE`).
+  `test_dummy_firmware.py` downloads the dummy firmware's pinned release, or takes a local
+  build (`DUMMY_FIRMWARE_HEX` with `DUMMY_FIRMWARE_RESC`; `DUMMY_FIRMWARE_UPDATE` for an update
+  to another version).
 
 ## Commits
 
