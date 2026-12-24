@@ -14,6 +14,7 @@ import time
 import zlib
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +63,8 @@ _CAPABILITY_GROUPS = {"update": "updaters"}
 _IMAGE_ARTIFACTS = ("image", "image_bin", "hex", "elf")
 _LOG_TAIL_LINES = 30
 _MAX_CAPTURE_S = 60.0
+_POWER_ACTIONS = ("on", "off", "cycle")
+_MAX_OFF_S = 600.0
 
 
 def _guarded(fn: Callable[..., Result]) -> Callable[..., Result]:
@@ -415,6 +418,39 @@ class Lab:
         return Result.success(
             f"{name}: {kind} reset", {"kind": kind, "console_cursor": rt.console_mark}, warnings=warnings
         )
+
+    @_target_op
+    def power(self, name: str, action: str, off_time: float = 1.0, *, progress: Progress | None = None) -> Result:
+        """Switch the target's power through its outlet (the ``power`` capability): ``on``,
+        ``off``, or ``cycle`` (off, ``off_time`` seconds, on). Reports the outlet's state
+        when its switch can tell. Not gated: cutting the power is a normal step on a bench."""
+        if action not in _POWER_ACTIONS:
+            raise InvalidArgument(f"unknown power action '{action}'", available=list(_POWER_ACTIONS))
+        if not 0 <= off_time <= _MAX_OFF_S:
+            raise InvalidArgument(f"off_time must be between 0 and {_MAX_OFF_S:g} s")
+        rt = self._runtime(name)
+        switch = self._capability(rt, "power")
+        rt.state = None
+        warnings = self._mark_console(rt) if action != "off" else []
+        started = time.monotonic()
+        with heartbeat(progress, f"{name}: power {action}", interval=self.progress_interval):
+            if action == "cycle":
+                switch.cycle(off_time)
+            else:
+                switch.set(action == "on")
+        took = time.monotonic() - started
+        state = switch.state()
+        if state is not None and state != (action != "off"):
+            warnings.append(f"the switch reports the outlet {'on' if state else 'off'} after '{action}'")
+        shown = "unknown" if state is None else ("on" if state else "off")
+        data = {
+            "action": action,
+            "state": None if state is None else shown,
+            "off_time_s": off_time if action == "cycle" else None,
+            "duration_s": round(took, 3),
+            "console_cursor": rt.console_mark,
+        }
+        return Result.success(f"{name}: power {action} (outlet {shown})", data, warnings=warnings)
 
     # -- signals -----------------------------------------------------------------------
     @_target_op
@@ -1100,18 +1136,25 @@ class Lab:
         return out
 
     def _select_capability(self, t: Target, kind: str) -> Selection:
+        """The profile's driver or ``prefer`` list; without them the backend its bench
+        resource names (e.g. an outlet's switch), else every candidate."""
         spec = t.profile.capabilities[kind]
         group = _CAPABILITY_GROUPS.get(kind, "backends")
         resource = t.resource(spec.resource)[1] if spec.resource else None
         config = _capability_config(t, spec)
-        return self.factory.select(
+        driver = spec.driver
+        by_resource = driver in (None, "auto") and not spec.prefer and resource is not None and bool(resource.backend)
+        if by_resource:
+            driver = resource.backend
+        sel = self.factory.select(
             group,
             kind=kind if group == "backends" else None,
-            driver=spec.driver,
+            driver=driver,
             prefer=spec.prefer,
             config=config,
             resource_type=resource.type if resource else None,
         )
+        return replace(sel, source="resource") if by_resource else sel
 
     def _describe_gdb(self, t: Target, spec: GdbSpec) -> dict[str, Any]:
         """The GDB server's address and the ELF, for an external debugger (no lease needed)."""

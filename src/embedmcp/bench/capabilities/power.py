@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
+import time
 from abc import ABC, abstractmethod
 
 
 class PowerSwitch(ABC):
-    @abstractmethod
-    def set(self, on: bool) -> None: ...
+    """One switchable outlet: a relay, a port of a managed USB hub, a smart plug, a simulated
+    machine. ``cycle`` switches off, waits and switches on; a backend may do that natively."""
 
     @abstractmethod
-    def state(self) -> bool: ...
+    def set(self, on: bool) -> None:
+        """Switch the outlet on or off."""
+
+    @abstractmethod
+    def state(self) -> bool | None:
+        """Whether the outlet is on; ``None`` when the switch can't tell."""
 
     def cycle(self, off_time_s: float = 1.0) -> None:
-        import time
-
         self.set(False)
         time.sleep(off_time_s)
         self.set(True)

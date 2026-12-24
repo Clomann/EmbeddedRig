@@ -1,6 +1,6 @@
-"""Generic shell-command build backend.
+"""Generic shell-command backend: a build, or a power switch with on and off commands.
 
-Profile parameters (all optional except ``cmd``)::
+Build parameters (all optional except ``cmd``)::
 
     build:
       driver: command
@@ -10,6 +10,17 @@ Profile parameters (all optional except ``cmd``)::
       artifacts: { elf: build/app.elf, image_bin: build/app.bin }   # relative to cwd
       variants: { debug: { env: { BUILD_TYPE: Debug } } }
       timeout: 600
+
+Power: an outlet that commands switch, such as a home-made relay board with a command line
+tool. The commands come from the capability or, more often, from its bench resource::
+
+    dut-power: { type: power_switch, backend: command,
+                 on: "relayctl 2 on", off: "relayctl 2 off", state: "relayctl 2 get" }
+
+``state`` is optional and says whether the outlet is on: by its last line of output (``on``
+or ``off``, ``1`` or ``0``, ``true`` or ``false``), else by its exit code (0: on, 1: off).
+Without it the backend can't tell. ``on`` and ``off`` must exit with 0. ``cwd`` and ``env``
+apply as for a build; ``timeout`` defaults to 30 s per power command.
 
 Executables are also looked up next to the running Python, so tools installed into the same
 environment as embedmcp are found even when it is not activated.
@@ -28,8 +39,13 @@ from typing import Any
 
 from embedmcp.bench.backends.base import Backend
 from embedmcp.bench.capabilities.build import BuildReport, BuildSystem
-from embedmcp.core.errors import ConfigError, NotSupported
+from embedmcp.bench.capabilities.power import PowerSwitch
+from embedmcp.core.errors import ConfigError, NotSupported, OperationTimeout, ToolFailed
 from embedmcp.core.host import HostContext
+
+POWER_COMMANDS = ("on", "off", "state")
+_ON_WORDS = frozenset({"on", "1", "true"})
+_OFF_WORDS = frozenset({"off", "0", "false"})
 
 
 def _search_path() -> str:
@@ -44,32 +60,49 @@ def _executable(cmd: Any) -> str | None:
     return None
 
 
-class CommandBackend(Backend, BuildSystem):
-    PROVIDES = frozenset({"build"})
+def _power_commands(config: dict[str, Any]) -> dict[str, Any]:
+    """``on``, ``off`` and ``state`` from the capability, else from its bench resource."""
+    resource = config.get("resource") or {}
+    return {k: config.get(k, resource.get(k)) for k in POWER_COMMANDS}
+
+
+class CommandBackend(Backend, BuildSystem, PowerSwitch):
+    PROVIDES = frozenset({"build", "power"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)
         self.cmd = config.get("cmd")
-        if _executable(self.cmd) is None:
-            raise ConfigError("command backend needs 'cmd' (string or list)")
+        self.power_commands = _power_commands(config)
+        if _executable(self.cmd) is None and self.power_commands["on"] is None:
+            raise ConfigError("command backend needs 'cmd' (a build) or 'on' and 'off' (a power switch)")
         self.cwd = Path(str(config.get("cwd") or ".")).expanduser().resolve()
         self.env = {str(k): str(v) for k, v in (config.get("env") or {}).items()}
         self.variants: dict[str, dict[str, Any]] = dict(config.get("variants") or {})
         self.timeout = float(config.get("timeout", 600))
+        self.power_timeout = float(config.get("timeout", (config.get("resource") or {}).get("timeout", 30)))
 
     @classmethod
     def check_available(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
-        exe = _executable(config.get("cmd"))
-        if exe is None:
-            return "no 'cmd' configured"
-        if ctx.which(exe) is None and shutil.which(exe, path=_search_path()) is None:
-            return f"executable '{exe}' not found on PATH"
+        power = _power_commands(config)
+        if config.get("cmd") is None and (power["on"] is None or power["off"] is None):
+            return "needs 'cmd' (a build) or 'on' and 'off' commands (a power switch)"
+        for cmd in (config.get("cmd"), *power.values()):
+            if cmd is None:
+                continue
+            exe = _executable(cmd)
+            if exe is None:
+                return f"empty command {cmd!r}"
+            if ctx.which(exe) is None and shutil.which(exe, path=_search_path()) is None:
+                return f"executable '{exe}' not found on PATH"
         return None
 
+    # -- BuildSystem -------------------------------------------------------------------
     def artifacts(self) -> dict[str, Path]:
         return {str(k): self.cwd / str(v) for k, v in (self.config.get("artifacts") or {}).items()}
 
     def build(self, variant: str | None = None) -> BuildReport:
+        if _executable(self.cmd) is None:
+            raise ConfigError("command backend needs 'cmd' for a build")
         env = {**os.environ, "PATH": _search_path(), **self.env}
         if variant is not None:
             if variant not in self.variants:
@@ -97,3 +130,46 @@ class CommandBackend(Backend, BuildSystem):
             ok, log = False, out + f"\n[timed out after {self.timeout:g} s]"
         found = {k: p for k, p in self.artifacts().items() if p.exists()} if ok else {}
         return BuildReport(ok, found, log, time.monotonic() - start)
+
+    # -- PowerSwitch -------------------------------------------------------------------
+    def set(self, on: bool) -> None:
+        self._power("on" if on else "off", ok=(0,))
+
+    def state(self) -> bool | None:
+        if self.power_commands["state"] is None:
+            return None
+        proc = self._power("state", ok=(0, 1))
+        lines = proc.stdout.strip().splitlines()
+        word = lines[-1].strip().lower() if lines else ""
+        if word in _ON_WORDS or word in _OFF_WORDS:
+            return word in _ON_WORDS
+        return proc.returncode == 0
+
+    def _power(self, name: str, ok: tuple[int, ...]) -> subprocess.CompletedProcess[str]:
+        cmd = self.power_commands[name]
+        if _executable(cmd) is None:
+            raise ConfigError(f"command backend has no '{name}' command for the power switch")
+        env = {**os.environ, "PATH": _search_path(), **self.env}
+        try:
+            proc = subprocess.run(
+                cmd,
+                check=False,
+                shell=isinstance(cmd, str),
+                cwd=self.cwd,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=self.power_timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise OperationTimeout(f"power '{name}' command timed out after {self.power_timeout:g} s", command=cmd) from exc
+        except OSError as exc:
+            raise ToolFailed(f"cannot run the power '{name}' command: {exc.strerror or exc}", command=cmd) from exc
+        if proc.returncode not in ok:
+            tail = "\n".join(proc.stdout.strip().splitlines()[-15:])
+            last = tail.splitlines()[-1] if tail else f"exit code {proc.returncode}"
+            raise ToolFailed(
+                f"power '{name}' command failed: {last}", command=cmd, exit_code=proc.returncode, output=tail
+            )
+        return proc
