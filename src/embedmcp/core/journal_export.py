@@ -52,6 +52,8 @@ DEBUG_METHODS = {
     "debug_halt": "halt",
     "debug_resume": "resume",
     "debug_step": "step",
+    "debug_breakpoint": "breakpoint",
+    "debug_wait": "wait",
     "debug_registers": "registers",
     "debug_read_memory": "read_memory",
     "debug_fault": "fault",
@@ -150,6 +152,8 @@ def _debug_call(op: str, args: dict[str, Any], sessions: set[str], ok: bool) -> 
     if op == "debug_read_memory":
         head = _positional(a, "address") + _positional(a, "size")
         return f"{name}.read_memory({_join(head, a)})"
+    if op == "debug_breakpoint":
+        return f"{name}.breakpoint({_join(_positional(a, 'at'), a)})"
     if op == "debug_call":
         tool_args = a.pop("args", None) or {}
         return f"{name}.call({_join(_positional(a, 'tool'), a, tool_args)})"

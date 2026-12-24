@@ -8,26 +8,28 @@ plain-GDB backend (``connect`` with ``backend: "gdb"``):
   a config file that doesn't parse, or lacks a section or key, ends the process with an error
   (``src/config.rs``: ``Config`` and its sections have no serde defaults)
 - the tools ``connect``, ``disconnect``, ``get_status``, ``halt``, ``run``, ``step``,
-  ``read_memory``, ``diagnose_fault`` and ``unwind_exception``, with their argument names and
-  defaults
+  ``set_breakpoint``, ``clear_breakpoint``, ``read_memory``, ``diagnose_fault`` and
+  ``unwind_exception``, with their argument names and defaults
   (``src/tools/types.rs``) and their result texts (``src/tools/debugger_tools/management.rs``,
   ``target_control.rs``, ``memory.rs``, ``diagnostics.rs``, ``formatting.rs``)
 - failures as JSON-RPC errors with code -32603 and the fork's messages, as rmcp sends
   ``McpError::internal_error``; a running core refuses memory and register access, and
   ``diagnose_fault`` then reports nulls (``src/backend/gdb_backend.rs``)
 - the plain-GDB backend's behaviour: attaching halts the core (``halt_after_connect: false``
-  runs it again), the stop reason as ``describe_stop`` words it, ``disconnect`` leaves the core
-  running
+  runs it again), the stop reason as ``describe_stop`` words it, breakpoints and steps only on a
+  halted core, ``disconnect`` removes the breakpoints and leaves the core running
 
 Differences: ``read_memory`` formats ``hex`` only; ``unwind_exception`` needs an existing file
 as ``elf_path`` but reads no DWARF, so its frames have no file and line; ``step`` executes
-nothing: it moves the PC on by 2, one Thumb instruction.
+nothing: it moves the PC on by 2, one Thumb instruction. Nor does a core reach a breakpoint by
+itself: a test hits one by writing the state file, as a GDB server reports the stop.
 
 The cores live in a JSON state file (``$FAKE_EDM_STATE``), by GDB server address::
 
     {"127.0.0.1:3333": {"running": true, "halt_reason": null,
                         "registers": {"pc": "0x08000100", "sp": "0x20001000", "lr": "0x08000201"},
-                        "memory": {"0x08000000": "<hex bytes>", "0xE000ED00": "..."}}}
+                        "memory": {"0x08000000": "<hex bytes>", "0xE000ED00": "..."},
+                        "breakpoints": ["0x08000120"]}}
 
 An address that isn't there refuses the connection, as a GDB server that doesn't listen.
 Tests put a core into a state, such as a fault (the fault status registers and a stacked frame
@@ -201,7 +203,7 @@ class FakeDebugger:
         s = self.sessions.pop(session_id, None)
         if s is None:
             raise Refused(f"Session '{session_id}' not found\n\nUse 'connect' to establish a debug session first")
-        self.cores.update(s.address, running=True, halt_reason=None)  # detach: halt, clear, run
+        self.cores.update(s.address, running=True, halt_reason=None, breakpoints=[])  # detach: halt, clear, run
         return (
             "Debug session disconnected successfully\n\n"
             f"Session ID: {session_id}\n"
@@ -255,13 +257,32 @@ class FakeDebugger:
         return (f"Single step completed successfully!\n\nSession ID: {session_id}\nPC: 0x{pc:08X}\n"
                 f"SP: 0x{sp:08X}\nState: Halted\n")
 
+    def set_breakpoint(self, session_id: str, address: str, breakpoint_type: str) -> str:
+        if breakpoint_type != "hardware":
+            raise Refused(f"Unsupported breakpoint_type '{breakpoint_type}'. Only hardware breakpoints are implemented.")
+        start = _address(address)
+        s = self._session(session_id)
+        if self._core(s).get("running"):
+            raise Refused("Failed to set breakpoint: Internal error: cannot set a breakpoint while the target is "
+                          "running; halt it first")
+        points = set(self._core(s).get("breakpoints") or []) | {f"0x{start:08X}"}
+        self.cores.update(s.address, breakpoints=sorted(points))
+        return (f"Breakpoint set successfully.\n\nSession ID: {session_id}\nAddress: 0x{start:08X}\n"
+                "Type: Hardware breakpoint\n\nThe target will halt when execution reaches this address.")
+
+    def clear_breakpoint(self, session_id: str, address: str) -> str:
+        start = _address(address)
+        s = self._session(session_id)
+        if self._core(s).get("running"):
+            raise Refused("Failed to clear breakpoint: Internal error: cannot clear a breakpoint while the target is "
+                          "running; halt it first")
+        points = set(self._core(s).get("breakpoints") or []) - {f"0x{start:08X}"}
+        self.cores.update(s.address, breakpoints=sorted(points))
+        return (f"Breakpoint cleared successfully.\n\nSession ID: {session_id}\nAddress: 0x{start:08X}\n\n"
+                "The breakpoint has been removed.")
+
     def read_memory(self, session_id: str, address: str, size: int, format: str) -> str:
-        try:
-            text = address.strip()
-            start = int(text, 16) if text.lower().startswith("0x") else int(text)
-        except ValueError:
-            kind = "hex" if address.strip().lower().startswith("0x") else "decimal"
-            raise Refused(f"Invalid address '{address}': Invalid {kind} address: invalid digit found in string") from None
+        start = _address(address)
         s = self._session(session_id)
         if size == 0:
             raise Refused("Memory read size must be greater than zero.")
@@ -334,6 +355,16 @@ class FakeDebugger:
                   "method": "cortex-m exception frame (Level 1)", "in_exception": in_exception,
                   "frames": frames, "note": note}
         return json.dumps(report, indent=2)
+
+
+def _address(address: str) -> int:
+    """``parse_address``: hex with ``0x``, else decimal."""
+    text = address.strip()
+    try:
+        return int(text, 16) if text.lower().startswith("0x") else int(text)
+    except ValueError:
+        kind = "hex" if text.lower().startswith("0x") else "decimal"
+        raise Refused(f"Invalid address '{address}': Invalid {kind} address: invalid digit found in string") from None
 
 
 def hex_dump(data: bytes, base: int) -> str:
@@ -424,6 +455,15 @@ def serve(debugger: FakeDebugger, log: Path | None) -> None:
     @server.tool(description="Execute a single instruction step")
     def step(session_id: str) -> str:
         return call("step", {"session_id": session_id})
+
+    @server.tool(description="Set a breakpoint at the specified address")
+    def set_breakpoint(session_id: str, address: str, breakpoint_type: str = "hardware") -> str:
+        return call("set_breakpoint", {"session_id": session_id, "address": address,
+                                       "breakpoint_type": breakpoint_type})
+
+    @server.tool(description="Clear a breakpoint at the specified address")
+    def clear_breakpoint(session_id: str, address: str) -> str:
+        return call("clear_breakpoint", {"session_id": session_id, "address": address})
 
     @server.tool(description="Read memory from the target")
     def read_memory(session_id: str, address: str, size: int, format: str = "hex") -> str:

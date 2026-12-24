@@ -50,6 +50,27 @@ def register(server: MCPServer, lab: Lab) -> None:
         """Execute one instruction on the halted core; its status, as debug_status."""
         return lab.debug_step(target, core).to_dict()
 
+    @server.tool(annotations=_ACT)
+    def debug_breakpoint(
+        target: str,
+        at: str | None = None,
+        action: Literal["set", "clear", "list"] = "set",
+        core: str | None = None,
+    ) -> dict[str, Any]:
+        """Hardware breakpoints in the debug session (a few per core: 4 to 8 on a Cortex-M).
+        set one at ``at``: an address (0x...) or a symbol of the core's ELF, FILE:SYMBOL for a
+        static function several files have, SYMBOL+OFFSET; clear the one at ``at``, or all
+        without it; list them. The core must be halted to set or clear one. Then debug_resume,
+        make the target get there (a request, a command), and debug_wait for the hit.
+        Detaching clears them."""
+        return lab.debug_breakpoint(target, at, action, core).to_dict()
+
+    @server.tool(annotations=_READ)
+    def debug_wait(target: str, timeout: float = 10.0, core: str | None = None) -> dict[str, Any]:
+        """Wait until the core halts (at a breakpoint), at most ``timeout`` seconds; its status,
+        as debug_status. Fails with code timeout while it still runs."""
+        return lab.debug_wait(target, timeout, core).to_dict()
+
     @server.tool(annotations=_READ)
     def debug_registers(target: str, core: str | None = None) -> dict[str, Any]:
         """The core registers the debugger reads (at least PC, SP, LR); halt the core first."""

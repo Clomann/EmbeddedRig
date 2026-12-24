@@ -90,8 +90,9 @@ def _parser() -> argparse.ArgumentParser:
         help="debug a core in one session: embedmcp debug TARGET STEP ...",
         description="Attach the debugger to the core (halts it), run the steps in order, stop at the "
         "first that fails, and detach (the core runs on). Steps: status, halt, resume, step (one "
-        "instruction), regs, fault, "
-        "mem ADDRESS SIZE, call TOOL [JSON] (one of the debugger's own tools, JSON its arguments).",
+        "instruction), regs, fault, mem ADDRESS SIZE, break AT and clear AT (a breakpoint at an "
+        "address or a symbol of the core's ELF), breaks (list them), wait SECONDS (until the core "
+        "halts), call TOOL [JSON] (one of the debugger's own tools, JSON its arguments).",
     )
     dbg.add_argument("target")
     dbg.add_argument("steps", nargs="+", metavar="STEP")
@@ -345,7 +346,8 @@ _DEBUG_STEPS = {"status": "debug_status", "halt": "debug_halt", "resume": "debug
 
 
 def _debug_steps(steps: list[str]) -> list[tuple[str, dict[str, object]]]:
-    """``STEP ...`` as (operation, arguments); ``mem`` takes two words, ``call`` one or two."""
+    """``STEP ...`` as (operation, arguments); ``mem`` takes two words, ``break``, ``clear`` and
+    ``wait`` one, ``call`` one or two."""
     out: list[tuple[str, dict[str, object]]] = []
     words = list(steps)
     while words:
@@ -357,6 +359,16 @@ def _debug_steps(steps: list[str]) -> list[tuple[str, dict[str, object]]]:
             if not size.isdigit():
                 raise SystemExit(f"error: mem ADDRESS SIZE: {size!r} is not a size")
             out.append(("debug_read_memory", {"address": address, "size": int(size)}))
+        elif step in ("break", "clear") and words:
+            out.append(("debug_breakpoint", {"at": words.pop(0), "action": "set" if step == "break" else "clear"}))
+        elif step == "breaks":
+            out.append(("debug_breakpoint", {"action": "list"}))
+        elif step == "wait" and words:
+            seconds = words.pop(0)
+            try:
+                out.append(("debug_wait", {"timeout": float(seconds)}))
+            except ValueError:
+                raise SystemExit(f"error: wait SECONDS: {seconds!r} is not a number") from None
         elif step == "call" and words:
             tool = words.pop(0)
             call_args = None
@@ -367,7 +379,8 @@ def _debug_steps(steps: list[str]) -> list[tuple[str, dict[str, object]]]:
                     raise SystemExit(f"error: call {tool}: the arguments are not JSON: {exc}") from None
             out.append(("debug_call", {"tool": tool, "args": call_args}))
         else:
-            known = ", ".join([*_DEBUG_STEPS, "mem ADDRESS SIZE", "call TOOL [JSON]"])
+            known = ", ".join([*_DEBUG_STEPS, "mem ADDRESS SIZE", "break AT", "clear AT", "breaks", "wait SECONDS",
+                               "call TOOL [JSON]"])
             raise SystemExit(f"error: unknown or incomplete debug step {step!r} (steps: {known})")
     return out
 

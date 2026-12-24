@@ -10,23 +10,37 @@ The mode switch: in ``managed`` mode (the default) EmbeddedMCP's own operations 
 servers: EmbeddedMCP keeps the lease for it and refuses its own debug operations, flash, reset
 and power until the holder switches back or the lease ends. The mode lives in the runtime, so it
 ends with the lease, and goes into the lease's lock files, where other processes see it.
+
+Breakpoints are the session's: set at an address or a symbol of the core's ELF, listed from what
+the session set, and gone with the session (the debugger removes them when it detaches).
 """
 
 from __future__ import annotations
 
+import re
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
 from embedmcp.bench.capabilities.debug import CoreStatus, DebugSession, FaultEvidence, GdbServer
 from embedmcp.core.config.models import GdbSpec
 from embedmcp.core.cortex_m_fault import decode as decode_fault
-from embedmcp.core.elf import ElfImage, hexaddr, open_elf, where
-from embedmcp.core.errors import EmbedMCPError, InvalidArgument, NotSupported, TargetBusy
+from embedmcp.core.elf import ElfImage, hexaddr, open_elf, parse_address, where
+from embedmcp.core.errors import (
+    EmbedMCPError,
+    InvalidArgument,
+    NotSupported,
+    OperationTimeout,
+    TargetBusy,
+)
 from embedmcp.core.runtime import TargetRuntime
 from embedmcp.core.target import Target
 
 MODES = ("managed", "direct")
 MAX_READ = 4096  # bytes per debug_read_memory: its data is a hex string in the result
+BREAKPOINT_ACTIONS = ("set", "clear", "list")
+MAX_WAIT = 600.0  # seconds per debug_wait
+POLL_S = 0.1  # how often debug_wait asks: GDB servers report a stop when asked next
 _KIND = "debug"
 
 
@@ -37,6 +51,7 @@ class Attached:
     session: DebugSession
     server: GdbServer
     warnings: list[str] = field(default_factory=list)  # once per session, e.g. an unreadable ELF
+    breakpoints: dict[int, dict[str, Any] | None] = field(default_factory=dict)  # address: where
     _image: ElfImage | None = None
     _opened: bool = False
 
@@ -60,6 +75,50 @@ class Attached:
 
     def close(self) -> None:
         self.session.close()
+
+
+def resolve(a: Attached, at: str | int) -> tuple[int, dict[str, Any] | None]:
+    """Where ``at`` is, and its place in the core's ELF: an address (an int, or hex with ``0x``),
+    else a symbol of the ELF (``FILE:SYMBOL`` for a static one several files have), with an
+    ``+OFFSET`` into it. Code only: a breakpoint on data never hits."""
+    text = at.strip() if isinstance(at, str) else at
+    if not isinstance(text, str) or text.lower().startswith("0x"):
+        address = parse_address(text)
+        return address, a.locate(address)
+    image = a.image()
+    if image is None:
+        raise InvalidArgument(f"'{at}' is no address (0x...), and {a.label} has no ELF to look it up in",
+                              hint="give its address, or the ELF in the target profile's gdb block")
+    m = re.fullmatch(r"(.+?)\+(0x[0-9a-fA-F]+|[0-9]+)", text)
+    name, offset = (m.group(1), m.group(2)) if m else (text, "0")
+    symbol = image.lookup(name)
+    if symbol.type == "object":
+        raise InvalidArgument(f"'{name}' is data ({symbol.section}), not code: a breakpoint there never hits")
+    address = symbol.address + (int(offset, 16) if offset.lower().startswith("0x") else int(offset))
+    return address, a.locate(address)
+
+
+def placed(address: int, located: dict[str, Any] | None) -> str:
+    """``0x... in symbol+0x.. (file:line)``."""
+    return f"{hexaddr(address)} in {where(located)}" if where(located) else hexaddr(address)
+
+
+def breakpoint_list(a: Attached) -> list[dict[str, Any]]:
+    return [{"address": hexaddr(k), "location": v} for k, v in sorted(a.breakpoints.items())]
+
+
+def wait_halted(a: Attached, timeout: float, target: str) -> CoreStatus:
+    """The core's status once it halts; ``OperationTimeout`` if it still runs after ``timeout``."""
+    deadline = time.monotonic() + timeout
+    while True:
+        status = a.session.status()
+        left = deadline - time.monotonic()
+        if status.state == "halted":
+            return status
+        if left <= 0:
+            raise OperationTimeout(f"{target}: {a.label} still runs after {timeout:g} s",
+                                   hint="make it reach the breakpoint (a request, a command), or debug_halt")
+        time.sleep(min(POLL_S, left))
 
 
 def cores(t: Target) -> dict[str | None, GdbSpec]:

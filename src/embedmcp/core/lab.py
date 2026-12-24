@@ -1250,6 +1250,63 @@ class Lab:
         return Result.success(f"{name}: stepped, {summary}", data, warnings=attached.warnings)
 
     @_target_op
+    def debug_breakpoint(
+        self, name: str, at: str | int | None = None, action: str = "set", core: str | None = None
+    ) -> Result:
+        """The debug session's breakpoints, hardware breakpoints (a core has a few: 4 to 8 on a
+        Cortex-M). ``set`` one at ``at``: an address (``0x...``) or a symbol of the core's ELF,
+        ``FILE:SYMBOL`` for a static function several files have, ``SYMBOL+OFFSET``; ``clear``
+        the one at ``at``, or all of them without it; ``list`` them. Setting and clearing need
+        the core halted. Then ``debug_resume`` and ``debug_wait`` for the hit; detaching clears
+        them."""
+        if action not in debug.BREAKPOINT_ACTIONS:
+            raise InvalidArgument(f"unknown breakpoint action '{action}'", available=list(debug.BREAKPOINT_ACTIONS))
+        rt = self._runtime(name)
+        attached = debug.session(rt, debug.core_name(rt.target, core))
+        data: dict[str, Any] = {"core": attached.server.core, "action": action}
+        if action == "set":
+            if at is None:
+                raise InvalidArgument("set a breakpoint where? give 'at': an address or a symbol")
+            address, located = debug.resolve(attached, at)
+            if address not in attached.breakpoints:
+                attached.session.set_breakpoint(address)
+                attached.breakpoints[address] = located
+            rt.state = None  # the core may halt at any time now
+            data.update(address=debug.word(address), location=located)
+            summary = f"breakpoint at {debug.placed(address, located)}"
+        elif action == "clear" and at is not None:
+            address, located = debug.resolve(attached, at)
+            attached.session.clear_breakpoint(address)
+            attached.breakpoints.pop(address, None)
+            data.update(address=debug.word(address), location=located)
+            summary = f"cleared the breakpoint at {debug.placed(address, located)}"
+        elif action == "clear":
+            cleared = list(attached.breakpoints)
+            for address in cleared:
+                attached.session.clear_breakpoint(address)
+                del attached.breakpoints[address]
+            summary = f"cleared {len(cleared)} breakpoint(s)"
+        else:
+            shown = ", ".join(debug.placed(k, v) for k, v in sorted(attached.breakpoints.items()))
+            summary = f"{len(attached.breakpoints)} breakpoint(s)" + (f": {shown}" if shown else "")
+        data["breakpoints"] = debug.breakpoint_list(attached)
+        return Result.success(f"{name}: {summary}", data, warnings=attached.warnings)
+
+    @_target_op
+    def debug_wait(self, name: str, timeout: float = 10.0, core: str | None = None) -> Result:
+        """Wait until the core halts (at a breakpoint, in a fault handler that halts it), at most
+        ``timeout`` seconds; its status, as ``debug_status``. Fails with ``timeout`` while it
+        still runs."""
+        if not 0 < timeout <= debug.MAX_WAIT:
+            raise InvalidArgument(f"timeout must be more than 0 and at most {debug.MAX_WAIT:g} s")
+        rt = self._runtime(name)
+        attached = debug.session(rt, debug.core_name(rt.target, core))
+        status = debug.wait_halted(attached, timeout, name)
+        rt.state = None
+        summary, data = debug.status_data(attached, status)
+        return Result.success(f"{name}: {summary}", data, warnings=attached.warnings)
+
+    @_target_op
     def debug_registers(self, name: str, core: str | None = None) -> Result:
         """The core's registers that the debugger reads (at least PC, SP and LR); the core must
         be halted."""

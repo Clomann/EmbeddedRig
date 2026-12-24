@@ -129,6 +129,17 @@ class BenchDebugger:
         """One instruction; the status after it."""
         return _data(self.lab.debug_step(self.name, self.core))
 
+    def breakpoint(self, at: int | str | None = None, action: str = "set") -> dict[str, Any]:
+        """``set`` a breakpoint at ``at`` (an address, or a symbol of the core's ELF:
+        ``FILE:SYMBOL``, ``SYMBOL+OFFSET``), ``clear`` it (all without ``at``), or ``list`` them;
+        the session's ``breakpoints`` after it."""
+        return _data(self.lab.debug_breakpoint(self.name, at, action, self.core))
+
+    def wait(self, timeout: float = 10.0) -> dict[str, Any]:
+        """The status once the core halts (at a breakpoint); ``OperationFailed`` with code
+        ``timeout`` if it still runs after ``timeout`` seconds."""
+        return _data(self.lab.debug_wait(self.name, timeout, self.core))
+
     def registers(self) -> dict[str, int]:
         registers = _data(self.lab.debug_registers(self.name, self.core))["registers"]
         return {k: int(v, 16) for k, v in registers.items()}

@@ -79,6 +79,16 @@ class DebugSession(ABC):
         """Execute one instruction; the core must be halted, and halts again after it."""
 
     @abstractmethod
+    def set_breakpoint(self, address: int) -> None:
+        """A hardware breakpoint at ``address``: the core halts when it gets there. The core
+        must be halted. Hardware breakpoints are the core's comparators (Cortex-M's FPB, 4 to 8
+        of them), so they write neither memory nor flash."""
+
+    @abstractmethod
+    def clear_breakpoint(self, address: int) -> None:
+        """Remove the breakpoint at ``address``; the core must be halted."""
+
+    @abstractmethod
     def registers(self) -> dict[str, int]:
         """The core registers the debugger can read (at least ``pc``, ``sp``, ``lr``); the core
         must be halted."""

@@ -14,6 +14,8 @@ What is read, by tool:
 - ``get_status``: ``- PC: 0x........``, ``- SP: 0x........`` (0 while running), ``- State:
   Halted|Running``, ``- Halt reason: ...`` (``N/A``: none)
 - ``halt``, ``step``: ``PC:``, ``SP:`` and ``State: Halted``; ``run``: ``Status: Running``
+- ``set_breakpoint``, ``clear_breakpoint``: ``Breakpoint set successfully.`` (``cleared``) and
+  ``Address: 0x........``, the address it took
 - ``read_memory`` (``format: hex``): after ``Data:``, one line per 16 bytes, ``0x........: ``,
   then the bytes as ``XX `` with one more space after the eighth, padded to 49 characters, then
   ``| `` and the ASCII
@@ -121,6 +123,14 @@ def halted(text: str, tool: str = "halt") -> dict[str, int]:
     _field(tool, text, r"^(State: Halted)$", "'State: Halted'")
     return {"pc": int(_field(tool, text, rf"^PC: {_HEX}$", "PC"), 16),
             "sp": int(_field(tool, text, rf"^SP: {_HEX}$", "SP"), 16)}
+
+
+def breakpoint(tool: str, text: str, address: int) -> None:
+    """``set_breakpoint``, ``clear_breakpoint``: done, at ``address``."""
+    done = "set" if tool == "set_breakpoint" else "cleared"
+    _field(tool, text, rf"^(Breakpoint {done} successfully\.)$", f"'Breakpoint {done} successfully.'")
+    if int(_field(tool, text, rf"^Address: {_HEX}$", "address"), 16) != address:
+        raise unreadable(tool, text, f"address 0x{address:08X}")
 
 
 def resumed(text: str) -> None:

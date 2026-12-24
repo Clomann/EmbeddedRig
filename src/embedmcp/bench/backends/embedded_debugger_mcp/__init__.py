@@ -191,6 +191,12 @@ class _Session(DebugSession):
     def step(self) -> None:
         tools.halted(self._call("step"), "step")
 
+    def set_breakpoint(self, address: int) -> None:  # breakpoint_type: "hardware", its default
+        tools.breakpoint("set_breakpoint", self._call("set_breakpoint", address=f"0x{address:08X}"), address)
+
+    def clear_breakpoint(self, address: int) -> None:
+        tools.breakpoint("clear_breakpoint", self._call("clear_breakpoint", address=f"0x{address:08X}"), address)
+
     def registers(self) -> dict[str, int]:
         # no tool reads the register file: diagnose_fault reads PC, SP and LR
         core = _halted_core(tools.evidence(self._call("diagnose_fault")), "registers")

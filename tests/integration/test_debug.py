@@ -15,6 +15,7 @@ import os
 import shutil
 import struct
 import sys
+import threading
 import time
 
 import pytest
@@ -244,6 +245,21 @@ def test_status_memory_and_fault_with_the_cores_elf(debugger, env, state_dir, tm
         assert fault.data["evidence"]["in_exception"] is True
         unwind = [c for c in _calls(debugger) if c.get("tool") == "unwind_exception"]
         assert unwind and unwind[0]["args"]["elf_path"] == str(firmware_elf)
+
+        # breakpoints at symbols: FILE:SYMBOL picks one of two static handlers, +OFFSET goes into one
+        ambiguous = lab.debug_breakpoint(TARGET, "handler")
+        assert ambiguous.error["code"] == "invalid_argument", ambiguous
+        assert ambiguous.error["details"]["candidates"] == ["rest.c:handler at 0x08020e04", "iap.c:handler at 0x08021028"]
+        rest = lab.debug_breakpoint(TARGET, "rest.c:handler")
+        assert rest.summary == f"{TARGET}: breakpoint at 0x08020e04 in handler+0x0 (rest.c:96)", rest
+        inside = lab.debug_breakpoint(TARGET, "dummy_set_mode+0x8")
+        assert (inside.data["address"], inside.data["location"]["symbol"]) == ("0x08020b0c", "dummy_set_mode")
+        data = lab.debug_breakpoint(TARGET, "version_marker")
+        assert data.error["code"] == "invalid_argument" and "is data (rodata), not code" in data.summary, data
+        listed = lab.debug_breakpoint(TARGET, action="list").data["breakpoints"]
+        assert [(b["address"], b["location"]["symbol"]) for b in listed] == [
+            ("0x08020b0c", "dummy_set_mode"), ("0x08020e04", "handler")]
+        assert json.loads((debugger / "cores.json").read_text())[GDB]["breakpoints"] == ["0x08020B0C", "0x08020E04"]
     finally:
         lab.close()
 
@@ -257,35 +273,108 @@ def _cli(profiles, env, state_dir, monkeypatch, capsys, *steps: str) -> tuple[in
     return code, [line for line in capsys.readouterr().out.splitlines() if line.startswith(f"{TARGET}: ")]
 
 
+def _hit_when_running(debugger, address: int) -> threading.Thread:
+    """What a GDB server reports when the core gets to a breakpoint, as soon as the core runs
+    with one at ``address``: the fake executes nothing, so the hit comes from outside."""
+    def hit() -> None:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            state = json.loads((debugger / "cores.json").read_text())
+            core = state[GDB]
+            if core["running"] and f"0x{address:08X}" in core.get("breakpoints", []):
+                core.update(running=False, halt_reason="SIGTRAP (hardware breakpoint)")
+                core["registers"]["pc"] = hex(address)
+                (debugger / "cores.json").write_text(json.dumps(state))
+                return
+            time.sleep(0.02)
+
+    thread = threading.Thread(target=hit, daemon=True)
+    thread.start()
+    return thread
+
+
 def test_run_control_through_mcp_the_fixture_and_the_cli(
     mcp, lab, profiles, env, state_dir, debugger, monkeypatch, capsys
 ):
-    """Step 2 of the debug operations, from every access point: one instruction at a time."""
+    """Step 2 of the debug operations, from every access point: a breakpoint, resume, wait for
+    the hit, one instruction on, clear; and what a running core refuses."""
     start = lab.journal_read(limit=1).data["end"]
+    here = 0x08020E04  # a breakpoint's address (rest.c's handler in the release ELF)
 
-    # MCP: a step from the fault handler; a running core doesn't step
+    # MCP
     assert mcp("debug_attach", target=TARGET)["ok"]
     stepped = mcp("debug_step", target=TARGET)
     assert stepped["summary"] == f"{TARGET}: stepped, halted at 0x080222c6, SIGTRAP", stepped
     assert stepped["data"]["pc"] == "0x080222c6"
+    set_ = mcp("debug_breakpoint", target=TARGET, at=hex(here))
+    assert set_["summary"] == f"{TARGET}: breakpoint at 0x08020e04", set_
+    assert set_["data"]["breakpoints"] == [{"address": "0x08020e04", "location": None}]
+    no_elf = mcp("debug_breakpoint", target=TARGET, at="dummy_set_mode")
+    assert no_elf["error"]["code"] == "invalid_argument" and "has no ELF" in no_elf["summary"], no_elf
+    listed = mcp("debug_breakpoint", target=TARGET, action="list")
+    assert listed["summary"] == f"{TARGET}: 1 breakpoint(s): 0x08020e04", listed
+    hit = _hit_when_running(debugger, here)
     assert mcp("debug_resume", target=TARGET)["ok"]
-    refused = mcp("debug_step", target=TARGET)
-    assert refused["error"]["code"] == "tool_failed" and "halt it first" in refused["summary"], refused
+    waited = mcp("debug_wait", target=TARGET, timeout=5)
+    hit.join()
+    assert waited["summary"] == f"{TARGET}: halted at 0x08020e04, SIGTRAP (hardware breakpoint)", waited
+    assert mcp("debug_step", target=TARGET)["data"]["pc"] == "0x08020e06"
+    cleared = mcp("debug_breakpoint", target=TARGET, action="clear")
+    assert cleared["summary"] == f"{TARGET}: cleared 1 breakpoint(s)" and cleared["data"]["breakpoints"] == []
+    # running: steps and breakpoints need the core halted; waiting ends with a timeout
+    assert mcp("debug_resume", target=TARGET)["ok"]
+    for refused in (mcp("debug_step", target=TARGET), mcp("debug_breakpoint", target=TARGET, at=hex(here))):
+        assert refused["error"]["code"] == "tool_failed" and "halt it first" in refused["summary"], refused
+    timeout = mcp("debug_wait", target=TARGET, timeout=0.3)
+    assert timeout["error"]["code"] == "timeout", timeout
+    assert timeout["summary"] == f"{TARGET}: the core still runs after 0.3 s"
     assert mcp("debug_halt", target=TARGET)["ok"] and mcp("debug_detach", target=TARGET)["ok"]
 
     # pytest
     with BenchTarget(lab, TARGET).debug() as debug:
-        assert debug.step()["pc"] == "0x080222c8"
+        assert debug.step()["pc"] == "0x08020e08"
+        assert debug.breakpoint(here + 0x10)["address"] == "0x08020e14"
+        hit = _hit_when_running(debugger, here + 0x10)
+        debug.resume()
+        assert debug.wait()["pc"] == "0x08020e14"
+        hit.join()
+        assert debug.breakpoint(here + 0x10, "clear")["breakpoints"] == []
 
-    # the CLI
+    # the CLI: one session, the hit while it waits
     assert lab.release(TARGET).ok
-    code, lines = _cli(profiles, env, state_dir, monkeypatch, capsys, "step", "status")
-    assert code == 0 and lines[1:3] == [
-        f"{TARGET}: stepped, halted at 0x080222ca, SIGTRAP",
-        f"{TARGET}: halted at 0x080222ca, SIGTRAP",
+    hit = _hit_when_running(debugger, here)
+    code, lines = _cli(profiles, env, state_dir, monkeypatch, capsys,
+                       "step", "break", hex(here), "breaks", "resume", "wait", "5", "step", "clear", hex(here))
+    hit.join()
+    assert code == 0 and lines == [
+        f"{TARGET}: attached to the core at {GDB}, halted at 0x08020e14, SIGTRAP",
+        f"{TARGET}: stepped, halted at 0x08020e16, SIGTRAP",
+        f"{TARGET}: breakpoint at 0x08020e04",
+        f"{TARGET}: 1 breakpoint(s): 0x08020e04",
+        f"{TARGET}: the core runs",
+        f"{TARGET}: halted at 0x08020e04, SIGTRAP (hardware breakpoint)",
+        f"{TARGET}: stepped, halted at 0x08020e06, SIGTRAP",
+        f"{TARGET}: cleared the breakpoint at 0x08020e04",
+        f"{TARGET}: detached from the core, the core runs",
     ], lines
 
-    steps = [c["tool"] for c in _calls(debugger) if c.get("tool") in ("step", "run", "halt")]
-    assert steps == ["step", "run", "step", "halt", "step", "step"]  # the refused one reached it
+    # every breakpoint went to the debugger as a hardware breakpoint at its address, and the
+    # journal replays the session through the plugin
+    calls = [(c["tool"], c["args"].get("address")) for c in _calls(debugger)
+             if c.get("tool") in ("set_breakpoint", "clear_breakpoint")]
+    assert calls == [("set_breakpoint", "0x08020E04"), ("clear_breakpoint", "0x08020E04"),
+                     ("set_breakpoint", "0x08020E04"),  # refused: the core ran
+                     ("set_breakpoint", "0x08020E14"), ("clear_breakpoint", "0x08020E14"),
+                     ("set_breakpoint", "0x08020E04"), ("clear_breakpoint", "0x08020E04")]
     export = mcp("journal_export", target=TARGET, since=start)["data"]["code"]
-    assert "    debug.step()\n" in export
+    steps = [line.strip() for line in export.splitlines() if line.strip().startswith("debug.")]
+    assert steps[:8] == [
+        "debug.step()",
+        'debug.breakpoint("0x8020e04")',
+        'debug.breakpoint(action="list")',
+        "debug.resume()",
+        "debug.wait(timeout=5.0)",
+        "debug.step()",
+        'debug.breakpoint(action="clear")',
+        "debug.resume()",
+    ], steps

@@ -180,6 +180,7 @@ class ElfImage:
             return [], []
         names = {i: s.name for i, s in enumerate(self._elf.iter_sections())}
         best: dict[tuple[int, int], tuple[tuple[int, ...], Symbol]] = {}
+        self._by_name: dict[str, list[Symbol]] = {}  # every name, aliases too, for lookup
         source = None  # the latest STT_FILE: local symbols after it come from that file
         for sym in table.iter_symbols():
             kind, bind = sym["st_info"]["type"], sym["st_info"]["bind"]
@@ -199,6 +200,7 @@ class ElfImage:
             if typ == "label" and size:
                 typ = "object"
             s = Symbol(name, address, size, typ, bind, names.get(shndx, ""), source if bind == "STB_LOCAL" else None)
+            self._by_name.setdefault(name, []).append(s)
             rank = (typ == "label", _RANK.get(bind, 3), name.startswith("_"), len(name))
             key = (address, size)
             if key not in best or rank < best[key][0]:
@@ -237,6 +239,29 @@ class ElfImage:
         if label.address < section.address or (before and label.address < before.address + before.size):
             return None
         return label, address - label.address
+
+    def lookup(self, name: str) -> Symbol:
+        """The symbol called ``name``; ``FILE:NAME`` picks a local (static) one by the source file
+        the symbol table names, as GDB's ``break FILE:FUNCTION``. A name that several files
+        define names the global one, if there is one. Raises ``InvalidArgument`` for a name it
+        doesn't have, or can't pick one for."""
+        file, sep, bare = name.rpartition(":")
+        found = self._by_name.get(bare.strip() if sep else name.strip(), [])
+        if sep:
+            found = [s for s in found if s.file and _basename(s.file) == _basename(file.strip())]
+        unique = list({s.address: s for s in found}.values())
+        if len(unique) > 1:
+            unique = [s for s in unique if s.binding != "STB_LOCAL"] or unique
+        if not unique:
+            raise InvalidArgument(f"{self.path.name} has no symbol '{name}'",
+                                  hint="elf_size_report with a filter lists the symbols")
+        if len(unique) > 1:
+            raise InvalidArgument(
+                f"{self.path.name}: '{name}' names {len(unique)} symbols",
+                candidates=[f"{s.file + ':' if s.file else ''}{s.name} at {hexaddr(s.address)}" for s in unique],
+                hint="name one as FILE:SYMBOL",
+            )
+        return unique[0]
 
     def code_address(self, address: int) -> int:
         """``address`` without the Thumb bit, if that makes it a code address."""
@@ -536,6 +561,10 @@ def _join(directory: str, name: str) -> str:
         return name
     sep = "\\" if "\\" in directory and "/" not in directory else "/"
     return directory.rstrip("/\\") + sep + name
+
+
+def _basename(path: str) -> str:
+    return re.split(r"[\\/]", path)[-1]
 
 
 def parse_address(value: Any) -> int:
