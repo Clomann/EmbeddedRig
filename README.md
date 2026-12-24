@@ -143,22 +143,26 @@ on `PATH`, or `exe` names it. Build it with `cargo build --release` in
 ```sh
 embedmcp debug dummy-device status regs fault                 # attach (halts the core), the steps, detach
 embedmcp debug T --core cm4 mem 0x0803c343 22 call get_status '{}'  # memory; one of the debugger's tools
+embedmcp debug T break rest.c:handler resume wait 30 status step   # stop where a request arrives
 embedmcp debug-mode T direct -- COMMAND ...                   # the GDB ports for another debugger
 ```
 
-In MCP the tools are `debug_attach`, `debug_status`, `debug_halt`, `debug_resume`,
-`debug_registers`, `debug_read_memory`, `debug_fault`, `debug_call`, `debug_detach` and
-`debug_mode`; in a bench suite, `with target.debug() as debug:` and its methods. A session
-belongs to the target's lease: it stays across MCP calls until `debug_detach` or the end of the
-lease, and while it is attached `flash`, `reset` and `power` fail with `target_busy`. Attaching
-halts the core, detaching leaves it running. `debug_status` symbolizes the PC and LR with the
-core's ELF; `debug_fault` decodes the core's fault status registers and exception frame as
-`fault_decode` decodes a log. `debug_call` runs one of the debugger's own tools by name (e.g.
-`get_status`, `step`); those that write memory or flash need the profile's `safety.allow`
-(`debug.write_memory`, `debug.flash_erase`, ...) and a confirmation, and the debugger's own
-configuration is written for each session from it. The journal export replays a session as
-`debug = target.debug()` and its calls. `embedmcp.testing.fake_embedded_debugger_mcp` stands
-in for the binary in tests.
+In MCP the tools are `debug_attach`, `debug_status`, `debug_halt`, `debug_resume`, `debug_step`,
+`debug_breakpoint`, `debug_wait`, `debug_registers`, `debug_read_memory`, `debug_fault`,
+`debug_call`, `debug_detach` and `debug_mode`; in a bench suite, `with target.debug() as debug:`
+and its methods. A session belongs to the target's lease: it stays across MCP calls until
+`debug_detach` or the end of the lease, and while it is attached `flash`, `reset` and `power`
+fail with `target_busy`. Attaching halts the core, detaching leaves it running. `debug_status`
+symbolizes the PC and LR with the core's ELF; `debug_fault` decodes the core's fault status
+registers and exception frame as `fault_decode` decodes a log. `debug_breakpoint` sets a
+hardware breakpoint at an address or a symbol of the core's ELF (`FILE:SYMBOL` for a static
+function several files have, `SYMBOL+OFFSET`), clears or lists them; after `debug_resume`,
+`debug_wait` returns once the core halts there, and `debug_step` goes on one instruction.
+`debug_call` runs one of the debugger's own tools by name (e.g. `get_status`, `rtt_read`); those
+that write memory or flash need the profile's `safety.allow` (`debug.write_memory`,
+`debug.flash_erase`, ...) and a confirmation, and the debugger's own configuration is written
+for each session from it. The journal export replays a session as `debug = target.debug()` and
+its calls. `embedmcp.testing.fake_embedded_debugger_mcp` stands in for the binary in tests.
 
 `debug_mode direct` is for a debugger outside EmbeddedMCP, such as an IDE's GDB: EmbeddedMCP
 detaches its sessions, so the core's GDB ports are free, and keeps the target's lease (without

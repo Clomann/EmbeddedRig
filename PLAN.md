@@ -349,7 +349,7 @@ safety:
 | Device API | `device_call(op, args, via?)` for commands and reads (arguments validated against the operation's schema; `target_describe` lists operations with their schemas). `device_events(op?, since_cursor)` reads buffered notifications. `device_interfaces` shows connection state per interface |
 | Update | `device_update(image, via?, confirm?)` runs the update steps with progress. `update_status` reports the running version and the update state the device reports (e.g. pending image, last error) |
 | Raw access (exploration) | `http_request(iface, method, path, body?)`, `iface_send_raw(iface, hex\|text)`, `iface_receive(iface, timeout)`; later `ble_scan`, `ble_gatt_dump`. Used to discover undocumented behaviour; the findings then go into the API declaration. Writes through raw access are journaled like everything else |
-| Debug | None of our own: a debugger MCP server runs next to EmbeddedMCP ([decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md)); `target_describe` gives it the GDB address and the ELF, `embedmcp hold` keeps the lease |
+| Debug | Through embedded-debugger-mcp as the debug backend ([decision 0006](doc/design_decisions/0006-embedded-debugger-mcp-as-the-debug-backend.md)): `debug_attach`, `debug_status`, `debug_halt`, `debug_resume`, `debug_step`, `debug_breakpoint(at, set\|clear\|list)`, `debug_wait`, `debug_registers`, `debug_read_memory`, `debug_fault`, `debug_call` (its other tools), `debug_detach`, and `debug_mode` to hand the GDB ports to another debugger |
 | ELF (no hardware) | `elf_symbolize(addresses)`, `elf_size_report`, `fault_decode(text)` (a Cortex-M fault dump from a log); the ELF from a path or from the target |
 | Signals | `signal_capture(signals, duration, trigger)` → per-signal levels, edges, frequency and duty cycle, with the samples as a CSV file. `signal_measure(signals, quantities, capture?)` → frequency, period, duty cycle, pulse widths, edges and levels on the LA, on a fresh capture or a recorded one; analog quantities (Vpp, Vrms, rise time, ripple) are to go to the scope. `signal_decode(decoders, capture?)` → UART/SPI/I2C/CAN frames with times and signal names, truncated, decoded in the core ([decision 0005](doc/design_decisions/0005-protocol-decoders-in-the-core.md)). `scope_screenshot` returns image content the model can look at |
 | Tests | `test_run(suite, filter)` → structured results from JUnit |
@@ -494,7 +494,9 @@ tests/
   the lease that refuse flash, reset and power, `debug_call` for its other tools, the mode
   switch and the MCP tools `503df61`; `target.debug()` and the journal export `b0ec1cc`;
   `embedmcp debug` and `debug-mode` `173b683`; the Renode targets, checked with the real binary
-  on the dummy firmware `3249bb5`. Next: step 2, breakpoints and stepping.
+  on the dummy firmware `3249bb5`. Step 2 done: `debug_step` `9799b0b`; `debug_breakpoint` at
+  addresses or symbols of the ELF, and `debug_wait` for the hit `6be9b63`; on the firmware in
+  Renode, a REST request stops at a breakpoint on its handler `1d5ad9f`.
   Open: RTT console through OpenOCD's RTT server.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;

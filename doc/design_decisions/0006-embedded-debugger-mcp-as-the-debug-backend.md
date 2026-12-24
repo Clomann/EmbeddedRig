@@ -1,6 +1,6 @@
 # 0006: embedded-debugger-mcp as the backend of the debug capability
 
-- Status: accepted (2026-12-24); step 1 built
+- Status: accepted (2026-12-24); steps 1 and 2 built
 - Amends [0003](0003-embedded-debugger-mcp-for-debugging.md): we still write no debugger of our
   own, but EmbeddedMCP now calls embedded-debugger-mcp itself instead of only standing next to it.
 
@@ -67,10 +67,21 @@ source of truth.
      - `debug_fault` (its `diagnose_fault` and `unwind_exception`, with the profile's ELF)
      - `debug_call`: any other of its tools by name, forwarded in the session (below)
      - the mode switch
-  2. Then `debug_step` and `debug_breakpoint` (set, clear).
+  2. Then `debug_step` and `debug_breakpoint` (set, clear, list), and `debug_wait` for a hit
+     (built: `9799b0b`, `6be9b63`, checked on the firmware in Renode `1d5ad9f`). A breakpoint
+     goes at an address or a symbol of the core's ELF: `FILE:SYMBOL` picks a static function
+     that several files define (the dummy firmware has two `handler`s), as GDB's `break
+     FILE:FUNCTION`, and `+OFFSET` goes into one. The session lists the breakpoints it set;
+     detaching clears them. Setting, clearing and stepping need the core halted. A GDB server
+     reports a stop only when it is asked next, so `debug_wait` asks every 0.1 s until the core
+     halts or its timeout ends (`timeout`).
 
   Writing memory is a dangerous operation, refused unless the target's safety allows it. Not
-  through it: flashing (ours) and RTT, which it does only over probe-rs.
+  through it: flashing (ours) and RTT, which it does only over probe-rs. Stepping and
+  breakpoints are run control, like halting, and not gated: a breakpoint is a hardware
+  breakpoint, one of the core's comparators (Cortex-M's FPB), which writes neither memory nor
+  flash. A software breakpoint would patch the code in memory and so need `debug.write_memory`;
+  the backend never asks for one, and the fork implements only hardware breakpoints.
 - **Every call goes through the layers.** No agent connects to embedded-debugger-mcp itself.
   For what the core doesn't map, `debug_call` forwards one of its tools by name, with its
   arguments, inside the attached session: under the lease, journaled, and gated. Tools that
@@ -110,11 +121,15 @@ From every access point:
   pytest: attach, status, registers, memory, a fault, a tool through `debug_call`, detach; a
   write through `debug_call` is refused. It also covers the mode switch
   (direct holds the lease and refuses flashing; back to managed), the lease, the journal and its
-  export, flashing refused while attached, and the binary missing.
+  export, flashing refused while attached, and the binary missing. A second one, run control,
+  runs through all three too: a breakpoint, resume, the hit (written into the fake's state: the
+  fake executes nothing), wait, a step, clear; a running core refuses steps and breakpoints,
+  and a wait times out. With the release ELF, breakpoints go at symbols.
 - **`renode`:** the real binary against the dummy firmware's GDB server in Renode: attach; the PC
   resolves to a symbol in the release ELF; read the firmware's version string from memory;
-  resume; the REST API still answers; detach. In step 2: a breakpoint on a REST handler, which a
-  request hits.
+  resume; the REST API still answers; detach. Step 2: a breakpoint on rest.c's REST handler,
+  which a request hits; a step stays in the handler, and the request gets its answer once the
+  breakpoint is cleared and the core runs.
 - **`hardware`:** status, registers and memory on both cores of the CAN sniffer, read-only, with
   the user's OK.
 
