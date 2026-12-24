@@ -65,11 +65,18 @@ source of truth.
      - `debug_halt`, `debug_resume`
      - `debug_registers`, `debug_read_memory`
      - `debug_fault` (its `diagnose_fault` and `unwind_exception`, with the profile's ELF)
+     - `debug_call`: any other of its tools by name, forwarded in the session (below)
      - the mode switch
   2. Then `debug_step` and `debug_breakpoint` (set, clear).
 
   Writing memory is a dangerous operation, refused unless the target's safety allows it. Not
   through it: flashing (ours) and RTT, which it does only over probe-rs.
+- **Every call goes through the layers.** No agent connects to embedded-debugger-mcp itself.
+  For what the core doesn't map, `debug_call` forwards one of its tools by name, with its
+  arguments, inside the attached session: under the lease, journaled, and gated. Tools that
+  write memory, flash or erase are refused unless the target's safety allows them. Connecting,
+  disconnecting and listing probes stay the session's own business. The backend keeps that
+  classification of its tools in one place.
 - **Front ends:**
   - MCP: tools `debug_*`, with the session kept across calls.
   - pytest: `target.debug(core=...)`, a context manager with the same operations.
@@ -84,11 +91,10 @@ A target's debug access is in one of two modes, switched at run time: `debug_mod
 
 - **`managed`** (the default): EmbeddedMCP's own debug operations, through the backend, journaled
   and gated.
-- **`direct`**: EmbeddedMCP drops its session and keeps the target's lease for whoever switched.
-  The core's GDB port is then free for another debugger: embedded-debugger-mcp started by hand
-  (the locked-down command in the home lab image), or the IDE's GDB. EmbeddedMCP's debug
-  operations, flashing, reset and power stay refused until the holder switches back or the lease
-  ends.
+- **`direct`**: for a debugger outside EmbeddedMCP, such as the IDE's GDB. EmbeddedMCP drops its
+  session and keeps the target's lease for whoever switched, so the core's GDB port is free.
+  EmbeddedMCP's debug operations, flashing, reset and power stay refused until the holder
+  switches back or the lease ends. Agents don't need it: they debug through the layers.
 
 OpenOCD allows one GDB connection per core, so the modes exclude each other anyway. Logic 2's
 `logic2-mode server|ui` in the home lab works the same way. `embedmcp hold TARGET -- COMMAND`
@@ -99,7 +105,8 @@ stays for tools that aren't MCP clients.
 From every access point:
 
 - **Default suite:** the fake, like `fake_uhubctl`. One scenario runs through MCP, the CLI and
-  pytest: attach, status, registers, memory, a fault, detach. It also covers the mode switch
+  pytest: attach, status, registers, memory, a fault, a tool through `debug_call`, detach; a
+  write through `debug_call` is refused. It also covers the mode switch
   (direct holds the lease and refuses flashing; back to managed), the lease, the journal and its
   export, flashing refused while attached, and the binary missing.
 - **`renode`:** the real binary against the dummy firmware's GDB server in Renode: attach; the PC
@@ -121,4 +128,7 @@ From every access point:
   runs in `third_party/embedded-debugger-mcp`, with its target dir outside the synced folder.
 - **The MCP client is async**, and the backends are sync. The backend runs the client on its own
   event loop thread, which is new in this codebase.
-- **Our tool names are our own**, so an agent sees one server and one naming scheme.
+- **Our tool names are our own**, so an agent sees one server and one naming scheme;
+  `debug_call` reaches the rest of its tools under theirs.
+- **The diagram loses the agent's own path to the debugger** once step 1 is in: every call then
+  runs through the front ends, the core and the backend.
