@@ -1,0 +1,124 @@
+# 0006: embedded-debugger-mcp as the backend of the debug capability
+
+- Status: accepted (2026-12-24); not built yet
+- Amends [0003](0003-embedded-debugger-mcp-for-debugging.md): we still write no debugger of our
+  own, but EmbeddedMCP now calls embedded-debugger-mcp itself instead of only standing next to it.
+
+## Context
+
+Under 0003, embedded-debugger-mcp runs next to EmbeddedMCP as a second MCP server, and only an
+agent talks to it. EmbeddedMCP never calls it. The two are linked in three places: `target_describe`
+names each core's GDB address and ELF, `embedmcp hold` keeps the target's lease while the debugger
+runs, and the bench OpenOCD's `bench_gdb_attached` makes our flashing wait. That leaves gaps:
+
+- **Only agents can debug.** A bench suite in pytest or a script through the CLI can't halt a core,
+  read a variable or check a fault after a scenario. End-to-end and regression tests have to reach
+  debugging from every access point, like flashing and the update.
+- **Not in the journal**, so a debugging session doesn't show up in the pytest export.
+- **Coarse arbitration:** the lease is held for the life of the debugger process, and an agent that
+  starts it without `hold` bypasses the lease.
+- **Its own safety switches** (its config), not our dangerous-operation gating.
+- **Two servers to wire up**, and the agent copies the GDB address and ELF from one to the other.
+- **A leftover interface:** `Debugger` in `bench/capabilities/debug.py` (halt, resume, memory,
+  registers) is implemented only by the `dummy` backend.
+
+## Decision
+
+embedded-debugger-mcp becomes the **backend of the `debug` capability**, as OpenOCD is one for
+`flash`. The debugging itself stays in its code. We only map a few operations onto its tools.
+
+### Where it lives
+
+The submodule stays an external program in `third_party/`, like Renode and OpenOCD, and nothing
+imports it. What calls it follows the layers and their folders:
+
+| Layer | Folder | Part |
+|---|---|---|
+| Front ends | `frontends/mcp_server/tools/debug.py`, `frontends/cli/`, `frontends/pytest_plugin/` | MCP tools `debug_*`, `embedmcp debug`, `target.debug()` |
+| Core | `core/debug.py`, called from `core/lab.py` | debug sessions and modes, operations, leases, journal, safety |
+| Bench capabilities | `bench/capabilities/debug.py` | the `Debugger` interface, session-based |
+| Backend (top of the submodule) | `bench/backends/embedded_debugger_mcp/` | starts the binary, calls its MCP tools, parses their results; entry point `embedded-debugger-mcp` |
+| External | `third_party/embedded-debugger-mcp` | the debugger, built with `cargo`; our fork's plain-GDB backend |
+| Bottom of the submodule | `profiles/targets/*` (`gdb`, one per core); the bench (OpenOCD's GDB ports, Renode's GDB server) | where it connects: configuration, no code |
+| Tests | `testing/fake_embedded_debugger_mcp.py` | a stand-in with its tool names and result texts |
+
+The top side is the one wrapper, and all knowledge of its tools and their texts lives there.
+The bottom side is configuration we already own: the profile's `gdb` block, which the backend
+passes to its `connect`, and the GDB servers the bench runs. Its own config file (the safety
+switches) is written by the backend for each session from the target's `safety`, so there is one
+source of truth.
+
+### Operations
+
+- **Backend:** starts the binary as a child process and speaks MCP to it over stdio as a client.
+  It connects the debugger to the core's GDB server with the debugger's plain-GDB backend. That
+  covers the bench OpenOCD (a port per core) and Renode. `REQUIRES_EXE`; `check_available` says
+  when the binary is missing.
+- **A debug session** is a resource session in the core: one child process per target and core,
+  held by the lease holder until it detaches or the lease goes. While it is attached, the Lab
+  refuses `flash`, `reset` and `power` on the target, with a hint to detach first. Attaching
+  halts the core, which is the bench OpenOCD's attach event.
+- **Core operations** (`Lab`), each journaled, in two steps:
+  1. What tests need first:
+     - `debug_attach` and `debug_detach`, with `core` for a dual-core part
+     - `debug_status` (state, PC, SP, LR, symbolized with the ELF tools)
+     - `debug_halt`, `debug_resume`
+     - `debug_registers`, `debug_read_memory`
+     - `debug_fault` (its `diagnose_fault` and `unwind_exception`, with the profile's ELF)
+     - the mode switch
+  2. Then `debug_step` and `debug_breakpoint` (set, clear).
+
+  Writing memory is a dangerous operation, refused unless the target's safety allows it. Not
+  through it: flashing (ours) and RTT, which it does only over probe-rs.
+- **Front ends:**
+  - MCP: tools `debug_*`, with the session kept across calls.
+  - pytest: `target.debug(core=...)`, a context manager with the same operations.
+  - CLI: `embedmcp debug TARGET [--core C] STEP ...`, which runs its steps in one session, for
+    example `status regs fault`. A CLI process ends after each command, and a detach resumes the
+    core.
+
+### Mode switch
+
+A target's debug access is in one of two modes, switched at run time: `debug_mode` (MCP),
+`embedmcp debug-mode` (CLI). `target_describe` shows the current mode.
+
+- **`managed`** (the default): EmbeddedMCP's own debug operations, through the backend, journaled
+  and gated.
+- **`direct`**: EmbeddedMCP drops its session and keeps the target's lease for whoever switched.
+  The core's GDB port is then free for another debugger: embedded-debugger-mcp started by hand
+  (the locked-down command in the home lab image), or the IDE's GDB. EmbeddedMCP's debug
+  operations, flashing, reset and power stay refused until the holder switches back or the lease
+  ends.
+
+OpenOCD allows one GDB connection per core, so the modes exclude each other anyway. Logic 2's
+`logic2-mode server|ui` in the home lab works the same way. `embedmcp hold TARGET -- COMMAND`
+stays for tools that aren't MCP clients.
+
+## Testing
+
+From every access point:
+
+- **Default suite:** the fake, like `fake_uhubctl`. One scenario runs through MCP, the CLI and
+  pytest: attach, status, registers, memory, a fault, detach. It also covers the mode switch
+  (direct holds the lease and refuses flashing; back to managed), the lease, the journal and its
+  export, flashing refused while attached, and the binary missing.
+- **`renode`:** the real binary against the dummy firmware's GDB server in Renode: attach; the PC
+  resolves to a symbol in the release ELF; read the firmware's version string from memory;
+  resume; the REST API still answers; detach. In step 2: a breakpoint on a REST handler, which a
+  request hits.
+- **`hardware`:** status, registers and memory on both cores of the CAN sniffer, read-only, with
+  the user's OK.
+
+## Consequences
+
+- 0003's "no change to the layering or the MCP tools of EmbeddedMCP" no longer holds. The
+  `Debugger` interface becomes session-based, and the `dummy` backend's stub goes with M8.
+- **Its result texts become a contract.** Its tools answer in text for humans, which the backend
+  parses, pinned to the submodule's version. The fake and the `renode` test catch a change.
+  Structured results (MCP `structuredContent`) in the fork, and from there upstream, would make
+  this robust.
+- **The binary has to be on the host.** The home lab's image has it. On a Mac, `cargo build`
+  runs in `third_party/embedded-debugger-mcp`, with its target dir outside the synced folder.
+- **The MCP client is async**, and the backends are sync. The backend runs the client on its own
+  event loop thread, which is new in this codebase.
+- **Our tool names are our own**, so an agent sees one server and one naming scheme.

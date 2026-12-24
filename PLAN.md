@@ -443,7 +443,7 @@ tests/
 | **M3** | Simulator IAP endpoints (shaped like the sniffer's). `Updater` interface, `step-updater` backend, reconnect handling, version check, progress reporting | Agent can update the dummy device over REST, confirm the new version, and run negative tests (corrupt image, dropped connection, refused update) |
 | **M4** | Saleae backend, SCPI scope backend (generic + one dialect), wiring map, `signal_capture`, `signal_measure`, `scope_screenshot` | Agent can check that a `set_mode` command shows up on a signal (PWM frequency/duty, I2C traffic) |
 | **M5** | pytest plugin, journal, `journal_export`, `test_run` with JUnit; tests parameterized over interface bindings | An agent session becomes a CI-runnable test |
-| **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding. No debug tools of our own ([decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md)): they come from a debugger MCP server such as embedded-debugger-mcp, and M6 keeps: `embedmcp hold TARGET -- COMMAND`, GDB address and ELF in `target_describe`, the RTT console through OpenOCD's RTT server (`socket://`), ELF tools that need no target | Agent can diagnose a HardFault to a source line |
+| **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding. No debug tools of our own ([decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md)): they come from a debugger MCP server such as embedded-debugger-mcp, and M6 keeps: `embedmcp hold TARGET -- COMMAND`, GDB address and ELF in `target_describe`, the RTT console through OpenOCD's RTT server (`socket://`), ELF tools that need no target. Since [decision 0006](doc/design_decisions/0006-embedded-debugger-mcp-as-the-debug-backend.md) the debugger is also the backend of the debug capability: debug operations in the core for all front ends, with a mode switch that hands the GDB port to another debugger | Agent can diagnose a HardFault to a source line |
 | **M7** | PSU/DMM/power switch (enables power-fail update tests), safety gating with elicitation, BLE/CAN/USB transports, more updater backends, MCP over HTTP for remote use | Full bench automation, remote-capable |
 | **M8** | Virtual bench ([decision 0002](doc/design_decisions/0002-renode-virtual-bench.md)), in stages: (1) serial ports open URLs (`socket://host:port`), `renode` backend (flash, reset, power, debug, console over Renode's monitor), `renode` test marker, checked against Zephyr's public `shell_module`; (2) Zephyr dummy firmware with REST and the update, in Renode on Linux and the Mac; (3) integration scenarios move to it, the Python simulator and `dummy` backends go | The integration suite runs against the dummy firmware in Renode, through the real backends and transports |
 
@@ -488,6 +488,9 @@ tests/
   (extra `elf`), checked against binutils on the dummy firmware's release: `elf_symbolize`
   `3e5b5a4`, `elf_size_report` per memory region `c6427f2`, `fault_decode` for Cortex-M dumps
   (Zephyr's, register lines), which takes a HardFault from a log to a source line `51ad57d`.
+  Next (decision 0006): embedded-debugger-mcp as the backend of the debug capability, step 1
+  (attach, status, halt, resume, registers, memory, fault, mode switch), then breakpoints and
+  stepping.
   Open: RTT console through OpenOCD's RTT server.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
