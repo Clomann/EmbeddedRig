@@ -83,7 +83,7 @@ class ProbeRsBackend(Backend):
 ```
 
 `DriverFactory.create(kind, spec, ctx)`:
-1. Candidate list = `spec.driver`, or for `driver: auto` the profile's `prefer:` list, or the built-in default order for that kind.
+1. Candidate list = `spec.driver`, or for `driver: auto` the profile's `prefer:` list, or the backend the capability's bench resource names (e.g. an outlet's `backend: uhubctl`), or the built-in default order for that kind.
 2. Filter by host OS, by the resource type the backend supports, and by `check_available` (executable present, device enumerated, app API reachable).
 3. Reuse an existing backend session for the same resource if one exists. Otherwise instantiate one.
 4. If no candidate is left, raise `NoDriverAvailable` with a reason per rejected candidate, so the agent can explain what's missing.
@@ -485,7 +485,13 @@ tests/
   tools that need no target.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
-  `--yes` in the CLI) `d3c8df7`.
+  `--yes` in the CLI) `d3c8df7`. Power switches (decision 0004 `fcf13a2`): a target's outlet is
+  a bench resource (`power_switch`) with its own lease, switched by `power` (MCP), `embedmcp
+  power` (CLI) and `target.power` `5c27c5c` `08ad4c0`; what loses power with it (`powers`, e.g.
+  a probe and a USB-UART on one cable) is closed before the cut and waited for after it
+  `f1cc1b3`. Backends: `command`, `uhubctl` for a managed USB hub's port (tested against a fake
+  uhubctl) `029f551`, `renode` (pauses; boots with the RAM cleared) `dd3fad9`. Open: the real
+  hub, with uhubctl and USB access in the home lab; smart plugs.
 - **M8** stage 1 done: serial ports and the serial transport open URLs such as
   `socket://host:port` `4bf396a` (checked in `bench_status` `8056a82`); `renode` backend (flash,
   reset over Renode's monitor) with the `zephyr-shell-renode` target and the `renode` test marker
