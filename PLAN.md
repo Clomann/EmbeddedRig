@@ -525,7 +525,13 @@ tests/
   during the update (decision 0002 `2f30b4c`): cut during the upload, the old version boots with
   a clean update state `92daae5`; cut while MCUboot copies, the next boot copies again and the
   new version comes up `8093d40`. Open: in a Renode shared by several targets a cut stops them
-  all.
+  all. Stage 3 gate measured on the Mac and the Linux bench (decision 0002 `09d363b`): boots,
+  resets and REST calls are fast enough (under 1 s, 10–34 ms), updates are not (7–15 s against
+  0.5 s); moving every scenario would take the suite from about 2 to 4–9 minutes. The decision
+  is open; before it: a persistent monitor session, a B release, `matches` and `erase` in the
+  `renode` backend, the updater's reconnect when a reboot beats its poll. On the way: the
+  simulator stops 1.5 s faster per test `0902b34`, a lease read in `describe_target` that lost
+  the race against an idle release on Linux `497987e`.
 - Beyond the milestones: shared operation journal `946bfc9` (export in M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.
