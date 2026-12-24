@@ -19,7 +19,9 @@ from pathlib import Path
 from typing import Any
 
 from embedmcp.bench.capabilities import CAPABILITY_INTERFACES
+from embedmcp.bench.capabilities.debug import GdbServer
 from embedmcp.bench.capabilities.logic import Capture, Trigger
+from embedmcp.core import debug
 from embedmcp.core.config.loader import load_profiles
 from embedmcp.core.config.models import CapabilitySpec, GdbSpec, InterfaceSpec
 from embedmcp.core.cortex_m_fault import decode as decode_fault
@@ -37,6 +39,7 @@ from embedmcp.core.errors import (
     ResourceUnavailable,
     SafetyRefused,
     TargetBusy,
+    ToolFailed,
     UpdateFailed,
 )
 from embedmcp.core.factory import Factory, Registry, Selection
@@ -187,6 +190,7 @@ class Lab:
         t = self.targets.get(name)
         # The lease first: the checks below can take a while, longer than an idle release.
         lease = self._lease_info(t.name)
+        debugging = self._debug_info(t)
         caps = {kind: self._describe_capability(t, kind) for kind in t.profile.capabilities}
         ifaces = {n: self._describe_interface(t, n) for n in t.profile.interfaces}
         ops = []
@@ -226,6 +230,7 @@ class Lab:
             },
             "signals": t.profile.wiring,
             "gdb": gdb,
+            "debug": debugging,
             "lease": lease,
         }
         summary = (
@@ -405,6 +410,7 @@ class Lab:
         ``erase`` wipes the whole flash first: the profile must allow it, and ``confirm`` must
         be true."""
         rt = self._runtime(name)
+        debug.check_free(rt, "flash")
         if erase:
             _check_dangerous(rt.target, "flash.erase_all", "erasing the whole flash", confirm)
         path = self._resolve_image(rt, image)
@@ -429,6 +435,7 @@ class Lab:
         if kind not in ("hard", "soft", "halt"):
             raise InvalidArgument(f"unknown reset kind '{kind}'", available=["hard", "soft", "halt"])
         rt = self._runtime(name)
+        debug.check_free(rt, "reset")
         rt.state = None
         resetter = self._capability(rt, "reset")
         warnings = self._mark_console(rt)
@@ -451,6 +458,7 @@ class Lab:
         if not 0 <= off_time <= _MAX_OFF_S:
             raise InvalidArgument(f"off_time must be between 0 and {_MAX_OFF_S:g} s")
         rt = self._runtime(name)
+        debug.check_free(rt, "power")
         t = rt.target
         switch = self._capability(rt, "power")
         spec = t.profile.capabilities["power"]
@@ -1101,7 +1109,6 @@ class Lab:
 
         return rt.sessions.get_or_create(("interface", iface), create)
 
-    # -- lifecycle ---------------------------------------------------------------------
     # -- tests -------------------------------------------------------------------------
     @_target_op
     def test_run(
@@ -1164,6 +1171,184 @@ class Lab:
         artifacts = [_file_artifact("junit", run.junit), _file_artifact("output", run.output)]
         return Result.success(summary, data, artifacts=artifacts, warnings=warnings)
 
+    # -- debugging (core.debug) --------------------------------------------------------
+    @_target_op
+    def debug_attach(self, name: str, core: str | None = None) -> Result:
+        """Attach the debugger (the ``debug`` capability) to the core's GDB server from the
+        profile's ``gdb`` block (``core`` names one of several) and halt the core. The session
+        stays until ``debug_detach`` or the end of the lease; while it is attached, flash, reset
+        and power are refused. Returns the core's status, as ``debug_status``."""
+        rt = self._runtime(name)
+        core = debug.core_name(rt.target, core)
+        debug.check_managed(rt, "debug_attach")
+        attached = rt.sessions.get(debug.key(core))
+        verb = "already attached to"
+        if attached is None:
+            server, warnings = self._gdb_server(rt.target, core)
+            debugger = self._capability(rt, "debug")
+            allowed = list(rt.target.profile.safety.get("allow") or [])
+            workdir = self.state_dir / "debug" / name / (core or "core")
+            session = debugger.attach(server, workdir, allowed=allowed)
+            attached = rt.sessions.get_or_create(debug.key(core), lambda: debug.Attached(session, server, warnings))
+            rt.state = None
+            verb = "attached to"
+        summary, data = debug.status_data(attached, attached.session.status())
+        return Result.success(
+            f"{name}: {verb} {attached.label} at {attached.server.address}, {summary}", data,
+            warnings=attached.warnings,
+        )
+
+    @_target_op
+    def debug_detach(self, name: str, core: str | None = None) -> Result:
+        """End the debug session on the core: the debugger removes what it set and the core
+        runs on."""
+        rt = self._runtime(name)
+        k = debug.key(debug.core_name(rt.target, core))
+        if k not in rt.sessions:
+            return Result.success(f"{name}: no debug session to detach", {"detached": False})
+        label = rt.sessions.get(k).label
+        errors = rt.sessions.close_where(lambda key: key == k)
+        if errors:
+            raise ToolFailed(f"{name}: detached from {label}, but {errors[0]}", hint="check that the core runs")
+        return Result.success(f"{name}: detached from {label}, the core runs", {"detached": True})
+
+    @_target_op
+    def debug_status(self, name: str, core: str | None = None) -> Result:
+        """Whether the core is halted or running; halted: PC, SP and LR, the PC and LR's
+        caller symbolized with the core's ELF, and why it halted."""
+        rt = self._runtime(name)
+        attached = debug.session(rt, debug.core_name(rt.target, core))
+        summary, data = debug.status_data(attached, attached.session.status())
+        return Result.success(f"{name}: {summary}", data, warnings=attached.warnings)
+
+    @_target_op
+    def debug_halt(self, name: str, core: str | None = None) -> Result:
+        """Halt the core; its status, as ``debug_status``."""
+        rt = self._runtime(name)
+        attached = debug.session(rt, debug.core_name(rt.target, core))
+        attached.session.halt()
+        rt.state = None
+        summary, data = debug.status_data(attached, attached.session.status())
+        return Result.success(f"{name}: {summary}", data, warnings=attached.warnings)
+
+    @_target_op
+    def debug_resume(self, name: str, core: str | None = None) -> Result:
+        """Let the core run on."""
+        rt = self._runtime(name)
+        attached = debug.session(rt, debug.core_name(rt.target, core))
+        attached.session.resume()
+        return Result.success(f"{name}: {attached.label} runs", {"core": attached.server.core, "state": "running"})
+
+    @_target_op
+    def debug_registers(self, name: str, core: str | None = None) -> Result:
+        """The core's registers that the debugger reads (at least PC, SP and LR); the core must
+        be halted."""
+        rt = self._runtime(name)
+        attached = debug.session(rt, debug.core_name(rt.target, core))
+        registers = {k: debug.word(v) for k, v in attached.session.registers().items()}
+        shown = ", ".join(f"{k} {v}" for k, v in registers.items())
+        return Result.success(f"{name}: {shown}", {"core": attached.server.core, "registers": registers})
+
+    @_target_op
+    def debug_read_memory(self, name: str, address: str | int, size: int, core: str | None = None) -> Result:
+        """Read ``size`` bytes (at most 4096) at ``address`` (hex) through the debugger: as hex,
+        as text (``.`` for what isn't printable ASCII), and what symbol of the core's ELF the
+        address is in. Most GDB servers read memory only while the core is halted."""
+        if not 1 <= size <= debug.MAX_READ:
+            raise InvalidArgument(f"size must be between 1 and {debug.MAX_READ}")
+        start = parse_address(address)
+        rt = self._runtime(name)
+        attached = debug.session(rt, debug.core_name(rt.target, core))
+        data = attached.session.read_memory(start, size)
+        text = "".join(chr(b) if 32 <= b < 127 else "." for b in data)
+        out: dict[str, Any] = {"core": attached.server.core, "address": debug.word(start), "size": size,
+                               "hex": data.hex(), "text": text}
+        located = attached.locate(start)
+        if located is not None:
+            out["location"] = located
+        at = f" in {where(located)}" if where(located) else ""
+        head = data[:16].hex(" ") + (" ..." if size > 16 else "")
+        return Result.success(f"{name}: {size} byte(s) at {out['address']}{at}: {head}", out, warnings=attached.warnings)
+
+    @_target_op
+    def debug_fault(self, name: str, core: str | None = None) -> Result:
+        """What the core shows about a fault, decoded as ``fault_decode`` decodes a log: the
+        fault status registers in words, the faulting PC and its caller from the exception
+        frame (the debugger's unwind, with the core's ELF), symbolized. Halt the core in the
+        fault (e.g. in the fault handler) first."""
+        rt = self._runtime(name)
+        attached = debug.session(rt, debug.core_name(rt.target, core))
+        summary, data, warnings = debug.fault_data(attached, attached.session.fault())
+        return Result.success(f"{name}: {summary}", data, warnings=warnings + attached.warnings)
+
+    @_target_op
+    def debug_call(
+        self, name: str, tool: str, args: dict[str, Any] | None = None, core: str | None = None, confirm: bool = False
+    ) -> Result:
+        """Run one of the debugger's own tools (``tool``, with its ``args``) in the attached
+        session, for what the other debug operations don't cover; its answer as ``text``, and
+        ``parsed`` where the backend reads it. The session owns the connection, so the
+        debugger's tools for that are refused. Tools that write memory or flash need the target
+        profile's ``safety.allow`` (e.g. ``debug.write_memory``) and ``confirm``."""
+        rt = self._runtime(name)
+        attached = debug.session(rt, debug.core_name(rt.target, core))
+        need = attached.session.tool_safety(tool)
+        if need is not None:
+            _check_dangerous(rt.target, need, f"the debugger's {tool}", confirm)
+        rt.state = None
+        out = attached.session.call(tool, dict(args or {}))
+        first = next((line.strip() for line in out.text.splitlines() if line.strip()), "")
+        data = {"core": attached.server.core, "tool": tool, "text": out.text, "parsed": out.parsed}
+        return Result.success(f"{name}: {tool}: {first}", data)
+
+    @_target_op
+    def debug_mode(self, name: str, mode: str) -> Result:
+        """Switch the target's debug access. ``managed`` (the default): the debug operations
+        here. ``direct``: for a debugger outside EmbeddedMCP, such as an IDE's GDB; the debug
+        sessions here detach, the core's GDB servers are free, and this session keeps the lease
+        (without the idle timeout) while flash, reset, power and the debug operations are
+        refused, until ``debug_mode managed`` or the end of the lease."""
+        if mode not in debug.MODES:
+            raise InvalidArgument(f"unknown debug mode '{mode}'", available=list(debug.MODES))
+        rt = self._runtime(name)
+        servers = debug.cores(rt.target)
+        if not servers:
+            raise NotSupported(f"{name} has no GDB server", hint="add a gdb block to the target profile")
+        warnings: list[str] = []
+        if mode == "direct":
+            warnings += [f"detach: {e}" for e in rt.sessions.close_where(debug.is_session)]
+        before, rt.debug_mode = rt.debug_mode, mode
+        rt.lease.annotate(debug_mode=mode)
+        gdb = {core or "-": self._describe_gdb(rt.target, spec)["address"] for core, spec in servers.items()}
+        data = {"mode": mode, "previous": before, "gdb": gdb, "lease": rt.info()}
+        if mode == "direct":
+            summary = f"{name}: direct debug mode, the GDB server(s) {', '.join(str(a) for a in gdb.values())} are free; this session keeps the lease"
+        else:
+            summary = f"{name}: managed debug mode"
+        return Result.success(summary, data, warnings=warnings)
+
+    def _gdb_server(self, t: Target, core: str | None) -> tuple[GdbServer, list[str]]:
+        """Where the core's debug session connects, from the profile's ``gdb`` block."""
+        described = self._describe_gdb(t, debug.cores(t)[core])
+        if described.get("problem"):
+            raise ConfigError(f"{t.name}: gdb{f' {core!r}' if core else ''}: {described['problem']}")
+        warnings = []
+        elf = Path(described["elf"]) if described["elf_exists"] else None
+        if described["elf"] and elf is None:
+            warnings.append(f"no symbols: the ELF {described['elf']} does not exist (yet)")
+        return GdbServer(described["address"], core, elf), warnings
+
+    def _debug_info(self, t: Target) -> dict[str, Any] | None:
+        """The debug mode and, held here, the attached sessions."""
+        if not debug.cores(t) and "debug" not in t.profile.capabilities:
+            return None
+        rt = self._runtimes.get(t.name)
+        if rt is not None and rt.lease.active:
+            return {"mode": rt.debug_mode, "attached": [a.server.core or "-" for a in debug.attached(rt)]}
+        other = self.leases.holder(f"target:{t.name}") or {}
+        return {"mode": other.get("debug_mode", "managed"), "attached": None}
+
+    # -- lifecycle ---------------------------------------------------------------------
     @_target_op
     def acquire(self, name: str) -> Result:
         """Lease a target and its bench resources until ``release`` (or the idle timeout)."""
@@ -1248,13 +1433,16 @@ class Lab:
         self._reaper.start()
 
     def _reap(self) -> None:
-        """Release leases of targets that had no operation for ``lease_idle_s``."""
+        """Release leases of targets that had no operation for ``lease_idle_s``; not of one in
+        direct debug mode, which another debugger uses without operations here."""
         assert self.lease_idle_s is not None
         while not self._closed.wait(min(1.0, self.lease_idle_s / 4)):
             now = time.monotonic()
             with self._lock:
                 for name in list(self._runtimes):
                     idle = now - self._last_used.get(name, now)
+                    if self._runtimes[name].debug_mode == "direct":
+                        continue  # another debugger works on it, outside EmbeddedMCP
                     if self._busy.get(name, 0) == 0 and idle >= self.lease_idle_s:
                         self._runtimes.pop(name).close()
 

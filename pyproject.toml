@@ -51,6 +51,7 @@ openocd = "embedmcp.bench.backends.openocd:OpenOcdBackend"
 saleae = "embedmcp.bench.backends.saleae:SaleaeBackend"
 renode = "embedmcp.bench.backends.renode:RenodeBackend"
 uhubctl = "embedmcp.bench.backends.uhubctl:UhubctlBackend"
+embedded-debugger-mcp = "embedmcp.bench.backends.embedded_debugger_mcp:EmbeddedDebuggerMcpBackend"
 
 [project.entry-points."embedmcp.transports"]
 http = "embedmcp.device.transports.http:HttpTransport"

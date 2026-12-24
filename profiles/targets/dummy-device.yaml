@@ -18,6 +18,7 @@ capabilities:
   reset:   { via: flash }
   console: { driver: serial_console, resource: uart-con, baud: 115200 }
   logic:   { driver: dummy, resource: la }
+  debug:   { driver: embedded-debugger-mcp }   # in the tests: embedmcp.testing.fake_embedded_debugger_mcp
   update:                         # IAP over REST, shaped like the CAN sniffer's endpoints
     driver: step-updater
     interface: rest
@@ -46,6 +47,9 @@ interfaces:
 wiring:
   PWM_OUT: { la: la.ch0, scope: scope.ch1 }
   VDD:     { scope: scope.ch2 }
+
+# Where the debugger connects: the probe's GDB server (the fake debugger only names it).
+gdb: { resource: probe, port: 3333 }
 
 states:
   app:

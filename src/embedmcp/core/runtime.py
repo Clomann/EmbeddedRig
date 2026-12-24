@@ -6,17 +6,20 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
+from embedmcp.core.config.models import GdbSpec
 from embedmcp.core.leases import Lease, LeaseManager
 from embedmcp.core.sessions import SessionPool
 from embedmcp.core.target import Target
 
 
 def lease_keys(target: Target) -> list[str]:
-    """The target itself plus every bench resource its capabilities and interfaces use, and
-    those that lose power with it."""
+    """The target itself plus every bench resource its capabilities and interfaces use, those
+    that lose power with it, and those of its GDB servers."""
     refs = [c.resource for c in target.profile.capabilities.values() if c.resource]
     refs += [r for c in target.profile.capabilities.values() for r in c.powers]
     refs += [i.resource for i in target.profile.interfaces.values() if i.resource]
+    gdb = target.profile.gdb
+    refs += [s.resource for s in ([gdb] if isinstance(gdb, GdbSpec) else list((gdb or {}).values()))]
     names = sorted({target.resource(r)[0] for r in refs})
     return [f"target:{target.name}"] + [f"resource:{target.profile.bench}/{n}" for n in names]
 
@@ -34,6 +37,7 @@ class TargetRuntime:
         self.state: str | None = None  # state reached by ensure_state, until the next action
         self.event_end: dict[str, int] = {}  # interface -> cursor after the last device_events
         self.raw_end: dict[str, int] = {}  # interface -> cursor after the last iface_receive
+        self.debug_mode = "managed"  # or "direct": the GDB servers are another debugger's (core.debug)
 
     def close(self) -> list[str]:
         """Close every session, then release the lease; return close errors."""

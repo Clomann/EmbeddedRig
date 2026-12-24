@@ -11,7 +11,15 @@ from mcp.server.mcpserver import MCPServer
 from embedmcp import __version__
 from embedmcp.core.lab import Lab
 from embedmcp.frontends.mcp_server import resources
-from embedmcp.frontends.mcp_server.tools import build_flash, console, device, signals, tests, update
+from embedmcp.frontends.mcp_server.tools import (
+    build_flash,
+    console,
+    debug,
+    device,
+    signals,
+    tests,
+    update,
+)
 from embedmcp.frontends.mcp_server.tools import elf as elf_tools
 from embedmcp.frontends.mcp_server.tools import target as target_tools
 
@@ -25,6 +33,9 @@ lease is also released after a while without operations on the target (target_de
 shows how long); the next operation takes it again if nobody else has.
 Device API operations (target_describe lists them with schemas) run with device_call on any
 interface the profile binds them to; pass via to pick one, e.g. to compare REST and serial.
+Debugging runs through debug_attach (halts the core) to debug_detach; debug_call reaches the
+debugger's other tools in that session. While it is attached, flash, reset and power are
+refused. debug_mode direct frees the GDB servers for a debugger outside EmbeddedMCP (an IDE's).
 Resources show the bench without acting on it: embedmcp://profiles (resolved profiles),
 embedmcp://leases, embedmcp://journal (operations by every session, test run and CLI call) and
 embedmcp://<target>/console (buffered output, without moving the console_read cursor).
@@ -47,6 +58,7 @@ def create_server(lab: Lab) -> MCPServer:
     update.register(server, lab)
     tests.register(server, lab)
     elf_tools.register(server, lab)
+    debug.register(server, lab)
     resources.register(server, lab)
     return server
 

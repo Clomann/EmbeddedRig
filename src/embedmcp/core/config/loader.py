@@ -132,6 +132,11 @@ def check_target(t: TargetProfile, ps: ProfileSet) -> list[str]:
     for name, iface in t.interfaces.items():
         if iface.resource:
             check_resource(iface.resource, f"interfaces.{name}")
+    gdb = t.gdb if isinstance(t.gdb, dict) else ({"": t.gdb} if t.gdb else {})
+    for core, spec in gdb.items():
+        check_resource(spec.resource, f"gdb.{core}" if core else "gdb")
+    if "debug" in t.capabilities and not gdb:
+        problems.append("capabilities.debug: needs a gdb block (where the debugger connects)")
     if t.default_interface and t.default_interface not in t.interfaces:
         problems.append(f"interfaces.default: '{t.default_interface}' is not an interface of this target")
     for signal, channels in t.wiring.items():

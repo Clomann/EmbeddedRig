@@ -22,6 +22,14 @@ class SessionPool:
     def __contains__(self, key: Hashable) -> bool:
         return key in self._sessions
 
+    def get(self, key: Hashable) -> Any:
+        """The session under ``key``, ``None`` if there is none."""
+        return self._sessions.get(key)
+
+    def matching(self, matches: Callable[[Hashable], bool]) -> list[Any]:
+        """The sessions whose key ``matches``."""
+        return [s for k, s in self._sessions.items() if matches(k)]
+
     def close_where(self, matches: Callable[[Hashable], bool]) -> list[str]:
         """Close the sessions whose key ``matches``, so the next use creates them again;
         return error messages instead of raising."""

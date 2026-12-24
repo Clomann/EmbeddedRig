@@ -1,0 +1,179 @@
+"""The debug capability through embedded-debugger-mcp (decision 0006), against a fake of it
+(``embedmcp.testing.fake_embedded_debugger_mcp``, its tools' texts at the submodule's commit)
+on dummy-device: one session through the MCP tools, the mode
+switch for a debugger outside EmbeddedMCP, and what is refused while a debugger has the target.
+
+The core is halted in a fault, the dummy firmware's precise bus fault (test_elf_tools.py): its
+fault status registers and the stacked exception frame are in the fake's memory. With the
+firmware's release ELF, ``debug_fault`` must decode it as ``fault_decode`` decodes the log.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import struct
+import time
+
+import pytest
+import test_elf_tools
+from helpers import REPO_PROFILES
+from test_elf_tools import SRC
+
+from embedmcp.core.lab import Lab
+from embedmcp.simulators.dummy_device.image import build_image
+from embedmcp.testing.fake_embedded_debugger_mcp import install_fake_embedded_debugger_mcp
+
+firmware_elf = test_elf_tools.firmware_elf  # the release ELF, downloaded once
+
+TARGET = "dummy-device"
+GDB = "127.0.0.1:3333"  # the profile's gdb block: the dummy bench's probe, port 3333
+HANDLER = 0x080222C4  # z_arm_fault in the release ELF, where the core halted
+EXC_RETURN = 0xFFFFFFF9  # back to thread mode on MSP
+MSP = 0x2000FF80
+MARKER = 0x0803C343  # version_marker in the release ELF
+VERSION = b"DUMMYFW_VERSION=0.2.0\0"
+SCB = {0x00: 0x410FC241, 0x04: 0x00000803, 0x28: 0x00008200, 0x2C: 0x40000000, 0x34: 0x20030000, 0x38: 0x20030000}
+# r0-r3, r12, lr, pc, xpsr as the core stacked them: strcmp's load faulted, called from dummy_set_mode
+FRAME = (0x20030000, 0x0803A4C4, 0, 0, 0, 0x08020B0F, 0x08020704, 0x61000000)
+
+
+def _core() -> dict:
+    scb = bytearray(0x3C)
+    for offset, value in SCB.items():
+        struct.pack_into("<I", scb, offset, value)
+    return {
+        "running": True,
+        "registers": {"pc": hex(HANDLER), "sp": hex(MSP), "lr": hex(EXC_RETURN)},
+        "memory": {"0xE000ED00": scb.hex(), hex(MSP): struct.pack("<8I", *FRAME).hex(), hex(MARKER): VERSION.hex()},
+    }
+
+
+@pytest.fixture
+def debugger(tmp_path, monkeypatch):
+    bindir = install_fake_embedded_debugger_mcp(tmp_path / "bin", {GDB: _core()})
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    return bindir
+
+
+def _running(debugger) -> bool:
+    return json.loads((debugger / "cores.json").read_text())[GDB]["running"]
+
+
+def _calls(debugger) -> list[dict]:
+    return [json.loads(line) for line in (debugger / "calls.jsonl").read_text().splitlines()]
+
+
+def test_a_debug_session_through_mcp(mcp, lab, profiles, env, state_dir, debugger, tmp_path, monkeypatch):
+    # MCP: attaching halts the core, and the session stays across calls
+    attached = mcp("debug_attach", target=TARGET)
+    assert attached["ok"], attached
+    assert attached["summary"] == f"{TARGET}: attached to the core at {GDB}, halted at 0x080222c4, SIGTRAP"
+    assert attached["data"]["state"] == "halted" and attached["data"]["lr"] == "0xfffffff9"
+    assert mcp("target_describe", target=TARGET)["data"]["debug"] == {"mode": "managed", "attached": ["-"]}
+    registers = mcp("debug_registers", target=TARGET)["data"]["registers"]
+    assert registers == {"pc": "0x080222c4", "sp": "0x2000ff80", "lr": "0xfffffff9"}
+    memory = mcp("debug_read_memory", target=TARGET, address=hex(MARKER), size=len(VERSION))
+    assert memory["ok"] and memory["data"]["hex"] == VERSION.hex(), memory
+    assert memory["data"]["text"] == "DUMMYFW_VERSION=0.2.0."
+    fault = mcp("debug_fault", target=TARGET)
+    assert fault["summary"] == f"{TARGET}: BusFault (PRECISERR) at 0x20030000, escalated to HardFault; PC 0x080222c4"
+    assert [(f["fault"], f["bit"]) for f in fault["data"]["faults"]] == [("BusFault", "PRECISERR"), ("HardFault", "FORCED")]
+    assert fault["data"]["evidence"]["flags"] == ["PRECISERR", "BFARVALID", "FORCED"]
+    assert "no ELF for this core: the exception frame was not unwound" in fault["warnings"]
+
+    # the debugger's own tools, in the same session: reads go through, writes need the profile
+    status = mcp("debug_call", target=TARGET, tool="get_status")
+    assert status["ok"] and status["data"]["parsed"] == {
+        "state": "halted", "pc": HANDLER, "sp": MSP, "halt_reason": "SIGTRAP"}, status
+    assert "- PC: 0x080222C4" in status["data"]["text"]
+    write = mcp("debug_call", target=TARGET, tool="write_memory", args={"address": "0x20000000", "data": "00"})
+    assert write["error"]["code"] == "safety_refused" and write["error"]["details"]["operation"] == "debug.write_memory"
+    own = mcp("debug_call", target=TARGET, tool="connect", args={"probe_selector": "auto", "target_chip": "x"})
+    assert own["error"]["code"] == "not_supported" and "debug_attach" in own["error"]["details"]["hint"]
+
+    # while attached, nothing pulls the core away; another session doesn't get the target
+    image = tmp_path / "image.bin"
+    image.write_bytes(build_image("1.0.0"))
+    for refused in (mcp("flash", target=TARGET, image=str(image)), mcp("reset", target=TARGET)):
+        assert refused["error"]["code"] == "target_busy" and refused["error"]["details"]["hint"] == "debug_detach first"
+    other = Lab(profiles, env=env, state_dir=state_dir, holder="other-session")
+    assert other.debug_attach(TARGET).error["code"] == "target_busy"
+    other.close()
+
+    detached = mcp("debug_detach", target=TARGET)
+    assert detached["summary"] == f"{TARGET}: detached from the core, the core runs" and _running(debugger)
+    assert mcp("debug_status", target=TARGET)["error"]["code"] == "invalid_argument"  # no session any more
+
+    # every session went through the layers: the debugger's config from the profile's safety,
+    # connected to the gdb block's server
+    calls = _calls(debugger)
+    starts = [c for c in calls if "start" in c]
+    assert len(starts) == 1 and all(s["start"][0] == "--config" for s in starts)
+    assert all("allow_memory_write = false" in s["config"] and "allow_flash_erase = false" in s["config"] for s in starts)
+    connects = [c["args"] for c in calls if c.get("tool") == "connect"]
+    assert {(c["backend"], c["openocd_address"], c["halt_after_connect"]) for c in connects} == {("gdb", GDB, True)}
+    assert not any(c.get("tool") == "write_memory" for c in calls)
+
+
+    # without the binary the capability says what's missing
+    monkeypatch.setenv("PATH", os.defpath)
+    capability = lab.describe_target(TARGET).data["capabilities"]["debug"]
+    assert capability["selected"] is None
+    assert "executable 'embedded-debugger-mcp' not found on PATH (build it in third_party" in capability["rejected"][0]["reason"]
+    assert lab.debug_attach(TARGET).error["code"] == "no_driver_available"
+
+
+def test_direct_mode_keeps_the_lease_for_another_debugger(profiles, env, state_dir, debugger, tmp_path):
+    image = tmp_path / "image.bin"
+    image.write_bytes(build_image("1.0.0"))
+    lab = Lab(profiles, env=env, state_dir=state_dir, holder="mcp-session", lease_idle_s=0.2)
+    assert lab.debug_attach(TARGET).ok and not _running(debugger)
+
+    direct = lab.debug_mode(TARGET, "direct")
+    assert direct.ok and direct.data["gdb"] == {"-": GDB}, direct
+    assert _running(debugger)  # our session detached: the GDB server is free for the IDE's GDB
+    time.sleep(0.6)  # longer than the idle timeout: the lease stays all the same
+    for refused in (lab.flash(TARGET, image=str(image)), lab.reset(TARGET), lab.debug_attach(TARGET)):
+        assert refused.error["code"] == "target_busy", refused
+        assert refused.error["details"]["hint"] == "debug_mode managed once that debugger is done"
+    other = Lab(profiles, env=env, state_dir=state_dir, holder="other-session")
+    seen = other.describe_target(TARGET).data
+    assert seen["debug"] == {"mode": "direct", "attached": None} and seen["lease"]["holder"] == "mcp-session"
+    assert other.flash(TARGET, image=str(image)).error["code"] == "target_busy"
+
+    assert lab.debug_mode(TARGET, "managed").ok
+    assert lab.flash(TARGET, image=str(image)).ok
+    assert other.describe_target(TARGET).data["debug"]["mode"] == "managed"
+    lab.close()
+    other.close()
+
+
+def test_status_memory_and_fault_with_the_cores_elf(debugger, env, state_dir, tmp_path, firmware_elf):
+    """A/B: the same fault from the core and from the log (test_elf_tools.py), with the ELF."""
+    root = tmp_path / "profiles"
+    shutil.copytree(REPO_PROFILES, root)
+    path = root / "targets" / f"{TARGET}.yaml"
+    path.write_text(path.read_text().replace("port: 3333 }", f"port: 3333, elf: '{firmware_elf}' }}"))
+    lab = Lab(root, env=env, state_dir=state_dir, holder="test-lab")
+    try:
+        attached = lab.debug_attach(TARGET)
+        assert attached.ok and attached.data["pc_location"]["symbol"] == "z_arm_fault", attached
+        memory = lab.debug_read_memory(TARGET, hex(MARKER), len(VERSION))
+        assert memory.data["location"]["symbol"] == "version_marker" and " at 0x0803c343 in version_marker+0x0: 44 55" in memory.summary
+
+        fault = lab.debug_fault(TARGET)
+        assert fault.summary == (
+            f"{TARGET}: BusFault (PRECISERR) at 0x20030000, escalated to HardFault; PC 0x08020704 in strcmp+0x0, "
+            "called from dummy_set_mode+0x8 (device.c:45)"), fault
+        caller = fault.data["lr"]["caller"]
+        assert (caller["symbol"], caller["file"], caller["line"]) == ("dummy_set_mode", f"{SRC}/dummy-firmware/app/src/device.c", 45)
+        frames = [(f["role"], f["pc"], f["location"]["symbol"]) for f in fault.data["evidence"]["frames"]]
+        assert frames == [("faulting-pc", "0x08020704", "strcmp"), ("caller-lr", "0x08020b0f", "dummy_set_mode"),
+                          ("current-pc", "0x080222c4", "z_arm_fault")]
+        assert fault.data["evidence"]["in_exception"] is True
+        unwind = [c for c in _calls(debugger) if c.get("tool") == "unwind_exception"]
+        assert unwind and unwind[0]["args"]["elf_path"] == str(firmware_elf)
+    finally:
+        lab.close()

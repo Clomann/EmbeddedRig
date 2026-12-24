@@ -20,14 +20,15 @@ def profiles(tmp_path):
     target = root / "targets" / "dummy-device.yaml"
     # the dummy bench's probe stands in for a GDB server host; the "ELF" is the build's image
     text = target.read_text()
-    target.write_text(text + "\ngdb: { resource: probe, port: 3333, elf: image_bin }\n")
+    gdb = "gdb: { resource: probe, port: 3333 }\n"
+    assert f"target: {TARGET}\n" in text and gdb in text
+    target.write_text(text.replace(gdb, "gdb: { resource: probe, port: 3333, elf: image_bin }\n"))
     # the same device as if it had two cores, each with its own GDB port; one names a
     # resource the bench doesn't have
-    assert f"target: {TARGET}\n" in text
     (root / "targets" / f"{DUAL}.yaml").write_text(
-        text.replace(f"target: {TARGET}\n", f"target: {DUAL}\n")
-        + "\ngdb:\n  main: { resource: probe, port: 3333, elf: image_bin }\n"
-        + "  second: { resource: missing, port: 3334 }\n"
+        text.replace(f"target: {TARGET}\n", f"target: {DUAL}\n").replace(
+            gdb, "gdb:\n  main: { resource: probe, port: 3333, elf: image_bin }\n  second: { resource: missing, port: 3334 }\n"
+        )
     )
     return root
 

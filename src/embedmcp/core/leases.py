@@ -56,10 +56,21 @@ class Lease:
     keys: list[str]
     holder: str
     since: float
+    extra: dict[str, Any] = field(default_factory=dict)  # what the holder does with it, for others to see
     _files: list[IO[str]] = field(default_factory=list, repr=False)
 
     def info(self) -> dict[str, Any]:
-        return {"holder": self.holder, "pid": os.getpid(), "since": self.since, "keys": self.keys}
+        return {"holder": self.holder, "pid": os.getpid(), "since": self.since, "keys": self.keys, **self.extra}
+
+    def annotate(self, **extra: Any) -> None:
+        """Add to what the lock files say about this lease (e.g. ``debug_mode``), so other
+        processes see it in ``LeaseManager.holder``."""
+        self.extra.update(extra)
+        for f in self._files:
+            f.seek(0)
+            f.truncate()
+            f.write(json.dumps(self.info()))
+            f.flush()
 
     def release(self) -> None:
         for f in self._files:
