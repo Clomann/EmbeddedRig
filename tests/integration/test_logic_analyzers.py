@@ -9,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import time
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -97,6 +98,34 @@ def test_capture_and_trigger(mcp, profiles):
         before = [level for t, level in rows if t < 0][-1]
         at = next(level for t, level in rows if t == 0)
         assert (before, at) == levels, (edge, rows[:5])
+
+
+def test_measure_what_was_recorded(mcp, profiles):
+    """Whatever each analyzer records (the simulated Logic 8 sends random levels), measuring its
+    file agrees with the edges in it."""
+    result = mcp("signal_capture", target="dummy-device", signals=["PWM_OUT"], duration_s=0.02)
+    file, rows = result["data"]["file"], rows_of(result)
+    assert rows[-1][0] == pytest.approx(0.02)  # the file keeps where the capture ends
+    edges = [(t, level) for (t, level), (_, before) in zip(rows[1:], rows) if level != before]
+    assert edges, rows
+
+    measured = mcp("signal_measure", target="dummy-device", signals=["PWM_OUT"], capture=file)
+    pwm = measured["data"]["signals"]["PWM_OUT"]
+    assert pwm["rising_edges"] == result["data"]["signals"]["PWM_OUT"]["rising_edges"]
+    assert pwm["rising_edges"] + pwm["falling_edges"] == len(edges)
+    widths = {"1": [], "0": []}
+    for (a, level), (b, _) in pairwise(edges):
+        widths[level].append(b - a)
+    for level, name in (("1", "high"), ("0", "low")):
+        stats = pwm["pulse_width_s"][name]
+        assert (stats or {}).get("count", 0) == len(widths[level])
+        if widths[level]:
+            assert (stats["min"], stats["max"]) == pytest.approx((min(widths[level]), max(widths[level])), abs=1e-9)
+    assert pwm["levels"]["high_s"] + pwm["levels"]["low_s"] == pytest.approx(0.02)
+
+    # a fresh measurement records like signal_capture
+    fresh = mcp("signal_measure", target="dummy-device", signals=["PWM_OUT"], duration_s=0.01, quantities=["edges"])
+    assert fresh["ok"] and fresh["data"]["end_s"] == pytest.approx(0.01), fresh
 
 
 @pytest.mark.parametrize("profiles", ["saleae"], indirect=True)

@@ -103,12 +103,15 @@ def _parser() -> argparse.ArgumentParser:
     capture = sub.add_parser("capture", help="record wired signals with the logic analyzer and measure them")
     capture.add_argument("target")
     capture.add_argument("signals", nargs="+", metavar="SIGNAL")
-    capture.add_argument("--duration", type=float, default=0.1, help="seconds (default: 0.1)")
-    capture.add_argument("--rate", type=int, help="sample rate in Hz (default: the analyzer's)")
-    capture.add_argument("--trigger", metavar="SIGNAL", help="start at an edge of this signal")
-    capture.add_argument("--edge", choices=["rising", "falling"], default="rising")
-    capture.add_argument("--pre", type=float, default=0.0, help="seconds to keep before the trigger")
-    capture.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for the trigger")
+    _recording_options(capture)
+    measure = sub.add_parser(
+        "measure", help="frequency, period, duty cycle, pulse widths, edges and levels of wired signals"
+    )
+    measure.add_argument("target")
+    measure.add_argument("signals", nargs="+", metavar="SIGNAL")
+    measure.add_argument("--quantity", action="append", dest="quantities", metavar="Q",
+                         help="frequency, period, duty_cycle, pulse_width, edges or levels (repeatable; default: all)")
+    _recording_options(measure, existing=True)
 
     elf = sub.add_parser("elf", help="read a firmware ELF: symbols, memory use, a fault dump (no target needed)")
     elf_actions = elf.add_subparsers(dest="elf_action", required=True)
@@ -143,6 +146,24 @@ def _elf_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--elf", help="the ELF: a path, or a build artifact name of --target")
     p.add_argument("--target", help="take the target's ELF (profile gdb block, else its build's elf artifact)")
     p.add_argument("--core", help="for a target with several cores: which one")
+
+
+def _recording_options(p: argparse.ArgumentParser, existing: bool = False) -> None:
+    """How to record; with ``existing``, also a recorded capture and a window in it instead."""
+    if existing:
+        p.add_argument("--capture", metavar="FILE", help="an earlier capture (its file) instead of a new one")
+        p.add_argument("--start", type=float, help="window start in seconds (default: the capture's)")
+        p.add_argument("--end", type=float, help="window end in seconds (default: the capture's)")
+    p.add_argument("--duration", type=float, default=0.1, help="seconds (default: 0.1)")
+    p.add_argument("--rate", type=int, help="sample rate in Hz (default: the analyzer's)")
+    p.add_argument("--trigger", metavar="SIGNAL", help="start at an edge of this signal")
+    p.add_argument("--edge", choices=["rising", "falling"], default="rising")
+    p.add_argument("--pre", type=float, default=0.0, help="seconds to keep before the trigger")
+    p.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for the trigger")
+
+
+def _recording(args: argparse.Namespace) -> tuple[object, ...]:
+    return (args.duration, args.rate, args.trigger, args.edge, args.pre, args.timeout)
 
 
 def _expect_options(p: argparse.ArgumentParser) -> None:
@@ -218,6 +239,13 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         )
     if args.command == "elf":
         return _elf(lab, args)
+    if args.command == "measure":
+        return _print(
+            lab.signal_measure(
+                args.target, args.signals, args.quantities, args.capture, args.start, args.end, *_recording(args)
+            ),
+            out,
+        )
     if args.command == "reset":
         return _then_expect(lab, args, lab.reset(args.target, args.kind))
     if args.command == "power":

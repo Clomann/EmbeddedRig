@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from embedmcp.bench.capabilities import CAPABILITY_INTERFACES
-from embedmcp.bench.capabilities.logic import Trigger
+from embedmcp.bench.capabilities.logic import Capture, Trigger
 from embedmcp.core.config.loader import load_profiles
 from embedmcp.core.config.models import CapabilitySpec, GdbSpec, InterfaceSpec
 from embedmcp.core.cortex_m_fault import decode as decode_fault
@@ -49,7 +49,17 @@ from embedmcp.core.resources import probe_resource, wait_until_present
 from embedmcp.core.results import Artifact, Result
 from embedmcp.core.runtime import TargetRuntime
 from embedmcp.core.schema import check_result, coerce, validate_args
-from embedmcp.core.signals import describe, logic_channels, read_capture, summarize, write_capture
+from embedmcp.core.signals import (
+    QUANTITIES,
+    Recording,
+    describe,
+    describe_measure,
+    logic_channels,
+    measure,
+    read_capture,
+    summarize,
+    write_capture,
+)
 from embedmcp.core.states import parse_step
 from embedmcp.core.target import Target, TargetRegistry
 from embedmcp.core.test_runs import run_suite
@@ -505,8 +515,105 @@ class Lab:
         With ``trigger`` (a signal), recording starts at its ``edge`` and keeps
         ``pre_trigger_s`` before it; waiting longer than ``timeout_s`` fails.
         """
-        if not signals or len(set(signals)) != len(signals):
-            raise InvalidArgument("give each signal once, and at least one")
+        rec, channels, capture = self._record_signals(
+            name, signals, duration_s, sample_rate_hz, trigger, edge, pre_trigger_s, timeout_s, progress
+        )
+        stats = {s: {"channel": channels[i], **summarize(rec.rows, i, rec.start, rec.end)}
+                 for i, s in enumerate(rec.names)}
+        data = {
+            "signals": stats,
+            "sample_rate_hz": capture.sample_rate_hz,
+            "start_s": capture.start_s,
+            "duration_s": capture.duration_s,
+            "trigger": {"signal": trigger, "edge": edge} if trigger else None,
+            "file": str(rec.path),
+        }
+        summary = f"{name}: " + "; ".join(describe(s, stats[s]) for s in rec.names)
+        return Result.success(summary, data, artifacts=[_capture_artifact(rec.path)])
+
+    @_target_op
+    def signal_measure(
+        self,
+        name: str,
+        signals: list[str],
+        quantities: list[str] | None = None,
+        capture: str | None = None,
+        start_s: float | None = None,
+        end_s: float | None = None,
+        duration_s: float = 0.1,
+        sample_rate_hz: int | None = None,
+        trigger: str | None = None,
+        edge: str = "rising",
+        pre_trigger_s: float = 0.0,
+        timeout_s: float = 10.0,
+        *,
+        progress: Progress | None = None,
+    ) -> Result:
+        """Measure wired signals: frequency, period, duty cycle, pulse widths, edges, levels.
+
+        On a fresh capture (recorded as by ``signal_capture``), or with ``capture`` on the file
+        of an earlier one. ``start_s`` and ``end_s`` narrow the window (times in the capture,
+        0 at the trigger); ``quantities`` picks some (default: all).
+        """
+        wanted = list(quantities or QUANTITIES)
+        for q in wanted:
+            if q not in QUANTITIES:
+                raise InvalidArgument(f"unknown quantity '{q}'", available=list(QUANTITIES))
+        rec, fresh = self._signal_source(
+            name, signals, capture, duration_s, sample_rate_hz, trigger, edge, pre_trigger_s, timeout_s, progress
+        )
+        start, end = rec.window(start_s, end_s)
+        keys = [k for q in wanted for k in QUANTITIES[q]]
+        measured = {}
+        for s in signals:
+            m = measure(rec.rows, rec.names.index(s), start, end)
+            measured[s] = {k: m[k] for k in keys}
+        data = {"signals": measured, "start_s": start, "end_s": end, "file": str(rec.path)}
+        summary = f"{name}: " + "; ".join(describe_measure(s, measured[s]) for s in signals)
+        return Result.success(summary, data, artifacts=[_capture_artifact(rec.path)] if fresh else [])
+
+    def _signal_source(
+        self,
+        name: str,
+        signals: list[str],
+        capture: str | None,
+        *recording: Any,
+    ) -> tuple[Recording, bool]:
+        """A fresh recording of ``signals`` (``recording``: the arguments of ``signal_capture``
+        after them), or the earlier ``capture`` that holds them; whether it is fresh."""
+        if capture is None:
+            return self._record_signals(name, signals, *recording)[0], True
+        _check_signals(signals)
+        self.targets.get(name)
+        directory = self.state_dir / "captures" / name
+        path = directory / Path(capture).name
+        if not path.is_file() or (Path(capture).name != capture and Path(capture).resolve() != path.resolve()):
+            recent = sorted((p.name for p in directory.glob("*.csv")), reverse=True)[:10] if directory.is_dir() else []
+            raise InvalidArgument(
+                f"{name}: no capture '{capture}'", available=recent, hint="give the file a signal tool returned"
+            )
+        rec = Recording.load(path)
+        for s in signals:
+            if s not in rec.names:
+                raise InvalidArgument(f"capture {path.name} has no signal '{s}'", available=rec.names)
+        return rec, False
+
+    def _record_signals(
+        self,
+        name: str,
+        signals: list[str],
+        duration_s: float,
+        sample_rate_hz: int | None,
+        trigger: str | None,
+        edge: str,
+        pre_trigger_s: float,
+        timeout_s: float,
+        progress: Progress | None,
+    ) -> tuple[Recording, list[int], Capture]:
+        """Record ``signals`` (and the ``trigger`` signal) into a CSV file in the state
+        directory; the recording, the analyzer channel of each signal and what the analyzer
+        reported (its own file is gone)."""
+        _check_signals(signals)
         if not 0 < duration_s <= _MAX_CAPTURE_S:
             raise InvalidArgument(f"duration_s must be above 0 and at most {_MAX_CAPTURE_S:g} s")
         if edge not in ("rising", "falling"):
@@ -523,22 +630,11 @@ class Lab:
             capture = analyzer.capture(channels, duration_s, sample_rate_hz, spec)
         rows = read_capture(capture)
         end = capture.start_s + capture.duration_s
-        stats = {s: {"channel": channels[i], **summarize(rows, i, capture.start_s, end)} for i, s in enumerate(names)}
         directory = self.state_dir / "captures" / name
         path = directory / f"signals-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 1_000_000:06d}.csv"
-        write_capture(rows, names, path)
+        write_capture(rows, names, path, end)
         Path(capture.path).unlink(missing_ok=True)
-        data = {
-            "signals": stats,
-            "sample_rate_hz": capture.sample_rate_hz,
-            "start_s": capture.start_s,
-            "duration_s": capture.duration_s,
-            "trigger": {"signal": trigger, "edge": edge} if trigger else None,
-            "file": str(path),
-        }
-        summary = f"{name}: " + "; ".join(describe(s, stats[s]) for s in names)
-        artifact = _file_artifact("signals.csv", path).model_copy(update={"media_type": "text/csv"})
-        return Result.success(summary, data, artifacts=[artifact])
+        return Recording(names, rows, capture.start_s, end, path), channels, capture
 
     # -- console -----------------------------------------------------------------------
     @_target_op
@@ -1385,6 +1481,15 @@ def _dwarf_warnings(image: Any) -> list[str]:
         return [f"{image.path.name} has no DWARF debug info: functions from the symbol table, no source lines"]
     problem, image.dwarf_problem = image.dwarf_problem, None
     return [problem] if problem else []
+
+
+def _check_signals(signals: list[str]) -> None:
+    if not signals or len(set(signals)) != len(signals):
+        raise InvalidArgument("give each signal once, and at least one")
+
+
+def _capture_artifact(path: Path) -> Artifact:
+    return _file_artifact("signals.csv", path).model_copy(update={"media_type": "text/csv"})
 
 
 def _skipped(result: Result) -> bool:

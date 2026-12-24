@@ -75,3 +75,9 @@ def test_test_command_fails_when_a_test_fails(cli, tmp_path):
     assert code == 0 and "6 passed" in out, out
     code, out = cli("test", "dummy-device", "--image", str(corrupt), "--baseline", str(baseline))
     assert code == 1 and "1 failed" in out, out
+
+
+def test_measure(cli):
+    code, out = cli("measure", "dummy-device", "PWM_OUT", "--quantity", "frequency", "--quantity", "duty_cycle",
+                    "--duration", "0.02")
+    assert code == 0 and out.startswith("dummy-device: PWM_OUT 1000 Hz, duty 10.0 %"), out
