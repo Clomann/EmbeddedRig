@@ -84,6 +84,7 @@ def register(server: MCPServer, lab: Lab) -> None:
         msb_first [false], inverted [false]. Frames: signal, value; ``text`` per line.
         spi: clk, mosi and/or miso, cs (optional); mode [0] (0-3), bits [8], msb_first [true],
         cs_active_high [false]. Frames: one transfer per chip select, words per data line.
+        i2c: scl, sda. Frames: address, rw, data, ack (per byte, the address first).
         Frames carry ``error`` where something was wrong and ``partial`` where the capture cut
         them. Example: {"protocol": "uart", "rx": "UART_TX", "baud": 9600}; ``name`` keys the
         result. Records the decoders' signals like signal_capture (same arguments), or decodes

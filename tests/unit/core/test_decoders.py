@@ -164,3 +164,55 @@ def test_decoder_specs_are_checked():
             build([spec])
     two = build([{"protocol": "uart", "rx": "A"}, {"protocol": "uart", "rx": "B", "baud": "9600"}])
     assert [d.name for d in two] == ["uart", "uart-2"] and two[1].options["baud"] == 9600
+
+
+# -- I2C --------------------------------------------------------------------------------
+def i2c_wave(segments: list[tuple[int, int, list[int], list[bool]]], period: float = 10e-6,
+             cut_at: float | None = None) -> dict[str, Line]:
+    """(address, read bit, data, acks) after a start, a repeated start between segments, a
+    stop at the end; ``cut_at`` ends the capture there."""
+    q = period / 4
+    scl, sda = [(0.0, 1)], [(0.0, 1)]
+    t = period
+    for i, (address, read, data, acks) in enumerate(segments):
+        if i:  # repeated start: release SDA, raise SCL, then SDA falls while SCL is high
+            sda.append((t, 1))
+            scl.append((t + q, 1))
+            t += 2 * q
+        sda.append((t, 0))
+        scl.append((t + 2 * q, 0))
+        t += 3 * q
+        for byte, ack in zip([address << 1 | read, *data], acks):
+            for bit in [*((byte >> k) & 1 for k in range(7, -1, -1)), 0 if ack else 1]:
+                sda.append((t, bit))
+                scl += [(t + q, 1), (t + 3 * q, 0)]
+                t += period
+    sda.append((t, 0))  # stop: SDA rises while SCL is high
+    scl.append((t + q, 1))
+    sda.append((t + 2 * q, 1))
+    end = cut_at or t + period
+    return {name: line([s for s in steps if s[0] <= end], end) for name, steps in (("SCL", scl), ("SDA", sda))}
+
+
+I2C = {"protocol": "i2c", "scl": "SCL", "sda": "SDA"}
+
+
+def test_i2c_reads_a_register_with_a_repeated_start():
+    write = (0x50, 0, [0x00, 0x10], [True, True, True])
+    read = (0x50, 1, [0xAB, 0xCD], [True, True, False])  # the master NAKs the last byte
+    out = decode(I2C, **i2c_wave([write, read]))
+    frames = out["frames"]
+    assert [{k: f[k] for k in ("address", "rw", "data", "ack")} for f in frames] == [
+        {"address": 0x50, "rw": "write", "data": [0x00, 0x10], "ack": [True, True, True]},
+        {"address": 0x50, "rw": "read", "data": [0xAB, 0xCD], "ack": [True, True, False]},
+    ]
+    assert out["errors"] == 0 and frames[0]["end"] < frames[1]["t"] + 1e-9 and frames[0]["t"] == 10e-6
+
+
+def test_i2c_reports_a_nak_and_a_transfer_the_capture_cuts():
+    out = decode(I2C, **i2c_wave([(0x3C, 0, [], [False])]))
+    assert [(f["address"], f["ack"], f.get("error")) for f in out["frames"]] == [(0x3C, [False], None)]
+
+    lines = i2c_wave([(0x50, 0, [0x01, 0x02, 0x03], [True] * 4)], cut_at=10e-6 + 30 * 10e-6)
+    frame = decode(I2C, **lines)["frames"][0]
+    assert frame["data"] == [0x01, 0x02] and frame["partial"] and "error" not in frame
