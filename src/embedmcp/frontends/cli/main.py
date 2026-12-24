@@ -85,6 +85,27 @@ def _parser() -> argparse.ArgumentParser:
     )
     hold.add_argument("target")
     hold.add_argument("held", nargs=argparse.REMAINDER, metavar="COMMAND", help="the command, after --")
+    dbg = sub.add_parser(
+        "debug",
+        help="debug a core in one session: embedmcp debug TARGET STEP ...",
+        description="Attach the debugger to the core (halts it), run the steps in order, stop at the "
+        "first that fails, and detach (the core runs on). Steps: status, halt, resume, regs, fault, "
+        "mem ADDRESS SIZE, call TOOL [JSON] (one of the debugger's own tools, JSON its arguments).",
+    )
+    dbg.add_argument("target")
+    dbg.add_argument("steps", nargs="+", metavar="STEP")
+    dbg.add_argument("--core", help="for a target with several cores: which one")
+    dbg.add_argument("--yes", action="store_true", help="confirm a call that writes (the profile must allow it)")
+    mode = sub.add_parser(
+        "debug-mode",
+        help="free the GDB servers for another debugger: embedmcp debug-mode TARGET direct [-- COMMAND ...]",
+        description="direct: lease the target, detach EmbeddedMCP's debugger and refuse flash, reset and "
+        "power, while COMMAND runs (e.g. an IDE's GDB session) or until Ctrl-C; then back to managed "
+        "and release. The mode ends with this process's lease. managed: report the mode.",
+    )
+    mode.add_argument("target")
+    mode.add_argument("mode", choices=["managed", "direct"])
+    mode.add_argument("held", nargs=argparse.REMAINDER, metavar="COMMAND", help="for direct: the command, after --")
     reset = sub.add_parser("reset", help="reset the target, optionally wait for console output")
     reset.add_argument("target")
     reset.add_argument("--kind", choices=["hard", "soft", "halt"], default="hard")
@@ -247,6 +268,10 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(result, out) or int(failed)
     if args.command == "hold":
         return _hold(lab, args)
+    if args.command == "debug":
+        return _debug(lab, args)
+    if args.command == "debug-mode":
+        return _debug_mode(lab, args)
     if args.command == "ensure-state":
         return _print(lab.ensure_state(args.target, args.state, args.force), out)
     if args.command == "capture":
@@ -312,6 +337,85 @@ def _hold(lab: Lab, args: argparse.Namespace) -> int:
         return 1
     code = int(result.data["exit_code"])
     return code if code >= 0 else 128 - code  # killed by a signal: like a shell
+
+
+_DEBUG_STEPS = {"status": "debug_status", "halt": "debug_halt", "resume": "debug_resume",
+                "regs": "debug_registers", "fault": "debug_fault"}
+
+
+def _debug_steps(steps: list[str]) -> list[tuple[str, dict[str, object]]]:
+    """``STEP ...`` as (operation, arguments); ``mem`` takes two words, ``call`` one or two."""
+    out: list[tuple[str, dict[str, object]]] = []
+    words = list(steps)
+    while words:
+        step = words.pop(0)
+        if step in _DEBUG_STEPS:
+            out.append((_DEBUG_STEPS[step], {}))
+        elif step == "mem" and len(words) >= 2:
+            address, size = words.pop(0), words.pop(0)
+            if not size.isdigit():
+                raise SystemExit(f"error: mem ADDRESS SIZE: {size!r} is not a size")
+            out.append(("debug_read_memory", {"address": address, "size": int(size)}))
+        elif step == "call" and words:
+            tool = words.pop(0)
+            call_args = None
+            if words and words[0].startswith("{"):
+                try:
+                    call_args = json.loads(words.pop(0))
+                except ValueError as exc:
+                    raise SystemExit(f"error: call {tool}: the arguments are not JSON: {exc}") from None
+            out.append(("debug_call", {"tool": tool, "args": call_args}))
+        else:
+            known = ", ".join([*_DEBUG_STEPS, "mem ADDRESS SIZE", "call TOOL [JSON]"])
+            raise SystemExit(f"error: unknown or incomplete debug step {step!r} (steps: {known})")
+    return out
+
+
+def _debug(lab: Lab, args: argparse.Namespace) -> int:
+    steps = _debug_steps(args.steps)
+    results = [lab.debug_attach(args.target, args.core)]
+    for op, step_args in steps:
+        if not results[-1].ok:
+            break
+        if op == "debug_call":
+            step_args = {**step_args, "confirm": args.yes}
+        results.append(getattr(lab, op)(args.target, core=args.core, **step_args))
+    if results[0].ok:
+        results.append(lab.debug_detach(args.target, args.core))
+    if args.json:
+        print(json.dumps([r.to_dict() for r in results], indent=2))
+    else:
+        for r in results:
+            _print(r, False)
+    return 0 if all(r.ok for r in results) else 1
+
+
+def _debug_mode(lab: Lab, args: argparse.Namespace) -> int:
+    """direct: like hold, stdout belongs to the command; the mode's messages go to stderr."""
+    command = args.held[1:] if args.held[:1] == ["--"] else args.held
+    if args.mode == "managed" and command:
+        raise SystemExit("error: a command runs in direct mode only")
+    result = lab.debug_mode(args.target, args.mode)
+    if args.mode == "managed" or not result.ok:
+        return _print(result, args.json)
+    print(result.summary, file=sys.stderr)
+    code = 0
+    try:
+        if command:
+            held = lab.hold(args.target, command)
+            code = int(held.data["exit_code"]) if held.ok else 1
+            code = code if code >= 0 else 128 - code
+        else:
+            print("Ctrl-C ends direct mode", file=sys.stderr)
+            try:
+                while True:
+                    time.sleep(3600)
+            except KeyboardInterrupt:
+                pass
+    finally:
+        back = lab.debug_mode(args.target, "managed")
+        print(back.summary if back.ok else f"error: {back.summary}", file=sys.stderr)
+    return code or (0 if back.ok else 1)
 
 
 def _print_journal(result: Result, as_json: bool) -> int:

@@ -1,6 +1,6 @@
 """The debug capability through embedded-debugger-mcp (decision 0006), against a fake of it
 (``embedmcp.testing.fake_embedded_debugger_mcp``, its tools' texts at the submodule's commit)
-on dummy-device: one session through the MCP tools and the pytest plugin, the mode
+on dummy-device: one session through the MCP tools, the pytest plugin and the CLI, the mode
 switch for a debugger outside EmbeddedMCP, and what is refused while a debugger has the target.
 
 The core is halted in a fault, the dummy firmware's precise bus fault (test_elf_tools.py): its
@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import struct
+import sys
 import time
 
 import pytest
@@ -22,6 +23,7 @@ from helpers import REPO_PROFILES
 from test_elf_tools import SRC
 
 from embedmcp.core.lab import Lab
+from embedmcp.frontends.cli.main import main
 from embedmcp.frontends.pytest_plugin import BenchTarget, OperationFailed
 from embedmcp.simulators.dummy_device.image import build_image
 from embedmcp.testing.fake_embedded_debugger_mcp import install_fake_embedded_debugger_mcp
@@ -66,7 +68,9 @@ def _calls(debugger) -> list[dict]:
     return [json.loads(line) for line in (debugger / "calls.jsonl").read_text().splitlines()]
 
 
-def test_a_debug_session_through_mcp_and_the_fixture(mcp, lab, profiles, env, state_dir, debugger, tmp_path, monkeypatch):
+def test_a_debug_session_through_mcp_the_fixture_and_the_cli(
+    mcp, lab, profiles, env, state_dir, debugger, tmp_path, monkeypatch, capsys
+):
     start = lab.journal_read(limit=1).data["end"]
 
     # MCP: attaching halts the core, and the session stays across calls
@@ -125,11 +129,31 @@ def test_a_debug_session_through_mcp_and_the_fixture(mcp, lab, profiles, env, st
         assert debug.halt()["halt_reason"] == "SIGINT (interrupted)"
     assert _running(debugger)
 
+    # the CLI: one process, one session
+    assert lab.release(TARGET).ok
+    for key, value in {**env, "EMBEDMCP_STATE_DIR": str(state_dir)}.items():
+        monkeypatch.setenv(key, value)
+    capsys.readouterr()
+    steps = ["status", "regs", "mem", hex(MARKER), str(len(VERSION)), "fault", "call", "get_status", "{}"]
+    assert main(["--profiles", str(profiles), "debug", TARGET, *steps]) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith(f"{TARGET}: ")]
+    assert lines == [
+        f"{TARGET}: attached to the core at {GDB}, halted at 0x080222c4, SIGTRAP",
+        f"{TARGET}: halted at 0x080222c4, SIGTRAP",
+        f"{TARGET}: pc 0x080222c4, sp 0x2000ff80, lr 0xfffffff9",
+        f"{TARGET}: 22 byte(s) at 0x0803c343: 44 55 4d 4d 59 46 57 5f 56 45 52 53 49 4f 4e 3d ...",
+        f"{TARGET}: BusFault (PRECISERR) at 0x20030000, escalated to HardFault; PC 0x080222c4",
+        f"{TARGET}: get_status: Debug Session Status",
+        f"{TARGET}: detached from the core, the core runs",
+    ]
+    assert main(["--profiles", str(profiles), "debug", TARGET, "call", "write_memory"]) == 1
+    assert "not allowed by the target profile" in capsys.readouterr().out
+
     # every session went through the layers: the debugger's config from the profile's safety,
     # connected to the gdb block's server, and the journal replays it through the plugin
     calls = _calls(debugger)
     starts = [c for c in calls if "start" in c]
-    assert len(starts) == 2 and all(s["start"][0] == "--config" for s in starts)
+    assert len(starts) == 4 and all(s["start"][0] == "--config" for s in starts)
     assert all("allow_memory_write = false" in s["config"] and "allow_flash_erase = false" in s["config"] for s in starts)
     connects = [c["args"] for c in calls if c.get("tool") == "connect"]
     assert {(c["backend"], c["openocd_address"], c["halt_after_connect"]) for c in connects} == {("gdb", GDB, True)}
@@ -159,7 +183,7 @@ def test_a_debug_session_through_mcp_and_the_fixture(mcp, lab, profiles, env, st
     assert lab.debug_attach(TARGET).error["code"] == "no_driver_available"
 
 
-def test_direct_mode_keeps_the_lease_for_another_debugger(profiles, env, state_dir, debugger, tmp_path):
+def test_direct_mode_keeps_the_lease_for_another_debugger(profiles, env, state_dir, debugger, tmp_path, monkeypatch, capfd):
     image = tmp_path / "image.bin"
     image.write_bytes(build_image("1.0.0"))
     lab = Lab(profiles, env=env, state_dir=state_dir, holder="mcp-session", lease_idle_s=0.2)
@@ -181,6 +205,17 @@ def test_direct_mode_keeps_the_lease_for_another_debugger(profiles, env, state_d
     assert lab.flash(TARGET, image=str(image)).ok
     assert other.describe_target(TARGET).data["debug"]["mode"] == "managed"
     lab.close()
+
+    # the CLI holds direct mode while a command runs (an IDE's debug session), then lets go
+    for key, value in {**env, "EMBEDMCP_STATE_DIR": str(state_dir)}.items():
+        monkeypatch.setenv(key, value)
+    describe = [sys.executable, "-m", "embedmcp.frontends.cli.main", "--profiles", str(profiles), "--json", "describe", TARGET]
+    assert main(["--profiles", str(profiles), "debug-mode", TARGET, "direct", "--", *describe]) == 0
+    out = capfd.readouterr()
+    seen = json.loads(out.out)["data"]
+    assert seen["debug"]["mode"] == "direct" and seen["lease"]["held_here"] is False
+    assert f"{TARGET}: direct debug mode, the GDB server(s) {GDB} are free" in out.err
+    assert other.flash(TARGET, image=str(image)).ok  # released
     other.close()
 
 
