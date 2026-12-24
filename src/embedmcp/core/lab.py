@@ -29,6 +29,7 @@ from embedmcp.core.errors import (
     InvalidArgument,
     NoDriverAvailable,
     NotSupported,
+    ResourceUnavailable,
     SafetyRefused,
     TargetBusy,
     UpdateFailed,
@@ -42,7 +43,7 @@ from embedmcp.core.journal_export import to_pytest
 from embedmcp.core.leases import LeaseManager, default_state_dir
 from embedmcp.core.progress import HEARTBEAT_S, Progress, heartbeat
 from embedmcp.core.progress import report as report_progress
-from embedmcp.core.resources import probe_resource
+from embedmcp.core.resources import probe_resource, wait_until_present
 from embedmcp.core.results import Artifact, Result
 from embedmcp.core.runtime import TargetRuntime
 from embedmcp.core.schema import check_result, coerce, validate_args
@@ -422,23 +423,48 @@ class Lab:
     @_target_op
     def power(self, name: str, action: str, off_time: float = 1.0, *, progress: Progress | None = None) -> Result:
         """Switch the target's power through its outlet (the ``power`` capability): ``on``,
-        ``off``, or ``cycle`` (off, ``off_time`` seconds, on). Reports the outlet's state
-        when its switch can tell. Not gated: cutting the power is a normal step on a bench."""
+        ``off``, or ``cycle`` (off, ``off_time`` seconds, on). Sessions on the bench resources
+        that lose power with the target (``powers``, e.g. a probe and a USB-UART on the same
+        cable) are closed before the power goes; once it is back, this waits until they are
+        present again (``powers_timeout``) and reports when each was. Reports the outlet's
+        state when its switch can tell. Not gated: cutting the power is a normal step on a
+        bench."""
         if action not in _POWER_ACTIONS:
             raise InvalidArgument(f"unknown power action '{action}'", available=list(_POWER_ACTIONS))
         if not 0 <= off_time <= _MAX_OFF_S:
             raise InvalidArgument(f"off_time must be between 0 and {_MAX_OFF_S:g} s")
         rt = self._runtime(name)
+        t = rt.target
         switch = self._capability(rt, "power")
+        spec = t.profile.capabilities["power"]
+        powered = {n: r for n, r in (t.resource(ref) for ref in spec.powers) if r is not None}
+        console = t.profile.capabilities.get("console")
+        console_powered = console is not None and console.resource and t.resource(console.resource)[0] in powered
         rt.state = None
-        warnings = self._mark_console(rt) if action != "off" else []
+        warnings: list[str] = []
+        if action != "on":
+            warnings += [f"close: {e}" for e in rt.close_sessions_on(powered)]
+        if action != "off" and not console_powered:
+            warnings += self._mark_console(rt)  # catches the boot output
         started = time.monotonic()
+        back: dict[str, Any] = {}
         with heartbeat(progress, f"{name}: power {action}", interval=self.progress_interval):
             if action == "cycle":
                 switch.cycle(off_time)
             else:
                 switch.set(action == "on")
+            if action != "off" and powered:
+                back = wait_until_present(powered, self.registry, self.ctx, spec.powers_timeout)
         took = time.monotonic() - started
+        missing = sorted(n for n, s in back.items() if s["after_s"] is None)
+        if missing:
+            raise ResourceUnavailable(
+                f"{name}: power is on, but {', '.join(missing)} did not come back within {spec.powers_timeout:g} s",
+                resources=back,
+                hint="check the cable and the device; bench_status shows what is missing",
+            )
+        if action != "off" and console_powered:
+            warnings += self._mark_console(rt)  # open again now that its port is back
         state = switch.state()
         if state is not None and state != (action != "off"):
             warnings.append(f"the switch reports the outlet {'on' if state else 'off'} after '{action}'")
@@ -448,9 +474,14 @@ class Lab:
             "state": None if state is None else shown,
             "off_time_s": off_time if action == "cycle" else None,
             "duration_s": round(took, 3),
+            "powers": sorted(powered),
+            "back": back,
             "console_cursor": rt.console_mark,
         }
-        return Result.success(f"{name}: power {action} (outlet {shown})", data, warnings=warnings)
+        summary = f"{name}: power {action} (outlet {shown})"
+        if back:
+            summary += "; back: " + ", ".join(f"{n} after {s['after_s']:.1f} s" for n, s in back.items())
+        return Result.success(summary, data, warnings=warnings)
 
     # -- signals -----------------------------------------------------------------------
     @_target_op

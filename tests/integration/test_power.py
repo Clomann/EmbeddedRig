@@ -1,6 +1,8 @@
 """Power switching on the dummy bench. The dummy target's outlet is a ``command`` power
 switch, like a relay board's command line tool: its commands act outside the simulator,
-writing the outlet's state to a file and logging each switch."""
+writing the outlet's state to a file and logging each switch. The console's port is a device
+node that they remove and, a moment after power on, restore, as a USB-UART on the switched
+cable disappears and enumerates again."""
 
 from __future__ import annotations
 
@@ -17,20 +19,34 @@ TARGET = "dummy-device"
 
 
 @pytest.fixture
-def outlets(tmp_path):
-    """Each outlet's state file; the log of every switch, in order."""
-    return {"dut": tmp_path / "dut-power", "aux": tmp_path / "aux-power", "log": tmp_path / "switched.log"}
+def outlets(tmp_path, sim):
+    """Each outlet's state file; the log of every switch, in order; the console's device node
+    and the simulator's pty behind it."""
+    return {"dut": tmp_path / "dut-power", "aux": tmp_path / "aux-power", "log": tmp_path / "switched.log",
+            "node": tmp_path / "ttyACM-dummy", "pty": sim.console.port.path}
+
+
+@pytest.fixture
+def env(sim, tmp_path, outlets):
+    outlets["node"].symlink_to(outlets["pty"])
+    return {**sim.env(), "DUMMY_DEVICE_WORKDIR": str(tmp_path / "work"), "DUMMY_DEVICE_CONSOLE_PTY": str(outlets["node"])}
 
 
 def _switch(name: str, word: str, outlets) -> str:
     state, log = shlex.quote(str(outlets[name])), shlex.quote(str(outlets["log"]))
-    return f"echo {word} > {state}; echo {name}-{word} >> {log}"
+    cmd = f"echo {word} > {state}; echo {name}-{word} >> {log}"
+    if name != "dut":
+        return cmd
+    node, pty = shlex.quote(str(outlets["node"])), shlex.quote(str(outlets["pty"]))
+    if word == "off":
+        return f"{cmd}; rm -f {node}"
+    return f"{cmd}; (sleep 0.3; ln -sf {pty} {node}) >/dev/null 2>&1 &"
 
 
 @pytest.fixture
 def profiles(tmp_path, outlets):
     """The repo profiles plus two outlets on the dummy bench: the dummy target's, which can
-    tell its state, and one for a second target, which can't."""
+    tell its state and powers the console's port, and one for other targets, which can't."""
     root = tmp_path / "profiles"
     shutil.copytree(REPO_PROFILES, root)
     bench_path = root / "benches" / "dummy.yaml"
@@ -47,9 +63,18 @@ def profiles(tmp_path, outlets):
     bench_path.write_text(yaml.safe_dump(bench))
     target_path = root / "targets" / f"{TARGET}.yaml"
     target = yaml.safe_load(target_path.read_text())
-    target["capabilities"]["power"] = {"resource": "dut-power"}
+    target["capabilities"]["power"] = {"resource": "dut-power", "powers": ["uart-con"]}
     target_path.write_text(yaml.safe_dump(target))
-    for name, caps in (("aux-device", {"power": {"resource": "aux-power"}}), ("no-power", {})):
+    bench["resources"]["ghost"] = {"type": "serial_port", "path": str(tmp_path / "never-there")}
+    bench_path.write_text(yaml.safe_dump(bench))
+    others = {
+        "aux-device": {"power": {"resource": "aux-power"}},
+        "no-power": {},
+        "lost-device": {"power": {"resource": "aux-power", "powers": ["ghost"], "powers_timeout": 0.5}},
+        "bad-powers": {"power": {"resource": "aux-power", "powers": ["nowhere", "aux-power"]},
+                       "flash": {"driver": "dummy", "resource": "probe", "powers": ["uart-con"]}},
+    }
+    for name, caps in others.items():
         doc = {"target": name, "board": "dummy-board", "bench": "dummy", "capabilities": caps}
         (root / "targets" / f"{name}.yaml").write_text(yaml.safe_dump(doc))
     return root
@@ -105,3 +130,41 @@ def test_power_off_on_and_cycle(lab, profiles, env, state_dir, outlets):
         (TARGET, "toggle", False, "invalid_argument"),
     ]
     assert entries[2]["args"]["off_time"] == 0.3
+
+
+def test_what_loses_power_with_the_target_comes_back(lab, outlets):
+    assert lab.console_send(TARGET, "version").ok
+    assert lab.console_expect(TARGET, r"fw=\S+").ok
+    assert lab.console_peek(TARGET).data["open"] is True
+
+    # the console is closed before the power goes, and its port goes with it
+    off = lab.power(TARGET, "off")
+    assert off.ok and off.data["powers"] == ["uart-con"] and off.data["back"] == {}
+    assert lab.console_peek(TARGET).data["open"] is False
+    assert not outlets["node"].exists()
+    gone = lab.console_send(TARGET, "version")
+    assert gone.error["code"] == "no_driver_available" and "ttyACM-dummy does not exist" in gone.summary
+
+    # after power on, the operation returns once the port is back, and says when it was
+    on = lab.power(TARGET, "on")
+    assert on.ok, on.summary
+    back = on.data["back"]["uart-con"]
+    assert back["status"] == "ok" and back["after_s"] >= 0.3 and "back: uart-con after" in on.summary
+    assert lab.console_send(TARGET, "version").ok
+    assert lab.console_expect(TARGET, r"fw=\S+").ok
+
+    cycled = lab.power(TARGET, "cycle", off_time=0.1)
+    assert cycled.ok and cycled.data["back"]["uart-con"]["after_s"] >= 0.3
+    assert lab.console_send(TARGET, "version").ok and lab.console_expect(TARGET, r"fw=\S+").ok
+
+    # what doesn't come back fails the operation, by name; it is part of the target's lease
+    lost = lab.power("lost-device", "on")
+    assert lost.error["code"] == "resource_unavailable"
+    assert "ghost did not come back within 0.5 s" in lost.summary
+    assert lost.error["details"]["resources"]["ghost"]["status"] == "unavailable"
+    assert "resource:dummy/ghost" in lab.acquire("lost-device").data["keys"]
+
+    warnings = lab.describe_target("bad-powers").warnings
+    assert "config: capabilities.power.powers: resource 'nowhere' not found on bench 'dummy'" in warnings
+    assert "config: capabilities.power.powers: 'aux-power' is the outlet itself" in warnings
+    assert "config: capabilities.flash: 'powers' belongs to the power capability" in warnings

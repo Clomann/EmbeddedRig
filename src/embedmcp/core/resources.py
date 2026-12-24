@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import socket
+import time
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -64,6 +66,32 @@ def probe_resource(
         return status(UNAVAILABLE, reason) if reason else status(OK, f"backend '{res.backend}' available")
 
     return status(UNKNOWN, f"no check for resource type '{res.type}'")
+
+
+def wait_until_present(
+    resources: Mapping[str, Resource],
+    registry: Registry,
+    ctx: HostContext,
+    timeout: float,
+    interval: float = 0.2,
+) -> dict[str, dict[str, Any]]:
+    """Check the resources until each one is present (``ok``) or can't be checked
+    (``unknown``), at most ``timeout`` seconds; per resource its last status, detail and when
+    it was found (``after_s``, ``None`` if it wasn't)."""
+    start = time.monotonic()
+    out: dict[str, dict[str, Any]] = {}
+    left = dict(resources)
+    while True:
+        for name, res in list(left.items()):
+            s = probe_resource(name, res, registry, ctx)
+            found = s.status in (OK, UNKNOWN)
+            out[name] = {"status": s.status, "detail": s.detail,
+                         "after_s": round(time.monotonic() - start, 3) if found else None}
+            if found:
+                del left[name]
+        if not left or time.monotonic() - start >= timeout:
+            return out
+        time.sleep(interval)
 
 
 def _probe_tcp(status: Any, host: str, port: str, timeout: float) -> ResourceStatus:

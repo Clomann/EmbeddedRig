@@ -40,12 +40,18 @@ class BoardProfile(_WithParams):
 
 
 class CapabilitySpec(_WithParams):
-    """How a target gets one capability: a driver (or ``auto``), or ``via`` another capability."""
+    """How a target gets one capability: a driver (or ``auto``), or ``via`` another capability.
+
+    For ``power`` only: ``powers`` names the bench resources that lose power with the target
+    (e.g. a probe and a USB-UART on the same cable), and ``powers_timeout`` how long, in
+    seconds, to wait for them after the power comes back."""
 
     driver: str | None = None
     prefer: list[str] = Field(default_factory=list)
     resource: str | None = None
     via: str | None = None
+    powers: list[str] = Field(default_factory=list)
+    powers_timeout: float = 20.0
 
     @model_validator(mode="after")
     def _via_is_exclusive(self) -> CapabilitySpec:

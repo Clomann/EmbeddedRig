@@ -117,6 +117,12 @@ def check_target(t: TargetProfile, ps: ProfileSet) -> list[str]:
     for kind, cap in t.capabilities.items():
         if cap.resource:
             check_resource(cap.resource, f"capabilities.{kind}")
+        if cap.powers and kind != "power":
+            problems.append(f"capabilities.{kind}: 'powers' belongs to the power capability")
+        for ref in cap.powers:
+            check_resource(ref, f"capabilities.{kind}.powers")
+            if cap.resource and t.resource_name(ref) == t.resource_name(cap.resource):
+                problems.append(f"capabilities.{kind}.powers: '{ref}' is the outlet itself")
         if cap.via:
             other = t.capabilities.get(cap.via)
             if other is None:

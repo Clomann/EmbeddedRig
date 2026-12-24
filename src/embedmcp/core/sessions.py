@@ -22,6 +22,19 @@ class SessionPool:
     def __contains__(self, key: Hashable) -> bool:
         return key in self._sessions
 
+    def close_where(self, matches: Callable[[Hashable], bool]) -> list[str]:
+        """Close the sessions whose key ``matches``, so the next use creates them again;
+        return error messages instead of raising."""
+        errors = []
+        for key in [k for k in self._sessions if matches(k)]:
+            close = getattr(self._sessions.pop(key), "close", None)
+            try:
+                if close is not None:
+                    close()
+            except Exception as exc:  # noqa: BLE001 - keep closing the others
+                errors.append(f"{key}: {exc}")
+        return errors
+
     def close_all(self) -> list[str]:
         """Close every session; return error messages instead of raising."""
         errors = []
