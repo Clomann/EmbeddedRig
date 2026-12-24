@@ -21,6 +21,7 @@ capabilities:
     # DUMMY_FIRMWARE_RESC names another one (a Renode path), e.g. a local build's.
     script: "${DUMMY_FIRMWARE_RESC:-@https://github.com/Clomann/EmbeddedMCP-Renode-Dummy-Firmware/releases/download/v0.2.0/dummy-firmware-0.2.0.resc}"
     setup:                        # Ethernet depends on the bench: the host's tap0
+      - machine StartGdbServer ${RENODE_FW_GDB_PORT:-3334}   # for the debugger; 3333 is zephyr-shell-renode's
       - emulation CreateSwitch "dummy_switch"
       - connector Connect sysbus.ethernet dummy_switch
       - emulation CreateTap "tap0" "dummy_tap"
@@ -34,6 +35,7 @@ capabilities:
   reset:   { via: flash }
   power:   { via: flash }         # off pauses the machine; on clears its RAM and boots it
   console: { driver: serial_console, resource: uart-con, eol: "\r\n" }
+  debug:   { driver: embedded-debugger-mcp }
   update:                         # IAP over REST as on dummy-device; the image is MCUboot's
     driver: step-updater
     interface: rest
@@ -62,6 +64,11 @@ interfaces:
   test_api: { transport: serial, resource: uart-api, baud: 115200, protocol: text-commands,
               eol: "\r\n", echo: false, end: { prompt: '> ' }, error: '^ERR (?P<code>\d+)', timeout: 2.0 }
   default:  test_api
+
+# Where the debugger connects: Renode's GDB server for this machine. The ELF has the
+# application's symbols: the release's dummy-firmware-<version>.elf, or a local build's
+# zephyr.elf (the tests set it).
+gdb: { resource: sim, port: "${RENODE_FW_GDB_PORT:-3334}", elf: "${DUMMY_FIRMWARE_APP_ELF:-}" }
 
 states:
   app:

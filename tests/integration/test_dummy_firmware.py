@@ -24,10 +24,15 @@ control, by design. The target's ``power`` pauses the Renode machine and boots i
 RAM cleared and its flash as it was, once while the image streams in and once while MCUboot
 copies it.
 
+The real embedded-debugger-mcp debugs the firmware through Renode's GDB server for its machine
+(port ``RENODE_FW_GDB_PORT``, default 3334), with the release's ELF for the symbols: the binary
+from ``PATH``, or ``EMBEDDED_DEBUGGER_MCP`` (its path; built in third_party/embedded-debugger-mcp).
+
 While working on the firmware, a local build replaces the release: ``DUMMY_FIRMWARE_HEX`` (the
 flash image) with ``DUMMY_FIRMWARE_RESC`` (that build's ``renode/dummy.resc``), or
-``DUMMY_FIRMWARE_ELF`` for a build without MCUboot (no update then). Use a fresh Renode: a
-machine that exists keeps the script it was created from.
+``DUMMY_FIRMWARE_ELF`` for a build without MCUboot (no update then); ``DUMMY_FIRMWARE_APP_ELF``
+names the application's ELF for the debugger. Use a fresh Renode: a machine that exists keeps
+the script it was created from.
 """
 
 from __future__ import annotations
@@ -69,6 +74,7 @@ RELEASE_URL = "https://github.com/Clomann/EmbeddedMCP-Renode-Dummy-Firmware/rele
 RELEASE_SHA256 = {
     "hex": "d19c983f8447de0ba9f89b8c87a1bb0b50ca1e489e14d405d2e505118a3af77e",  # flash image
     "signed.bin": "801e554f92d31ca744deadf278d39dedc925055f853c3671219ac7a8c10dab49",  # update image
+    "elf": "fb04d8f1351441ace16754462ab9be1e8e6dfbd181c9845e9feaa8b3d58e4895",  # the application's symbols
 }
 UPLOAD = PHASES.index("upload")  # its place in device_update's progress
 
@@ -135,6 +141,10 @@ def firmware_lab(state_dir, firmware_image):
     env = {k: v for k, v in os.environ.items() if k.startswith("RENODE_")}
     if source := os.environ.get("DUMMY_FIRMWARE_RESC"):
         env["DUMMY_FIRMWARE_RESC"] = f"@{_shared('dummy-firmware.resc', source)}"
+    # the debugger's symbols: the release's ELF, or the local build's
+    local = os.environ.get("DUMMY_FIRMWARE_HEX") or os.environ.get("DUMMY_FIRMWARE_ELF")
+    env["DUMMY_FIRMWARE_APP_ELF"] = os.environ.get("DUMMY_FIRMWARE_APP_ELF") or os.environ.get(
+        "DUMMY_FIRMWARE_ELF") or ("" if local else str(_release("elf")))
     lab = Lab(REPO_PROFILES, env=env, state_dir=state_dir / "fw", holder="test-dummy-firmware")
     flashed = lab.flash(FIRMWARE, image=str(firmware_image))
     assert flashed.ok and not flashed.warnings, flashed
@@ -466,3 +476,41 @@ def test_firmware_and_shell_module_share_one_renode(firmware_lab, shell_image, v
     _shell(lab, "kernel version", SHELL_VERSION)
     assert lab.reset(SHELL, "hard").ok
     _shell(lab, "kernel version", SHELL_VERSION)
+
+
+def test_debug_the_firmware_through_embedded_debugger_mcp(firmware_lab, version, monkeypatch):
+    """Decision 0006 on the firmware: attach halts the core where the ELF knows it, the version
+    string is read from memory at the address the ELF tools give, and once resumed and detached
+    the firmware answers on REST as before."""
+    exe = os.environ.get("EMBEDDED_DEBUGGER_MCP") or shutil.which("embedded-debugger-mcp")
+    if not exe:
+        pytest.skip("no embedded-debugger-mcp (build it, then put it on PATH or set EMBEDDED_DEBUGGER_MCP)")
+    monkeypatch.setenv("PATH", f"{Path(exe).resolve().parent}{os.pathsep}{os.environ['PATH']}")
+    lab = firmware_lab
+    assert _call(lab, FIRMWARE, "get_version", via="rest")["fw"] == version
+
+    attached = lab.debug_attach(FIRMWARE)
+    assert attached.ok and attached.data["state"] == "halted", attached
+    assert attached.data["pc_location"]["symbol"] and attached.data["pc_location"]["section"] == "text", attached
+    registers = lab.debug_registers(FIRMWARE).data["registers"]
+    assert registers["pc"] == attached.data["pc"] and 0x20000000 <= int(registers["sp"], 16) < 0x20030000
+    refused = lab.reset(FIRMWARE)
+    assert refused.error["code"] == "target_busy" and refused.error["details"]["hint"] == "debug_detach first"
+
+    marker = lab.elf_size_report(FIRMWARE, filter="^version_marker$").data["symbols"]
+    assert [m["name"] for m in marker] == ["version_marker"]
+    memory = lab.debug_read_memory(FIRMWARE, marker[0]["address"], marker[0]["size"])
+    assert memory.ok and memory.data["text"] == f"DUMMYFW_VERSION={version}.", memory
+    assert memory.data["location"]["symbol"] == "version_marker"
+
+    status = lab.debug_call(FIRMWARE, "get_status")
+    assert status.ok and status.data["parsed"]["state"] == "halted", status
+    assert status.data["parsed"]["pc"] == int(attached.data["pc"], 16)
+    fault = lab.debug_fault(FIRMWARE)
+    assert fault.ok and fault.data["evidence"]["in_exception"] is False, fault  # a healthy core
+
+    assert lab.debug_resume(FIRMWARE).ok
+    assert _call(lab, FIRMWARE, "get_version", via="rest")["fw"] == version
+    detached = lab.debug_detach(FIRMWARE)
+    assert detached.ok, detached
+    assert _call(lab, FIRMWARE, "get_version", via="rest")["fw"] == version

@@ -18,6 +18,7 @@ capabilities:
   reset:   { via: flash }
   power:   { via: flash }         # off pauses the machine; on clears its RAM and boots it
   console: { driver: serial_console, resource: uart, eol: "\r\n" }
+  debug:   { driver: embedded-debugger-mcp }
 
-# For an external debugger (target_describe reports it): Renode's GDB server for this machine.
+# Where the debugger connects (target_describe reports it): Renode's GDB server for this machine.
 gdb: { resource: sim, port: "${RENODE_GDB_PORT:-3333}" }
