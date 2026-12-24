@@ -478,10 +478,11 @@ def test_firmware_and_shell_module_share_one_renode(firmware_lab, shell_image, v
     _shell(lab, "kernel version", SHELL_VERSION)
 
 
-def test_debug_the_firmware_through_embedded_debugger_mcp(firmware_lab, version, monkeypatch):
+def test_debug_the_firmware_through_embedded_debugger_mcp(firmware_lab, firmware_url, version, monkeypatch):
     """Decision 0006 on the firmware: attach halts the core where the ELF knows it, the version
-    string is read from memory at the address the ELF tools give, and once resumed and detached
-    the firmware answers on REST as before."""
+    string is read from memory at the address the ELF tools give, a REST request stops at a
+    breakpoint on its handler, and once resumed and detached the firmware answers on REST as
+    before."""
     exe = os.environ.get("EMBEDDED_DEBUGGER_MCP") or shutil.which("embedded-debugger-mcp")
     if not exe:
         pytest.skip("no embedded-debugger-mcp (build it, then put it on PATH or set EMBEDDED_DEBUGGER_MCP)")
@@ -509,7 +510,26 @@ def test_debug_the_firmware_through_embedded_debugger_mcp(firmware_lab, version,
     fault = lab.debug_fault(FIRMWARE)
     assert fault.ok and fault.data["evidence"]["in_exception"] is False, fault  # a healthy core
 
+    # a breakpoint on the REST handler (iap.c has a static one of the same name); the request
+    # waits while the core is halted there, and gets its answer once it runs on
+    at = lab.debug_breakpoint(FIRMWARE, "rest.c:handler")
+    assert at.ok and at.data["location"]["symbol"] == "handler", at
+    answer: dict[str, Any] = {}
+    request = threading.Thread(target=lambda: answer.update(reply=_http(firmware_url, "GET", "/api/version")))
     assert lab.debug_resume(FIRMWARE).ok
+    request.start()
+    hit = lab.debug_wait(FIRMWARE, timeout=10)
+    assert hit.ok and hit.data["pc"] == at.data["address"], hit
+    assert hit.data["pc_location"]["file"].endswith("rest.c"), hit
+    stepped = lab.debug_step(FIRMWARE)
+    assert stepped.ok and stepped.data["pc_location"]["symbol"] == "handler", stepped
+    assert int(stepped.data["pc"], 16) > int(at.data["address"], 16)
+    assert request.is_alive() and not answer  # no answer from a halted core
+    assert lab.debug_breakpoint(FIRMWARE, action="clear").data["breakpoints"] == []
+    assert lab.debug_resume(FIRMWARE).ok
+    request.join(10)
+    status, body = answer["reply"]
+    assert status == 200 and json.loads(body)["firmware"] == version, answer
     assert _call(lab, FIRMWARE, "get_version", via="rest")["fw"] == version
     detached = lab.debug_detach(FIRMWARE)
     assert detached.ok, detached
