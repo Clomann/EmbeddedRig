@@ -3,7 +3,8 @@
 With ``port`` in its resource, flash, erase, reset and halt go to the dummy device simulator's
 probe port (JSON lines over TCP), so flashing changes the firmware the simulator boots, and
 the logic analyzer records the simulator's signals. Without it, everything stays in memory and
-the analyzer sees a 1 kHz, 50 % square wave. Debug memory and the scope are always in memory.
+the analyzer sees a 1 kHz, 50 % square wave. Debug memory and the scope are always in memory;
+a debug session (``attach``) is a stand-in on the same state, with no fault.
 """
 
 from __future__ import annotations
@@ -14,11 +15,19 @@ import json
 import socket
 import tempfile
 import time
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
 from embedmcp.bench.backends.base import Backend
-from embedmcp.bench.capabilities.debug import Debugger
+from embedmcp.bench.capabilities.debug import (
+    CoreStatus,
+    Debugger,
+    DebugSession,
+    FaultEvidence,
+    GdbServer,
+    ToolResult,
+)
 from embedmcp.bench.capabilities.flash import Flasher, FlashReport
 from embedmcp.bench.capabilities.logic import Capture, LogicAnalyzer, Trigger
 from embedmcp.bench.capabilities.reset import ResetKind, Resetter
@@ -172,6 +181,10 @@ class DummyBackend(Backend, Flasher, Resetter, Debugger, LogicAnalyzer, Oscillos
     def read_registers(self) -> dict[str, int]:
         return {"pc": 0x08000100, "sp": 0x20001000, "lr": 0xFFFFFFFF, "xpsr": 0x01000000}
 
+    def attach(self, server: GdbServer, workdir: Path, *, allowed: Collection[str] = ()) -> DebugSession:
+        self.halt()
+        return _DummySession(self)
+
     # LogicAnalyzer
     def capture(
         self,
@@ -206,3 +219,40 @@ class DummyBackend(Backend, Flasher, Resetter, Debugger, LogicAnalyzer, Oscillos
 
     def screenshot(self) -> bytes:
         return _PNG
+
+
+class _DummySession(DebugSession):
+    """The dummy backend's debugger state as a session: halted until closed or resumed."""
+
+    def __init__(self, backend: DummyBackend) -> None:
+        self.backend = backend
+
+    def status(self) -> CoreStatus:
+        if not self.backend.halted:
+            return CoreStatus("running")
+        regs = self.backend.read_registers()
+        return CoreStatus("halted", regs["pc"], regs["sp"], regs["lr"])
+
+    def halt(self) -> None:
+        self.backend.halt()
+
+    def resume(self) -> None:
+        self.backend.resume()
+
+    def registers(self) -> dict[str, int]:
+        return self.backend.read_registers()
+
+    def read_memory(self, address: int, size: int) -> bytes:
+        return self.backend.read_memory(address, size)
+
+    def fault(self) -> FaultEvidence:
+        return FaultEvidence({"cfsr": 0, "hfsr": 0, **self.backend.read_registers()})
+
+    def tool_safety(self, tool: str) -> str | None:
+        raise NotSupported("the dummy debugger has no tools of its own")
+
+    def call(self, tool: str, args: dict[str, Any]) -> ToolResult:
+        raise NotSupported("the dummy debugger has no tools of its own")
+
+    def close(self) -> None:
+        self.backend.resume()
