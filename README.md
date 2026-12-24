@@ -95,8 +95,10 @@ capability uses the backend its bench resource names), and `powers` lists the be
 that lose power with it, such as a probe and a USB-UART on the same USB cable:
 
 ```yaml
-# bench: a relay board's command line tool (state: optional; on/off or exit code 0/1)
-dut-power: { type: power_switch, backend: command, on: "relayctl 2 on", off: "relayctl 2 off", state: "relayctl 2 get" }
+# bench: port 3 of a managed USB hub at uhubctl's location 1-1 (uhubctl lists the hubs)
+dut-power: { type: power_switch, backend: uhubctl, location: "1-1", port: 3 }
+# or a relay board's command line tool (state: optional; on/off or exit code 0/1)
+relay-2:   { type: power_switch, backend: command, on: "relayctl 2 on", off: "relayctl 2 off", state: "relayctl 2 get" }
 # target
 capabilities:
   power: { resource: dut-power, powers: [probe, uart-con], powers_timeout: 20 }
@@ -110,6 +112,13 @@ comes back the operation waits until they are present again, as `bench_status` c
 doesn't come back fails the operation. The result has the outlet's `state` when its switch can
 tell. Power switching is not gated as dangerous: cutting the power is a normal step on a bench,
 e.g. to check that an update survives it.
+
+The `uhubctl` backend switches a port of a managed USB hub with
+[uhubctl](https://github.com/mvp/uhubctl), which has to be on `PATH`: `location` and `port`
+are its `-l` and `-p`; `exact: true` (`-e`) switches only that half of a USB3 hub, `repeat`
+is `-r`, and `args` passes any other option. On Linux uhubctl needs a udev rule for the hub
+(or root). `embedmcp.testing.fake_uhubctl` is a fake `uhubctl` with uhubctl's command line
+and output, for tests without a hub.
 
 `embedmcp hold TARGET -- COMMAND ...` keeps the lease while another tool works on the target
 outside EmbeddedMCP, such as a debugger on the GDB port. The command gets the terminal's stdin
