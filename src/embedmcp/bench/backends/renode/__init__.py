@@ -34,7 +34,15 @@ An ELF file is loaded again on every later reset, including one the firmware req
 real flash that keeps its content across resets, so what the firmware writes to its flash (an
 update its bootloader installs) survives them; the machine then has to boot from its flash on
 its own, e.g. with the flash mapped where the CPU reads its vector table after a reset. There is
-no verify (the loaded image is the file) and no erase.
+no verify (the loaded image is the file).
+
+**Matches** (``ensure_image``) hashes, in Renode's own Python, the memory where the image's
+segments go (an ELF file's loadable segments at their load addresses, a HEX file's records) and
+compares it with the image: so a flash the firmware changed itself (an update) doesn't match.
+Segments in the board's RAM (``memory.ram``) are left out, as the firmware changes them.
+**Erase** writes the erased value 0xFF over the board's flash (``memory.flash``; Renode's flash
+reads 0 where nothing was written), forgets the ELF image a reset would load, and leaves the
+machine halted, as after a reset, until the next flash.
 
 **Reset**: ``hard`` and ``soft`` reset the machine and keep it running; ``halt`` leaves it
 paused until the next flash or reset. RAM keeps its content across a reset, as on a board.
@@ -51,8 +59,10 @@ The console is the ``serial_console`` backend on that UART socket terminal, reac
 
 from __future__ import annotations
 
+import hashlib
 import re
 import socket
+import struct
 import threading
 import time
 from pathlib import Path
@@ -100,7 +110,8 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
         self.script = config.get("script")
         self.setup = [str(c) for c in config.get("setup") or []]
         self.timeout = float(config.get("timeout", 60))
-        self.ram = _ram(config)
+        self.ram = _region(config, "ram")
+        self.flash_region = _region(config, "flash")
         self._powered: bool | None = None  # what this session last did; None: ask Renode
         self._link = _link(address)
         with _links_lock:
@@ -143,14 +154,14 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
 
     # -- Flasher -----------------------------------------------------------------------
     def flash(self, image: Path, *, erase: bool = False, verify: bool = True) -> FlashReport:
-        if erase:
-            raise NotSupported("a simulated flash has nothing to erase; flash the image instead")
         loader = LOADERS.get(image.suffix.lower())
         if loader is None:
             raise InvalidArgument(f"renode loads ELF and HEX images; {image.name} is neither")
         if any(c.isspace() for c in str(image)):
             raise InvalidArgument(f"renode cannot load a path with spaces: {image}")
         started = time.monotonic()
+        if erase:
+            self.erase()
         with self._monitor() as mon:
             mon.run("pause")
             mon.run(f"$bin=@{image}")
@@ -164,7 +175,39 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
         return FlashReport(image, size, False, time.monotonic() - started)
 
     def erase(self) -> None:
-        raise NotSupported("a simulated flash has nothing to erase; flash the image instead")
+        if self.flash_region is None:
+            raise NotSupported(
+                "renode erases the board's flash: the board profile declares no memory.flash",
+                hint="add memory: { flash: { base: ..., size: ... } } to the board profile",
+            )
+        base, size = self.flash_region
+        with self._monitor() as mon:
+            mon.run("pause")
+            mon.run('macro reset ""')  # a reset no longer loads the last ELF image
+            mon.run(
+                'python "from System import Array, Byte; a = Array.CreateInstance(Byte, '
+                f'{size}); Array.Fill[Byte](a, Byte(255)); self.Machine.SystemBus.WriteBytes(a, {base:#x})"'
+            )
+            mon.run("machine Reset")
+        self._powered = True  # halted, as a halt reset leaves it
+
+    def matches(self, image: Path) -> bool | None:
+        if image.suffix.lower() not in LOADERS or not image.exists():
+            return None
+        segments = [(a, d) for a, d in _segments(image) if not self._in_ram(a)]
+        if not segments:
+            return None
+        ranges = ", ".join(f"({a:#x}, {len(d)})" for a, d in segments)
+        with self._monitor() as mon:
+            out = mon.run(
+                'python "import hashlib; sb = self.Machine.SystemBus; print \' \'.join('
+                "hashlib.sha256(str(bytearray(sb.ReadBytes(a, n)))).hexdigest() "
+                f'for a, n in [{ranges}])"'
+            )
+        return out.split() == [hashlib.sha256(d).hexdigest() for _, d in segments]
+
+    def _in_ram(self, address: int) -> bool:
+        return self.ram is not None and self.ram[0] <= address < self.ram[0] + self.ram[1]
 
     # -- Resetter ----------------------------------------------------------------------
     def reset(self, kind: ResetKind = "hard") -> None:
@@ -200,12 +243,74 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
         return _Monitor(self.address, self.timeout, self.name, self.script, self.setup)
 
 
-def _ram(config: dict[str, Any]) -> tuple[int, int] | None:
-    """The board's RAM (``memory.ram``) as (base, size), if the board profile declares it."""
-    ram = ((config.get("board") or {}).get("memory") or {}).get("ram") or {}
-    if ram.get("base") is None or ram.get("size") is None:
+def _region(config: dict[str, Any], name: str) -> tuple[int, int] | None:
+    """A memory region of the board (``memory.ram``, ``memory.flash``) as (base, size), if the
+    board profile declares it."""
+    region = ((config.get("board") or {}).get("memory") or {}).get(name) or {}
+    if region.get("base") is None or region.get("size") is None:
         return None
-    return _number(ram["base"]), _number(ram["size"])
+    return _number(region["base"]), _number(region["size"])
+
+
+def _segments(image: Path) -> list[tuple[int, bytes]]:
+    """Where an ELF or Intel HEX image puts its bytes: (address, data), contiguous runs."""
+    data = image.read_bytes()
+    chunks = _elf_segments(data, image.name) if image.suffix.lower() == ".elf" else _hex_records(data, image.name)
+    runs: list[tuple[int, bytearray]] = []
+    for address, chunk in sorted(chunks):
+        if runs and runs[-1][0] + len(runs[-1][1]) == address:
+            runs[-1][1].extend(chunk)
+        else:
+            runs.append((address, bytearray(chunk)))
+    return [(a, bytes(d)) for a, d in runs]
+
+
+def _elf_segments(data: bytes, name: str) -> list[tuple[int, bytes]]:
+    """The loadable segments of an ELF file at their load (physical) addresses, as Renode's
+    LoadELF puts them."""
+    if data[:4] != b"\x7fELF" or data[4] not in (1, 2) or data[5] not in (1, 2):
+        raise InvalidArgument(f"{name} is not an ELF file")
+    wide, order = data[4] == 2, "<" if data[5] == 1 else ">"
+    try:
+        (phoff,) = struct.unpack_from(order + ("Q" if wide else "I"), data, 0x20 if wide else 0x1C)
+        entsize, count = struct.unpack_from(order + "HH", data, 0x36 if wide else 0x2A)
+        out = []
+        for i in range(count):
+            at = phoff + i * entsize
+            if wide:
+                kind, _, offset, _, paddr, filesz = struct.unpack_from(order + "IIQQQQ", data, at)
+            else:
+                kind, offset, _, paddr, filesz = struct.unpack_from(order + "IIIII", data, at)
+            if kind == 1 and filesz:  # PT_LOAD with bytes in the file
+                out.append((paddr, data[offset : offset + filesz]))
+    except struct.error as exc:
+        raise InvalidArgument(f"{name}: truncated ELF file") from exc
+    return out
+
+
+def _hex_records(data: bytes, name: str) -> list[tuple[int, bytes]]:
+    """The data records of an Intel HEX file, at their full addresses."""
+    base, out = 0, []
+    for number, line in enumerate(data.decode(errors="replace").splitlines(), 1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = bytes.fromhex(line[1:]) if line.startswith(":") else b""
+        except ValueError:
+            record = b""
+        if len(record) < 5 or len(record) != record[0] + 5 or sum(record) & 0xFF:
+            raise InvalidArgument(f"{name}: line {number} is not an Intel HEX record")
+        kind, payload = record[3], record[4:-1]
+        if kind == 0:
+            out.append((base + int.from_bytes(record[1:3], "big"), payload))
+        elif kind == 1:
+            break
+        elif kind == 2:
+            base = int.from_bytes(payload, "big") << 4
+        elif kind == 4:
+            base = int.from_bytes(payload, "big") << 16
+    return out
 
 
 def _number(value: Any) -> int:

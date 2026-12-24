@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shutil
 import socket
 import tempfile
 import time
@@ -160,3 +161,38 @@ def test_power_off_and_on_over_renode(renode_lab, image):
     assert lab.console_expect(TARGET, PROMPT, 10).ok
     _shell(lab, "kernel version", VERSION)
     assert _ram(f"sysbus ReadDoubleWord {UNUSED_RAM:#x}") == "0x00000000"
+
+
+def test_ensure_image_and_erase_over_renode(state_dir, tmp_path, image):
+    """ensure_image skips a flash the machine holds and flashes one the firmware changed; an
+    erase leaves the erased value where the image doesn't reach."""
+    root = tmp_path / "profiles"
+    shutil.copytree(REPO_PROFILES, root)
+    profile = root / "targets" / f"{TARGET}.yaml"
+    profile.write_text(
+        profile.read_text()
+        + f"\nstates:\n  app:\n    - flash.ensure_image: {{ image: '{image}' }}\n"
+        + "\nsafety:\n  allow: [flash.erase_all]\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k.startswith("RENODE_")}
+    lab = Lab(root, env=env, state_dir=state_dir, holder="test-renode")
+    try:
+        beyond = 0x08020000  # flash the 53 KB image doesn't reach; Renode's flash reads 0 there
+        _ram(f"sysbus WriteDoubleWord {beyond:#x} 0x12345678")
+        flashed = lab.flash(TARGET, image=str(image), erase=True, confirm=True)
+        assert flashed.ok, flashed.summary
+        assert _ram(f"sysbus ReadDoubleWord {beyond:#x}") == "0xFFFFFFFF"
+        _shell(lab, "kernel version", VERSION)
+
+        def flashed_again() -> bool:
+            ensured = lab.ensure_state(TARGET, "app", force=True)
+            assert ensured.ok, ensured.summary
+            return not {s["step"]: s["skipped"] for s in ensured.data["steps"]}["flash.ensure_image"]
+
+        assert not flashed_again()  # the machine holds the image
+        _ram("sysbus WriteDoubleWord 0x08000100 0xDEADBEEF")  # as if the firmware wrote its flash
+        assert flashed_again()
+        assert not flashed_again()
+        _shell(lab, "kernel version", VERSION)
+    finally:
+        lab.close()
