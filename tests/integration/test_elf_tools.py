@@ -1,5 +1,5 @@
-"""ELF tools that need no target (M6): elf_symbolize and elf_size_report through the MCP tools,
-on the dummy firmware's published ELF (release v0.2.0, with DWARF).
+"""ELF tools that need no target (M6): elf_symbolize, elf_size_report and fault_decode through
+the MCP tools, on the dummy firmware's published ELF (release v0.2.0, with DWARF).
 
 Ground truth comes from outside the code under test: the ELF header's entry point (the reset
 handler), facts about the pinned release taken from GNU binutils (nm, size, addr2line, readelf
@@ -22,6 +22,8 @@ from pathlib import Path
 import pytest
 from helpers import REPO_PROFILES
 
+from embedmcp.frontends.cli.main import main
+
 RELEASE = "0.2.0"
 RELEASE_URL = (
     "https://github.com/Clomann/EmbeddedMCP-Renode-Dummy-Firmware/releases/download/"
@@ -29,6 +31,34 @@ RELEASE_URL = (
 )
 RELEASE_SHA256 = "fb04d8f1351441ace16754462ab9be1e8e6dfbd181c9845e9feaa8b3d58e4895"  # SHA256SUMS
 SRC = "/home/runner/work/EmbeddedMCP-Renode-Dummy-Firmware/EmbeddedMCP-Renode-Dummy-Firmware"
+
+# A precise bus fault: dummy_set_mode (device.c:45) passes a pointer past the end of RAM to
+# strcmp, whose first load faults; the BusFault is disabled, so it escalates to HardFault. The
+# same fault twice: as Zephyr prints it, and as register lines from a plain fault handler.
+ZEPHYR_DUMP = """\
+*** Booting Zephyr OS build v4.3.0 ***
+[00:00:12.345,000] <err> os: ***** HARD FAULT *****
+[00:00:12.345,000] <err> os:   Fault escalation (see below)
+[00:00:12.345,000] <err> os: ***** BUS FAULT *****
+[00:00:12.345,000] <err> os:   Precise data bus error
+[00:00:12.345,000] <err> os:   BFAR Address: 0x20030000
+[00:00:12.345,000] <err> os: r0/a1:  0x20030000  r1/a2:  0x0803a4c4  r2/a3:  0x00000000
+[00:00:12.345,000] <err> os: r3/a4:  0x00000000 r12/ip:  0x00000000 r14/lr:  0x08020b0f
+[00:00:12.345,000] <err> os:  xpsr:  0x61000000
+[00:00:12.345,000] <err> os: Faulting instruction address (r15/pc): 0x08020704
+[00:00:12.345,000] <err> os: >>> ZEPHYR FATAL ERROR 25: Unknown error on CPU 0
+[00:00:12.345,000] <err> os: Current thread: 0x20000f00 (main)
+[00:00:12.346,000] <err> os: Halting system
+"""
+REGISTER_LINES = """\
+HardFault_Handler
+CFSR  = 0x00008200
+HFSR  = 0x40000000
+MMFAR = 0x20030000
+BFAR  = 0x20030000
+R0 = 0x20030000  R1 = 0x0803a4c4  R2 = 0x00000000  R3 = 0x00000000
+R12 = 0x00000000  LR = 0x08020b0f  PC = 0x08020704  PSR = 0x61000000
+"""
 
 
 @pytest.fixture(scope="session")
@@ -211,7 +241,44 @@ def test_size_report_per_region_of_the_board(mcp, firmware_elf):
     assert mcp("elf_size_report", elf=str(firmware_elf), filter="(")["error"]["code"] == "invalid_argument"
 
 
+def test_fault_decode_ab_zephyr_dump_and_register_lines(mcp, firmware_elf, tmp_path, monkeypatch, capsys):
+    expected = ("BusFault (PRECISERR) at 0x20030000, escalated to HardFault; PC 0x08020704 in strcmp+0x0, "
+                "called from dummy_set_mode+0x8 (device.c:45)")
+    zephyr = mcp("fault_decode", text=ZEPHYR_DUMP, elf=str(firmware_elf))
+    plain = mcp("fault_decode", text=REGISTER_LINES, target="elf-built")  # the ELF from the build
+    for res, source in ((zephyr, "log text"), (plain, "register")):
+        assert res["ok"] and res["warnings"] == [] and res["summary"] == expected, res
+        d = res["data"]
+        assert [(f["fault"], f["bit"], f["from"]) for f in d["faults"]] == [
+            ("BusFault", "PRECISERR", source), ("HardFault", "FORCED", source)]
+        assert d["pc"]["location"]["symbol"] == "strcmp" and d["pc"]["location"]["line"] is None  # libc
+        caller = d["lr"]["caller"]
+        assert (caller["symbol"], caller["file"], caller["line"]) == (
+            "dummy_set_mode", f"{SRC}/dummy-firmware/app/src/device.c", 45)
+        assert d["xpsr"] == {"exception": 0, "context": "thread mode", "thumb": True}
+        assert {"register": "BFAR", "address": "0x20030000", "valid": True, "symbol": None, "offset": None} in d[
+            "fault_addresses"]
+    # the plain handler prints MMFAR too, which CFSR says is not valid here
+    assert {"register": "MMFAR", "address": "0x20030000", "valid": False} in plain["data"]["fault_addresses"]
+    assert zephyr["data"]["zephyr"] == {"fatal_error": 25, "reason": "Unknown error", "cpu": 0, "thread": "main",
+                                        "thread_address": "0x20000f00"}
+
+    # without an ELF: the same fault, without symbols
+    bare = mcp("fault_decode", text=REGISTER_LINES)
+    assert bare["summary"] == "BusFault (PRECISERR) at 0x20030000, escalated to HardFault; PC 0x08020704"
+    assert bare["warnings"] == ["no ELF given, so PC and LR are not symbolized"]
+    assert mcp("fault_decode", text="all good")["error"]["code"] == "invalid_argument"
+
+    # the CLI takes the dump from a file and prints the same summary
+    log = tmp_path / "fault.log"
+    log.write_text(ZEPHYR_DUMP)
+    monkeypatch.setenv("EMBEDMCP_STATE_DIR", str(tmp_path / "cli-state"))
+    assert main(["--profiles", str(REPO_PROFILES), "elf", "fault", str(log), "--elf", str(firmware_elf)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == expected
+
+
 def test_elf_tools_say_what_to_install_without_pyelftools(mcp, firmware_elf, monkeypatch):
     monkeypatch.setitem(sys.modules, "elftools.elf.elffile", None)  # as if not installed
     res = mcp("elf_symbolize", addresses=["0x080224dc"], elf=str(firmware_elf))
     assert res["error"]["code"] == "not_supported" and res["error"]["details"]["hint"] == "pip install 'embedmcp[elf]'"
+    assert mcp("fault_decode", text=REGISTER_LINES)["ok"]  # decoding without symbols needs no ELF reader

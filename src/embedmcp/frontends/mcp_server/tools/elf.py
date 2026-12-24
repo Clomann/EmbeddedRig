@@ -1,4 +1,4 @@
-"""ELF tools that need no target: elf_symbolize, elf_size_report.
+"""ELF tools that need no target: elf_symbolize, elf_size_report, fault_decode.
 
 Each reads an ELF only: no lease, the target is not touched. The ELF is ``elf`` (a path, or a
 build artifact name of ``target``), else the target's own (its profile's gdb block, ``core``
@@ -43,3 +43,14 @@ def register(server: MCPServer, lab: Lab) -> None:
         a regex on symbol names; ``memory``: only symbols in that region (e.g. "ram"). The
         ELF as for elf_symbolize."""
         return lab.elf_size_report(target, core, elf, top, filter, memory).to_dict()
+
+    @server.tool(annotations=_READ_ONLY)
+    def fault_decode(
+        text: str, target: str | None = None, core: str | None = None, elf: str | None = None
+    ) -> dict[str, Any]:
+        """Decode a Cortex-M (ARMv7-M, ARMv8-M) fault dump from a log, e.g. Zephyr's or lines
+        such as "CFSR: 0x00008200", "PC: 0x08001234": which fault and why in plain words, the
+        faulting address, and PC and LR (the caller) as function and source line when an ELF
+        is known (as for elf_symbolize; without target or elf, no symbols). Pass one dump at a
+        time."""
+        return lab.fault_decode(text, target, core, elf).to_dict()

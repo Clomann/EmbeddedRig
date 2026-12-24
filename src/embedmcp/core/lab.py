@@ -22,6 +22,7 @@ from embedmcp.bench.capabilities import CAPABILITY_INTERFACES
 from embedmcp.bench.capabilities.logic import Trigger
 from embedmcp.core.config.loader import load_profiles
 from embedmcp.core.config.models import CapabilitySpec, GdbSpec, InterfaceSpec
+from embedmcp.core.cortex_m_fault import decode as decode_fault
 from embedmcp.core.elf import memory_map, open_elf, parse_address, where
 from embedmcp.core.errors import (
     BuildFailed,
@@ -1271,6 +1272,19 @@ class Lab:
             warnings.append("regions follow Cortex-M's address map (flash below 0x20000000); "
                             "a target whose board has a memory map gives exact regions and sizes")
         return Result.success(summary, {"elf": str(path), **report}, warnings=warnings)
+
+    @_guarded
+    def fault_decode(
+        self, text: str, target: str | None = None, core: str | None = None, elf: str | None = None
+    ) -> Result:
+        """Decode a Cortex-M fault dump from a log (Zephyr's, or register lines such as
+        ``CFSR: 0x...``): the fault status bits in words, the faulting address, and PC and LR
+        symbolized when an ELF is known (as for ``elf_symbolize``; without one, no symbols)."""
+        path = self._elf_path(target, core, elf) if (target or elf) else None
+        image = open_elf(path) if path is not None else None
+        summary, data, warnings = decode_fault(text, image.symbolize if image else None)
+        warnings += _dwarf_warnings(image) if image else []
+        return Result.success(summary, {"elf": str(path) if path else None, **data}, warnings=warnings)
 
     def _elf_path(self, target: str | None, core: str | None, elf: str | None) -> Path:
         """``elf`` (an artifact name of ``target``, or a path), else the target's ELF: from its

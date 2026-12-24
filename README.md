@@ -138,9 +138,10 @@ The ELF tools read a firmware ELF and need no target, lease or hardware (`pip in
 ```sh
 embedmcp elf symbolize 0x08001234 0x20000100 --elf build/app.elf  # function+offset, file:line, inlined calls
 embedmcp elf size --target T --memory ram --top 10                # flash and RAM per region, largest symbols
+embedmcp elf fault crash.log --target T --core cm7                # decode a Cortex-M fault dump (or stdin)
 ```
 
-In MCP they are `elf_symbolize` and `elf_size_report`. The ELF is `elf` (a
+In MCP they are `elf_symbolize`, `elf_size_report` and `fault_decode`. The ELF is `elf` (a
 path, or a build artifact name of the target), else the target's own: the `elf` of its
 profile's `gdb` block (`core` picks one of several), else its build's `elf` artifact.
 
@@ -152,6 +153,12 @@ profile's `gdb` block (`core` picks one of several), else its build's `elf` arti
   board's `memory`, else from Cortex-M's address map (flash below `0x20000000`, RAM above). It
   also gives text/data/bss as GNU `size` counts them, the sections, and the largest functions
   and objects (`filter`: a regex on names, `memory`: one region).
+- `fault_decode` is for Cortex-M (ARMv7-M, ARMv8-M Mainline). It reads Zephyr's fault dump,
+  `NAME: 0x...` or `NAME = 0x...` lines from a fault handler, or GDB's `info registers`. It
+  puts CFSR, HFSR, SFSR and DFSR bits in words (from Zephyr's messages when Zephyr doesn't
+  print the registers), says whether MMFAR or BFAR holds the faulting address, decodes xPSR
+  and EXC_RETURN, and gives PC and LR's call site as function and source line when an ELF is
+  known. Live debugging is the debugger's job (decision 0003).
 
 A serial port's `path` may also be a URL such as `socket://host:port`: a simulator's UART or
 an RTT server.
