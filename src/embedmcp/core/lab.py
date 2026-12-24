@@ -1240,6 +1240,16 @@ class Lab:
         return Result.success(f"{name}: {attached.label} runs", {"core": attached.server.core, "state": "running"})
 
     @_target_op
+    def debug_step(self, name: str, core: str | None = None) -> Result:
+        """Execute one instruction on the halted core; its status, as ``debug_status``."""
+        rt = self._runtime(name)
+        attached = debug.session(rt, debug.core_name(rt.target, core))
+        attached.session.step()
+        rt.state = None
+        summary, data = debug.status_data(attached, attached.session.status())
+        return Result.success(f"{name}: stepped, {summary}", data, warnings=attached.warnings)
+
+    @_target_op
     def debug_registers(self, name: str, core: str | None = None) -> Result:
         """The core's registers that the debugger reads (at least PC, SP and LR); the core must
         be halted."""

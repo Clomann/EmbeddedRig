@@ -246,3 +246,46 @@ def test_status_memory_and_fault_with_the_cores_elf(debugger, env, state_dir, tm
         assert unwind and unwind[0]["args"]["elf_path"] == str(firmware_elf)
     finally:
         lab.close()
+
+
+def _cli(profiles, env, state_dir, monkeypatch, capsys, *steps: str) -> tuple[int, list[str]]:
+    """``embedmcp debug TARGET STEP ...`` in this process: its exit code and result lines."""
+    for key, value in {**env, "EMBEDMCP_STATE_DIR": str(state_dir)}.items():
+        monkeypatch.setenv(key, value)
+    capsys.readouterr()
+    code = main(["--profiles", str(profiles), "debug", TARGET, *steps])
+    return code, [line for line in capsys.readouterr().out.splitlines() if line.startswith(f"{TARGET}: ")]
+
+
+def test_run_control_through_mcp_the_fixture_and_the_cli(
+    mcp, lab, profiles, env, state_dir, debugger, monkeypatch, capsys
+):
+    """Step 2 of the debug operations, from every access point: one instruction at a time."""
+    start = lab.journal_read(limit=1).data["end"]
+
+    # MCP: a step from the fault handler; a running core doesn't step
+    assert mcp("debug_attach", target=TARGET)["ok"]
+    stepped = mcp("debug_step", target=TARGET)
+    assert stepped["summary"] == f"{TARGET}: stepped, halted at 0x080222c6, SIGTRAP", stepped
+    assert stepped["data"]["pc"] == "0x080222c6"
+    assert mcp("debug_resume", target=TARGET)["ok"]
+    refused = mcp("debug_step", target=TARGET)
+    assert refused["error"]["code"] == "tool_failed" and "halt it first" in refused["summary"], refused
+    assert mcp("debug_halt", target=TARGET)["ok"] and mcp("debug_detach", target=TARGET)["ok"]
+
+    # pytest
+    with BenchTarget(lab, TARGET).debug() as debug:
+        assert debug.step()["pc"] == "0x080222c8"
+
+    # the CLI
+    assert lab.release(TARGET).ok
+    code, lines = _cli(profiles, env, state_dir, monkeypatch, capsys, "step", "status")
+    assert code == 0 and lines[1:3] == [
+        f"{TARGET}: stepped, halted at 0x080222ca, SIGTRAP",
+        f"{TARGET}: halted at 0x080222ca, SIGTRAP",
+    ], lines
+
+    steps = [c["tool"] for c in _calls(debugger) if c.get("tool") in ("step", "run", "halt")]
+    assert steps == ["step", "run", "step", "halt", "step", "step"]  # the refused one reached it
+    export = mcp("journal_export", target=TARGET, since=start)["data"]["code"]
+    assert "    debug.step()\n" in export

@@ -125,6 +125,10 @@ class BenchDebugger:
     def resume(self) -> dict[str, Any]:
         return _data(self.lab.debug_resume(self.name, self.core))
 
+    def step(self) -> dict[str, Any]:
+        """One instruction; the status after it."""
+        return _data(self.lab.debug_step(self.name, self.core))
+
     def registers(self) -> dict[str, int]:
         registers = _data(self.lab.debug_registers(self.name, self.core))["registers"]
         return {k: int(v, 16) for k, v in registers.items()}

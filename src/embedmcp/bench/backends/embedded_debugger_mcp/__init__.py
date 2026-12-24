@@ -188,6 +188,9 @@ class _Session(DebugSession):
     def resume(self) -> None:
         tools.resumed(self._call("run"))
 
+    def step(self) -> None:
+        tools.halted(self._call("step"), "step")
+
     def registers(self) -> dict[str, int]:
         # no tool reads the register file: diagnose_fault reads PC, SP and LR
         core = _halted_core(tools.evidence(self._call("diagnose_fault")), "registers")

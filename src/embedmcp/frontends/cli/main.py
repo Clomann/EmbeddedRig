@@ -89,7 +89,8 @@ def _parser() -> argparse.ArgumentParser:
         "debug",
         help="debug a core in one session: embedmcp debug TARGET STEP ...",
         description="Attach the debugger to the core (halts it), run the steps in order, stop at the "
-        "first that fails, and detach (the core runs on). Steps: status, halt, resume, regs, fault, "
+        "first that fails, and detach (the core runs on). Steps: status, halt, resume, step (one "
+        "instruction), regs, fault, "
         "mem ADDRESS SIZE, call TOOL [JSON] (one of the debugger's own tools, JSON its arguments).",
     )
     dbg.add_argument("target")
@@ -340,7 +341,7 @@ def _hold(lab: Lab, args: argparse.Namespace) -> int:
 
 
 _DEBUG_STEPS = {"status": "debug_status", "halt": "debug_halt", "resume": "debug_resume",
-                "regs": "debug_registers", "fault": "debug_fault"}
+                "step": "debug_step", "regs": "debug_registers", "fault": "debug_fault"}
 
 
 def _debug_steps(steps: list[str]) -> list[tuple[str, dict[str, object]]]:

@@ -75,6 +75,10 @@ class DebugSession(ABC):
     def resume(self) -> None: ...
 
     @abstractmethod
+    def step(self) -> None:
+        """Execute one instruction; the core must be halted, and halts again after it."""
+
+    @abstractmethod
     def registers(self) -> dict[str, int]:
         """The core registers the debugger can read (at least ``pc``, ``sp``, ``lr``); the core
         must be halted."""

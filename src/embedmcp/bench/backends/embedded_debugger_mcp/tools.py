@@ -13,7 +13,7 @@ What is read, by tool:
 - ``connect``: ``Session ID: session_...``
 - ``get_status``: ``- PC: 0x........``, ``- SP: 0x........`` (0 while running), ``- State:
   Halted|Running``, ``- Halt reason: ...`` (``N/A``: none)
-- ``halt``: ``PC:``, ``SP:`` and ``State: Halted``; ``run``: ``Status: Running``
+- ``halt``, ``step``: ``PC:``, ``SP:`` and ``State: Halted``; ``run``: ``Status: Running``
 - ``read_memory`` (``format: hex``): after ``Data:``, one line per 16 bytes, ``0x........: ``,
   then the bytes as ``XX `` with one more space after the eighth, padded to 49 characters, then
   ``| `` and the ASCII
@@ -116,10 +116,11 @@ def status(text: str) -> dict[str, Any]:
             "halt_reason": None if reason == "N/A" else reason}
 
 
-def halted(text: str) -> dict[str, int]:
-    _field("halt", text, r"^(State: Halted)$", "'State: Halted'")
-    return {"pc": int(_field("halt", text, rf"^PC: {_HEX}$", "PC"), 16),
-            "sp": int(_field("halt", text, rf"^SP: {_HEX}$", "SP"), 16)}
+def halted(text: str, tool: str = "halt") -> dict[str, int]:
+    """``halt`` and ``step``: the core halted, at PC with SP."""
+    _field(tool, text, r"^(State: Halted)$", "'State: Halted'")
+    return {"pc": int(_field(tool, text, rf"^PC: {_HEX}$", "PC"), 16),
+            "sp": int(_field(tool, text, rf"^SP: {_HEX}$", "SP"), 16)}
 
 
 def resumed(text: str) -> None:
@@ -205,8 +206,8 @@ def parse(tool: str, text: str, args: dict[str, Any]) -> Any:
     try:
         if tool == "get_status":
             return status(text)
-        if tool == "halt":
-            return halted(text)
+        if tool in ("halt", "step"):
+            return halted(text, tool)
         if tool == "read_memory" and args.get("format", "hex") == "hex":
             start = re.search(r"^Address: 0x([0-9A-F]+)$", text, re.MULTILINE)
             if start is None:

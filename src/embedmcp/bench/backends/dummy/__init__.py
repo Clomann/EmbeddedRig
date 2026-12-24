@@ -239,6 +239,9 @@ class _DummySession(DebugSession):
     def resume(self) -> None:
         self.backend.resume()
 
+    def step(self) -> None:
+        raise NotSupported("the dummy debugger doesn't step")
+
     def registers(self) -> dict[str, int]:
         return self.backend.read_registers()
 

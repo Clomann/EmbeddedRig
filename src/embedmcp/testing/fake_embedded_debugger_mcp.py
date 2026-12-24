@@ -7,8 +7,9 @@ plain-GDB backend (``connect`` with ``backend: "gdb"``):
 - the command line: ``embedded-debugger-mcp [--config FILE] [serve]`` serves MCP over stdio;
   a config file that doesn't parse, or lacks a section or key, ends the process with an error
   (``src/config.rs``: ``Config`` and its sections have no serde defaults)
-- the tools ``connect``, ``disconnect``, ``get_status``, ``halt``, ``run``, ``read_memory``,
-  ``diagnose_fault`` and ``unwind_exception``, with their argument names and defaults
+- the tools ``connect``, ``disconnect``, ``get_status``, ``halt``, ``run``, ``step``,
+  ``read_memory``, ``diagnose_fault`` and ``unwind_exception``, with their argument names and
+  defaults
   (``src/tools/types.rs``) and their result texts (``src/tools/debugger_tools/management.rs``,
   ``target_control.rs``, ``memory.rs``, ``diagnostics.rs``, ``formatting.rs``)
 - failures as JSON-RPC errors with code -32603 and the fork's messages, as rmcp sends
@@ -19,7 +20,8 @@ plain-GDB backend (``connect`` with ``backend: "gdb"``):
   running
 
 Differences: ``read_memory`` formats ``hex`` only; ``unwind_exception`` needs an existing file
-as ``elf_path`` but reads no DWARF, so its frames have no file and line.
+as ``elf_path`` but reads no DWARF, so its frames have no file and line; ``step`` executes
+nothing: it moves the PC on by 2, one Thumb instruction.
 
 The cores live in a JSON state file (``$FAKE_EDM_STATE``), by GDB server address::
 
@@ -242,6 +244,17 @@ class FakeDebugger:
             "The target is now executing code. Use 'halt' to stop execution."
         )
 
+    def step(self, session_id: str) -> str:
+        s = self._session(session_id)
+        if self._core(s).get("running"):
+            raise Refused("Failed to step target: Internal error: cannot step while the target is running; halt it first")
+        registers = dict(self._core(s).get("registers") or {})
+        registers["pc"] = hex(_int(registers.get("pc", 0)) + 2)
+        self.cores.update(s.address, registers=registers, halt_reason="SIGTRAP")
+        pc, sp, _, _ = self._snapshot(s)
+        return (f"Single step completed successfully!\n\nSession ID: {session_id}\nPC: 0x{pc:08X}\n"
+                f"SP: 0x{sp:08X}\nState: Halted\n")
+
     def read_memory(self, session_id: str, address: str, size: int, format: str) -> str:
         try:
             text = address.strip()
@@ -407,6 +420,10 @@ def serve(debugger: FakeDebugger, log: Path | None) -> None:
     @server.tool(description="Resume target CPU execution")
     def run(session_id: str) -> str:
         return call("run", {"session_id": session_id})
+
+    @server.tool(description="Execute a single instruction step")
+    def step(session_id: str) -> str:
+        return call("step", {"session_id": session_id})
 
     @server.tool(description="Read memory from the target")
     def read_memory(session_id: str, address: str, size: int, format: str = "hex") -> str:

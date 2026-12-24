@@ -45,6 +45,11 @@ def register(server: MCPServer, lab: Lab) -> None:
         """Let the core run on."""
         return lab.debug_resume(target, core).to_dict()
 
+    @server.tool(annotations=_ACT)
+    def debug_step(target: str, core: str | None = None) -> dict[str, Any]:
+        """Execute one instruction on the halted core; its status, as debug_status."""
+        return lab.debug_step(target, core).to_dict()
+
     @server.tool(annotations=_READ)
     def debug_registers(target: str, core: str | None = None) -> dict[str, Any]:
         """The core registers the debugger reads (at least PC, SP, LR); halt the core first."""

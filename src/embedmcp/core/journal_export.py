@@ -51,6 +51,7 @@ DEBUG_METHODS = {
     "debug_status": "status",
     "debug_halt": "halt",
     "debug_resume": "resume",
+    "debug_step": "step",
     "debug_registers": "registers",
     "debug_read_memory": "read_memory",
     "debug_fault": "fault",
