@@ -16,7 +16,7 @@ drawio -x -f png -s 2 -b 10 -o doc/images/architecture.png doc/images/architectu
 | **Core library** | Targets and states, leases, resource sessions, config loading, journal, actions and safety gating, result and error types, test runs (a target's bench suite in its own pytest process), plus the factories that pick concrete implementations. |
 | **Bench capabilities** | How we reach the board: flashing, reset, debug, console, build and instruments. Generic interfaces sit on top; tool-specific backends sit below. |
 | **Device interfaces** | What the product itself offers: device API operations and the updater, on top of protocols (REST/JSON, text commands), on top of transports (HTTP, serial). |
-| **Hardware** | Bench hardware, the real target, Renode (planned) and the dummy device simulator. |
+| **Hardware** | Bench hardware, the real target, Renode and the dummy device simulator. |
 
 ## Extension points
 
@@ -26,19 +26,30 @@ interchangeable implementations it chooses from, several per layer and one per t
 entry points. Adding a board, tool or interface is new configuration and possibly a plugin; the
 core and the MCP tools don't change.
 
-## Planned
-
-Dashed boxes and arrows in the diagram are proposed and not built yet:
+## Renode and the debugger
 
 - **Renode** ([decision 0002](design_decisions/0002-renode-virtual-bench.md)): a simulated MCU
-  that runs real firmware. A `renode` backend reaches it through Renode's monitor port (flash,
-  reset, power, GDB); the device transports reach the firmware through a TAP device (HTTP) and a
-  UART socket. Serial ports also accept `socket://host:port` for this. A Zephyr dummy firmware
-  in Renode becomes EmbeddedMCP's regression bench and later replaces the Python simulator.
+  that runs real firmware. The `renode` backend reaches it through Renode's monitor port (flash,
+  reset); the device transports reach the firmware through a TAP device (HTTP) and a UART
+  socket, as serial ports also accept `socket://host:port`. Our Zephyr dummy firmware runs
+  there with its REST API, test API and the update with MCUboot.
 - **embedded-debugger-mcp** ([decision 0003](design_decisions/0003-embedded-debugger-mcp-for-debugging.md)):
-  a separate MCP server for interactive debugging, next to ours rather than inside it. It
-  attaches to the GDB port of OpenOCD or Renode; `embedmcp hold` keeps our lease on the target
-  while it runs.
+  a separate MCP server for interactive debugging, next to ours rather than inside it. Our fork
+  (`third_party/`) adds a plain-GDB backend. It attaches to the GDB ports of OpenOCD (one per
+  core) or Renode; `target_describe` tells it where they are and which ELF has the symbols,
+  and `embedmcp hold` keeps our lease on the target while it runs.
+
+## Planned
+
+Dashed boxes, and what follows "planned:" in a box, are not built yet:
+
+- **Power switches**: one `power` capability (on, off, cycle) with one backend per kind of
+  switch: Renode's machine, a managed USB hub port, a smart plug, a relay board, or a shell
+  command for home-made ones. A bench names each outlet as a resource; a target names its
+  outlet and what else loses power with it, such as a probe on the same USB cable.
+- **Oscilloscope** over SCPI.
+- **Scenarios in Renode** (M8 stage 3): the integration scenarios move to the dummy firmware,
+  and the Python simulator and the `dummy` backends go.
 
 ## Deployment
 
@@ -52,12 +63,14 @@ probe to a container. The host runs Docker Compose services on one network:
 
 - **openocd** is one long-running OpenOCD that owns the probe. EmbeddedMCP sends flash, verify,
   erase and reset to its Tcl port (the `openocd` backend with a resource of `backend: openocd`
-  and a `host`), and a debugger in the `dev` container connects to its GDB port. While GDB is
-  attached, EmbeddedMCP's operations fail with `target_busy` instead of disturbing the session.
+  and a `host`); debuggers connect to its GDB ports, one per core. While GDB is attached,
+  EmbeddedMCP's operations fail with `target_busy` instead of disturbing the session.
 - **embedmcp** runs `embedmcp serve` over streamable HTTP, published on the host's loopback
   only; an agent on the dev machine reaches it through an SSH tunnel. It reads the serial ports
   itself (the host's `/dev` is mounted at `/host/dev`) and owns the leases and the journal, so
-  all access to the bench goes through this one process.
+  all access to the bench goes through this one process. The image also holds
+  embedded-debugger-mcp, which an agent starts over SSH (`docker exec`), with memory writes and
+  flash erase off.
 - **logic2** runs Saleae's headless Logic 2 automation server and owns the logic analyzer.
   EmbeddedMCP's `saleae` backend talks gRPC to it; the server writes exports to a volume that
   both containers mount at the same path (`export_dir`).
@@ -80,7 +93,8 @@ profile is close to the real one. Development runs against the dummy device simu
 REST + IAP server and a pty text-command responder) and the `dummy` backends. A real
 target only adds profiles. See [PLAN.md](../PLAN.md) for details.
 
-Planned ([decision 0002](design_decisions/0002-renode-virtual-bench.md)): a small Zephyr dummy
-firmware running in Renode replaces the Python simulator and the `dummy` backends, so every
-scenario runs through the real backends and transports. The simulator stays until the
+The Zephyr dummy firmware ([decision 0002](design_decisions/0002-renode-virtual-bench.md)) runs
+in Renode with the same REST API, test API and update; A/B tests run the same scenarios on it
+and on the simulator. Planned: it replaces the Python simulator and the `dummy` backends, so
+every scenario runs through the real backends and transports. The simulator stays until the
 firmware has shown that it is fast enough on Linux and on the Mac.
