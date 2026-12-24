@@ -1,6 +1,6 @@
 # 0006: embedded-debugger-mcp as the backend of the debug capability
 
-- Status: accepted (2026-12-24); not built yet
+- Status: accepted (2026-12-24); step 1 built
 - Amends [0003](0003-embedded-debugger-mcp-for-debugging.md): we still write no debugger of our
   own, but EmbeddedMCP now calls embedded-debugger-mcp itself instead of only standing next to it.
 
@@ -52,8 +52,8 @@ source of truth.
 
 - **Backend:** starts the binary as a child process and speaks MCP to it over stdio as a client.
   It connects the debugger to the core's GDB server with the debugger's plain-GDB backend. That
-  covers the bench OpenOCD (a port per core) and Renode. `REQUIRES_EXE`; `check_available` says
-  when the binary is missing.
+  covers the bench OpenOCD (a port per core) and Renode. `check_available` says when the binary
+  is missing; not `REQUIRES_EXE`, as the profile's `exe` may name it by its path.
 - **A debug session** is a resource session in the core: one child process per target and core,
   held by the lease holder until it detaches or the lease goes. While it is attached, the Lab
   refuses `flash`, `reset` and `power` on the target, with a hint to detach first. Attaching
@@ -82,7 +82,8 @@ source of truth.
   - pytest: `target.debug(core=...)`, a context manager with the same operations.
   - CLI: `embedmcp debug TARGET [--core C] STEP ...`, which runs its steps in one session, for
     example `status regs fault`. A CLI process ends after each command, and a detach resumes the
-    core.
+    core. For the same reason `embedmcp debug-mode TARGET direct` holds direct mode while a
+    command runs (`-- COMMAND`) or until Ctrl-C.
 
 ### Mode switch
 
@@ -94,7 +95,8 @@ A target's debug access is in one of two modes, switched at run time: `debug_mod
 - **`direct`**: for a debugger outside EmbeddedMCP, such as the IDE's GDB. EmbeddedMCP drops its
   session and keeps the target's lease for whoever switched, so the core's GDB port is free.
   EmbeddedMCP's debug operations, flashing, reset and power stay refused until the holder
-  switches back or the lease ends. Agents don't need it: they debug through the layers.
+  switches back or the lease ends; the idle timeout doesn't end it, as nothing runs through
+  EmbeddedMCP meanwhile. Agents don't need it: they debug through the layers.
 
 OpenOCD allows one GDB connection per core, so the modes exclude each other anyway. Logic 2's
 `logic2-mode server|ui` in the home lab works the same way. `embedmcp hold TARGET -- COMMAND`
@@ -124,6 +126,8 @@ From every access point:
   parses, pinned to the submodule's version. The fake and the `renode` test catch a change.
   Structured results (MCP `structuredContent`) in the fork, and from there upstream, would make
   this robust.
+- **Registers are PC, SP and LR** for now: the fork has no tool that reads the register file,
+  and `diagnose_fault` reads those three. A register tool in the fork would give the rest.
 - **The binary has to be on the host.** The home lab's image has it. On a Mac, `cargo build`
   runs in `third_party/embedded-debugger-mcp`, with its target dir outside the synced folder.
 - **The MCP client is async**, and the backends are sync. The backend runs the client on its own

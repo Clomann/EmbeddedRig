@@ -37,19 +37,17 @@ core and the MCP tools don't change.
   reset); the device transports reach the firmware through a TAP device (HTTP) and a UART
   socket, as serial ports also accept `socket://host:port`. Our Zephyr dummy firmware runs
   there with its REST API, test API and the update with MCUboot.
-- **embedded-debugger-mcp** ([decision 0003](design_decisions/0003-embedded-debugger-mcp-for-debugging.md)):
-  a separate MCP server for debugging, in `third_party/` as a submodule (our fork adds a
-  plain-GDB backend). It attaches to the GDB ports of OpenOCD (one per core) or Renode. Today
-  agents start it themselves: `target_describe` tells them where the ports are and which ELF
-  has the symbols, and `embedmcp hold` keeps our lease on the target while it runs. Planned
-  ([decision 0006](design_decisions/0006-embedded-debugger-mcp-as-the-debug-backend.md)): it
-  becomes the backend of the debug capability, so MCP, pytest and the CLI all debug through
-  the core, with leases, the journal and safety gating. Its top side is one wrapper in
-  `bench/backends/embedded_debugger_mcp/`; its bottom side is the profile's `gdb` block and
-  the GDB servers of the bench. A mode switch (`managed`, `direct`) hands the GDB port to
-  another debugger, such as the IDE's. What needs only the ELF
-  stays ours and needs no target: `elf_symbolize`, `elf_size_report` and `fault_decode` (a
-  Cortex-M fault dump from a log).
+- **embedded-debugger-mcp** ([decision 0003](design_decisions/0003-embedded-debugger-mcp-for-debugging.md),
+  [decision 0006](design_decisions/0006-embedded-debugger-mcp-as-the-debug-backend.md)): the
+  debugger, in `third_party/` as a submodule (our fork adds a plain-GDB backend), and the
+  backend of the debug capability. MCP, pytest and the CLI all debug through the core, with
+  leases, the journal and safety gating; no agent talks to it directly. Its top side is one
+  wrapper in `bench/backends/embedded_debugger_mcp/`, which starts it per session as an MCP
+  server over stdio and keeps all knowledge of its tools and result texts; its bottom side is
+  the profile's `gdb` block and the GDB servers of the bench (OpenOCD's, one per core, or
+  Renode's). A mode switch (`managed`, `direct`) hands the GDB ports to a debugger outside
+  EmbeddedMCP, such as the IDE's. What needs only the ELF stays ours and needs no target:
+  `elf_symbolize`, `elf_size_report` and `fault_decode` (a Cortex-M fault dump from a log).
 
 ## Power switches
 
@@ -89,8 +87,8 @@ probe to a container. The host runs Docker Compose services on one network:
   only; an agent on the dev machine reaches it through an SSH tunnel. It reads the serial ports
   itself (the host's `/dev` is mounted at `/host/dev`) and owns the leases and the journal, so
   all access to the bench goes through this one process. The image also holds
-  embedded-debugger-mcp, which an agent starts over SSH (`docker exec`), with memory writes and
-  flash erase off.
+  embedded-debugger-mcp, which the debug capability starts for each session, with its safety
+  switches from the target profile.
 - **logic2** runs Saleae's headless Logic 2 automation server and owns the logic analyzer.
   EmbeddedMCP's `saleae` backend talks gRPC to it; the server writes exports to a volume that
   both containers mount at the same path (`export_dir`).

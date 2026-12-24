@@ -125,14 +125,47 @@ and output, for tests without a hub. A Renode target switches its simulated mach
 boots it from its flash, as `zephyr-shell-renode` does.
 
 `embedmcp hold TARGET -- COMMAND ...` keeps the lease while another tool works on the target
-outside EmbeddedMCP, such as a debugger on the GDB port. The command gets the terminal's stdin
-and stdout, so an MCP server over stdio can be started through it; `hold` prints nothing
-itself unless it fails, and exits with the command's exit code. Where that debugger connects
+outside EmbeddedMCP. The command gets the terminal's stdin and stdout; `hold` prints nothing
+itself unless it fails, and exits with the command's exit code. Where a debugger connects
 comes from the target profile: `gdb: { resource: probe, port: 3333, elf: image_elf }` makes
 `target_describe` report the GDB server's address (the resource's host) and the ELF (a build
 artifact or a path) with whether it exists. A target with several cores names one server per
 core, e.g. `gdb: { cm7: { resource: probe, port: 3333 }, cm4: { resource: probe, port: 3334 } }`,
 and `target_describe` reports each by its name.
+
+Debugging goes through the `debug` capability, whose backend is
+[embedded-debugger-mcp](third_party/embedded-debugger-mcp) (decision 0006): EmbeddedMCP starts
+it per session as an MCP server over stdio and connects it to the core's GDB server from the
+`gdb` block. A target names it as `debug: { driver: embedded-debugger-mcp }`; the binary is found
+on `PATH`, or `exe` names it. Build it with `cargo build --release` in
+`third_party/embedded-debugger-mcp`, with `CARGO_TARGET_DIR` outside a synced folder.
+
+```sh
+embedmcp debug dummy-device status regs fault                 # attach (halts the core), the steps, detach
+embedmcp debug T --core cm4 mem 0x0803c343 22 call get_status '{}'  # memory; one of the debugger's tools
+embedmcp debug-mode T direct -- COMMAND ...                   # the GDB ports for another debugger
+```
+
+In MCP the tools are `debug_attach`, `debug_status`, `debug_halt`, `debug_resume`,
+`debug_registers`, `debug_read_memory`, `debug_fault`, `debug_call`, `debug_detach` and
+`debug_mode`; in a bench suite, `with target.debug() as debug:` and its methods. A session
+belongs to the target's lease: it stays across MCP calls until `debug_detach` or the end of the
+lease, and while it is attached `flash`, `reset` and `power` fail with `target_busy`. Attaching
+halts the core, detaching leaves it running. `debug_status` symbolizes the PC and LR with the
+core's ELF; `debug_fault` decodes the core's fault status registers and exception frame as
+`fault_decode` decodes a log. `debug_call` runs one of the debugger's own tools by name (e.g.
+`get_status`, `step`); those that write memory or flash need the profile's `safety.allow`
+(`debug.write_memory`, `debug.flash_erase`, ...) and a confirmation, and the debugger's own
+configuration is written for each session from it. The journal export replays a session as
+`debug = target.debug()` and its calls. `embedmcp.testing.fake_embedded_debugger_mcp` stands
+in for the binary in tests.
+
+`debug_mode direct` is for a debugger outside EmbeddedMCP, such as an IDE's GDB: EmbeddedMCP
+detaches its sessions, so the core's GDB ports are free, and keeps the target's lease (without
+the idle timeout), while `flash`, `reset`, `power` and its debug operations are refused, until
+`debug_mode managed` or the end of the lease. `target_describe` shows the mode. A CLI process's
+lease ends with it, so `embedmcp debug-mode TARGET direct` holds direct mode while COMMAND runs,
+or until Ctrl-C.
 
 The ELF tools read a firmware ELF and need no target, lease or hardware (`pip install -e
 '.[elf]'`, pyelftools, part of `dev`; no binutils):
@@ -160,7 +193,7 @@ profile's `gdb` block (`core` picks one of several), else its build's `elf` arti
   puts CFSR, HFSR, SFSR and DFSR bits in words (from Zephyr's messages when Zephyr doesn't
   print the registers), says whether MMFAR or BFAR holds the faulting address, decodes xPSR
   and EXC_RETURN, and gives PC and LR's call site as function and source line when an ELF is
-  known. Live debugging is the debugger's job (decision 0003).
+  known. On a live core, `debug_fault` (above) reads the same registers.
 
 A serial port's `path` may also be a URL such as `socket://host:port`: a simulator's UART or
 an RTT server.

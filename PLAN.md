@@ -488,9 +488,13 @@ tests/
   (extra `elf`), checked against binutils on the dummy firmware's release: `elf_symbolize`
   `3e5b5a4`, `elf_size_report` per memory region `c6427f2`, `fault_decode` for Cortex-M dumps
   (Zephyr's, register lines), which takes a HardFault from a log to a source line `51ad57d`.
-  Next (decision 0006): embedded-debugger-mcp as the backend of the debug capability, step 1
-  (attach, status, halt, resume, registers, memory, fault, mode switch), then breakpoints and
-  stepping.
+  Decision 0006, step 1 done: embedded-debugger-mcp is the backend of the debug capability.
+  The session-based `Debugger` `ad8c6e2`; the backend (the binary as a child MCP server per
+  session, its tools and result texts in one place, a fake for tests), debug sessions under
+  the lease that refuse flash, reset and power, `debug_call` for its other tools, the mode
+  switch and the MCP tools `503df61`; `target.debug()` and the journal export `b0ec1cc`;
+  `embedmcp debug` and `debug-mode` `173b683`; the Renode targets, checked with the real binary
+  on the dummy firmware `3249bb5`. Next: step 2, breakpoints and stepping.
   Open: RTT console through OpenOCD's RTT server.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
