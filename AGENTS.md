@@ -17,6 +17,7 @@ driven by three thin front ends: an MCP server, a pytest plugin and a CLI.
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # setup
+git submodule update --init        # third_party/: external projects (decision 0003)
 .venv/bin/pip install -e .          # re-run after changing entry points in pyproject.toml
 .venv/bin/pytest -q                 # tests (hardware and Renode tests skipped; --run-hardware, --run-renode)
 .venv/bin/lint-imports              # layering rules
@@ -28,7 +29,9 @@ All three checks must pass before every commit.
 ## Layout and layering
 
 Folders mirror the architecture: `frontends/`, `core/`, `bench/`, `device/`, `simulators/`,
-`testing/`; YAML profiles live in `profiles/`. Rules (enforced by `lint-imports`):
+`testing/`; YAML profiles live in `profiles/`. `third_party/` holds external projects as git
+submodules (embedded-debugger-mcp, a fork); nothing here imports them. Rules (enforced by
+`lint-imports`):
 
 - Imports point downward only: `frontends → core → bench | device`.
 - Implementations (`bench/`, `device/`) may import only `core.results`, `core.errors` and

@@ -1,0 +1,4 @@
+[submodule "third_party/embedded-debugger-mcp"]
+	path = third_party/embedded-debugger-mcp
+	url = https://github.com/Clomann/embedded-debugger-mcp
+	branch = feat/gdb-backend

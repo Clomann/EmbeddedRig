@@ -165,7 +165,10 @@ decide: accepted or not.
 The maintainer has decided that EmbeddedMCP gets no debug tools of its own, whatever the spike
 shows. If embedded-debugger-mcp fails it, we look for another debugger MCP server. The spike
 against Renode is done, and so is the plain-GDB backend, tested on Renode and on the real
-board's CM7 and CM4, reset included (above). The patch lives in `third_party/embedded-debugger-mcp`
-(branch `feat/gdb-backend`), to become a submodule once the fork exists. Still open:
+board's CM7 and CM4, reset included (above). The patch lives on the branch `feat/gdb-backend`
+of the user's fork (github.com/Clomann/embedded-debugger-mcp), a submodule at
+`third_party/embedded-debugger-mcp`; the home lab builds it into the embedmcp image with memory
+writes and flash erase off. The fork also has the two upstream PR branches: `pr/gdb-backend`
+and, stacked on it, `pr/memory-write-off`. Still open:
 - the ELF matching the board's image, for symbols: the Release ELF is a later build
-- the fork and the upstream PRs
+- the upstream issue and the two PRs, posted by the user
