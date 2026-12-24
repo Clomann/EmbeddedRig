@@ -350,7 +350,7 @@ safety:
 | Update | `device_update(image, via?, confirm?)` runs the update steps with progress. `update_status` reports the running version and the update state the device reports (e.g. pending image, last error) |
 | Raw access (exploration) | `http_request(iface, method, path, body?)`, `iface_send_raw(iface, hex\|text)`, `iface_receive(iface, timeout)`; later `ble_scan`, `ble_gatt_dump`. Used to discover undocumented behaviour; the findings then go into the API declaration. Writes through raw access are journaled like everything else |
 | Debug | None of our own: a debugger MCP server runs next to EmbeddedMCP ([decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md)); `target_describe` gives it the GDB address and the ELF, `embedmcp hold` keeps the lease |
-| ELF (no hardware, deferred) | `symbolize(addr)`, `decode_fault` (Cortex-M CFSR/HFSR + stacked frame), `size_report` |
+| ELF (no hardware) | `elf_symbolize(addresses)`, `elf_size_report`, `fault_decode(text)` (a Cortex-M fault dump from a log); the ELF from a path or from the target |
 | Signals | `signal_capture(signals, duration, trigger, decoders)` → per-signal stats (freq, duty, edge count, pulse widths) plus decoded frames (UART/I2C/SPI/CAN), truncated, with the full CSV as a resource. `signal_measure(signal, quantity)` routes analog quantities (Vpp, Vrms, rise time, ripple) to the scope and digital ones to the LA. `scope_screenshot` returns image content the model can look at |
 | Tests | `test_run(suite, filter)` → structured results from JUnit |
 | Extensibility | `action_run(name, args)` |
@@ -481,8 +481,11 @@ tests/
   is embedded-debugger-mcp with a plain-GDB backend of ours, in the user's fork, a submodule
   in `third_party/` `483955b`; the home lab builds it into the embedmcp image with memory
   writes and flash erase off. Checked on Renode, QEMU and both cores of the real board
-  (decision 0003); upstream PRs drafted. Open: RTT console through OpenOCD's RTT server, ELF
-  tools that need no target.
+  (decision 0003); upstream PRs drafted. ELF tools that need no target, through pyelftools
+  (extra `elf`), checked against binutils on the dummy firmware's release: `elf_symbolize`
+  `68ec1a1`, `elf_size_report` per memory region `3a08f31`, `fault_decode` for Cortex-M dumps
+  (Zephyr's, register lines), which takes a HardFault from a log to a source line `1b4b60f`.
+  Open: RTT console through OpenOCD's RTT server.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
   `--yes` in the CLI) `d3c8df7`. Power switches (decision 0004 `fcf13a2`): a target's outlet is
@@ -536,9 +539,9 @@ run the same tools and tests against it.
 Settled: own bench layer, no Jumpstarter or labgrid for now
 ([decision 0001](doc/design_decisions/0001-no-jumpstarter-for-now.md)). Power cuts come first from
 Renode (the simulated board is switched off during an update, and MCUboot has to recover), later
-from a managed USB hub on the real bench; both behind the same PowerSwitch capability. The ELF
-tools (`symbolize`, `decode_fault`, `size_report`) are deferred: an external debugger covers most
-of them (decision 0003).
+from a managed USB hub on the real bench; both behind the same PowerSwitch capability. Live
+debugging is the external debugger's (decision 0003); what needs only the ELF stays ours
+(`elf_symbolize`, `elf_size_report`, `fault_decode`).
 
 ## Deferred until a real target exists (dummies until then)
 

@@ -13,7 +13,7 @@ drawio -x -f png -s 2 -b 10 -o doc/images/architecture.png doc/images/architectu
 | Layer | Role |
 |---|---|
 | **Front ends** | MCP server, pytest plugin and CLI. They contain no logic of their own and call the same core library, so an agent session can be replayed as a test. Clients of the MCP server, such as the control panel (`embedmcp_panel`), sit above them and reach the core only over MCP. |
-| **Core library** | Targets and states, leases, resource sessions, config loading, journal, actions and safety gating, result and error types, test runs (a target's bench suite in its own pytest process), plus the factories that pick concrete implementations. |
+| **Core library** | Targets and states, leases, resource sessions, config loading, journal, actions and safety gating, result and error types, test runs (a target's bench suite in its own pytest process), ELF reading (symbols, source lines, memory use, Cortex-M fault dumps), plus the factories that pick concrete implementations. |
 | **Bench capabilities** | How we reach the board: flashing, reset, debug, console, build and instruments. Generic interfaces sit on top; tool-specific backends sit below. |
 | **Device interfaces** | What the product itself offers: device API operations and the updater, on top of protocols (REST/JSON, text commands), on top of transports (HTTP, serial). |
 | **Hardware** | Bench hardware, the real target, Renode and the dummy device simulator. |
@@ -37,7 +37,9 @@ core and the MCP tools don't change.
   a separate MCP server for interactive debugging, next to ours rather than inside it. Our fork
   (`third_party/`) adds a plain-GDB backend. It attaches to the GDB ports of OpenOCD (one per
   core) or Renode; `target_describe` tells it where they are and which ELF has the symbols,
-  and `embedmcp hold` keeps our lease on the target while it runs.
+  and `embedmcp hold` keeps our lease on the target while it runs. What needs only the ELF
+  stays ours and needs no target: `elf_symbolize`, `elf_size_report` and `fault_decode` (a
+  Cortex-M fault dump from a log).
 
 ## Power switches
 
