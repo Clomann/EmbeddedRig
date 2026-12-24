@@ -21,7 +21,8 @@ version, for an update from A to B.
 
 Power cuts during the update run on the firmware only: the Python simulator has no power
 control, by design. The target's ``power`` pauses the Renode machine and boots it again with its
-RAM cleared and its flash as it was, here while the image streams in.
+RAM cleared and its flash as it was, once while the image streams in and once while MCUboot
+copies it.
 
 While working on the firmware, a local build replaces the release: ``DUMMY_FIRMWARE_HEX`` (the
 flash image) with ``DUMMY_FIRMWARE_RESC`` (that build's ``renode/dummy.resc``), or
@@ -414,6 +415,36 @@ def test_power_cut_during_the_upload(firmware_lab, update_image, version):
     updated = lab.device_update(FIRMWARE, str(update_image))
     assert updated.ok, updated.summary
     assert updated.data["new_version"] == _version_of(update_image.read_bytes())
+
+
+def test_power_cut_while_mcuboot_copies(firmware_lab, update_image):
+    """The power goes while MCUboot copies the new image into the primary slot after ``apply``.
+    MCUboot's overwrite-only mode (Zephyr v4.5.1's MCUboot, 2.5.2: ``boot_copy_image``) keeps
+    the image and its upgrade request in the secondary slot until the copy is done, so the next
+    boot finds the upgrade still pending, erases the primary slot and copies again: the new
+    version comes up, and the update, which waits for the device to come back, succeeds.
+
+    Firmware only, as above. The cut follows MCUboot's console line that starts the copy; the
+    copy then takes a few seconds in Renode.
+    """
+    lab = firmware_lab
+    new = _version_of(update_image.read_bytes())
+    assert lab.console_expect(FIRMWARE, r"dummy-device ready", 20).ok
+    with _updating(lab, update_image) as update:
+        copying = lab.console_expect(FIRMWARE, r"copying the secondary slot to the primary slot", 180)
+        assert copying.ok, copying.summary
+        assert lab.power(FIRMWARE, "off").ok
+        assert not lab.console_expect(FIRMWARE, r"Jumping to the first image slot", 1.5).ok  # stopped
+
+        assert lab.power(FIRMWARE, "on").ok
+        assert _boot(lab) == ("perm", new)  # the copy again, from the start
+        updated = update.outcome()
+    assert updated.ok, updated.summary
+    assert updated.data["new_version"] == new
+
+    # done for good: the next boot copies nothing
+    assert lab.reset(FIRMWARE, "hard").ok
+    assert _boot(lab) == ("none", new)
 
 
 def test_firmware_and_shell_module_share_one_renode(firmware_lab, shell_image, version):
