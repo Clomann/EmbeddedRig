@@ -10,13 +10,17 @@ drawio -x -f png -s 2 -b 10 -o doc/images/architecture.png doc/images/architectu
 
 ## Layers
 
-| Layer | Role |
-|---|---|
-| **Front ends** | MCP server, pytest plugin and CLI. They contain no logic of their own and call the same core library, so an agent session can be replayed as a test. Clients of the MCP server, such as the control panel (`embedmcp_panel`), sit above them and reach the core only over MCP. |
-| **Core library** | Targets and states, leases, resource sessions, config loading, journal, actions and safety gating, result and error types, test runs (a target's bench suite in its own pytest process), ELF reading (symbols, source lines, memory use, Cortex-M fault dumps), signal measurements and protocol decoders on captured samples ([decision 0005](design_decisions/0005-protocol-decoders-in-the-core.md)), plus the factories that pick concrete implementations. |
-| **Bench capabilities** | How we reach the board: flashing, reset, debug, console, build and instruments. Generic interfaces sit on top; tool-specific backends sit below. |
-| **Device interfaces** | What the product itself offers: device API operations and the updater, on top of protocols (REST/JSON, text commands), on top of transports (HTTP, serial). |
-| **Hardware** | Bench hardware, the real target, Renode and the dummy device simulator. |
+Folders mirror the layers; paths are under `src/embedmcp/` unless they say otherwise.
+
+| Layer | Folder | Role |
+|---|---|---|
+| **Front ends** | `frontends/` (`mcp_server`, `pytest_plugin`, `cli`); the control panel in `src/embedmcp_panel/` | MCP server, pytest plugin and CLI. They contain no logic of their own and call the same core library, so an agent session can be replayed as a test. Clients of the MCP server, such as the control panel (`embedmcp_panel`), sit above them and reach the core only over MCP. |
+| **Core library** | `core/` | Targets and states, leases, resource sessions, config loading, journal, actions and safety gating, result and error types, test runs (a target's bench suite in its own pytest process), ELF reading (symbols, source lines, memory use, Cortex-M fault dumps), signal measurements and protocol decoders on captured samples ([decision 0005](design_decisions/0005-protocol-decoders-in-the-core.md)), plus the factories that pick concrete implementations. |
+| **Bench capabilities** | `bench/` (`capabilities/` the interfaces, `backends/` below them) | How we reach the board: flashing, reset, debug, console, build and instruments. Generic interfaces sit on top; tool-specific backends sit below. |
+| **Device interfaces** | `device/` (`api/`, `updaters/`, `protocols/`, `transports/`) | What the product itself offers: device API operations and the updater, on top of protocols (REST/JSON, text commands), on top of transports (HTTP, serial). |
+| **Hardware and external programs** | `simulators/` (the dummy device simulator); `third_party/` (external projects as submodules, never imported); `profiles/` describes the rest | Bench hardware, the real target, Renode, the dummy device simulator, and programs we call such as embedded-debugger-mcp. |
+
+Mocks and fakes for tests (`fake_uhubctl`, ...) live in `testing/`.
 
 ## Extension points
 
@@ -34,10 +38,16 @@ core and the MCP tools don't change.
   socket, as serial ports also accept `socket://host:port`. Our Zephyr dummy firmware runs
   there with its REST API, test API and the update with MCUboot.
 - **embedded-debugger-mcp** ([decision 0003](design_decisions/0003-embedded-debugger-mcp-for-debugging.md)):
-  a separate MCP server for interactive debugging, next to ours rather than inside it. Our fork
-  (`third_party/`) adds a plain-GDB backend. It attaches to the GDB ports of OpenOCD (one per
-  core) or Renode; `target_describe` tells it where they are and which ELF has the symbols,
-  and `embedmcp hold` keeps our lease on the target while it runs. What needs only the ELF
+  a separate MCP server for debugging, in `third_party/` as a submodule (our fork adds a
+  plain-GDB backend). It attaches to the GDB ports of OpenOCD (one per core) or Renode. Today
+  agents start it themselves: `target_describe` tells them where the ports are and which ELF
+  has the symbols, and `embedmcp hold` keeps our lease on the target while it runs. Planned
+  ([decision 0006](design_decisions/0006-embedded-debugger-mcp-as-the-debug-backend.md)): it
+  becomes the backend of the debug capability, so MCP, pytest and the CLI all debug through
+  the core, with leases, the journal and safety gating. Its top side is one wrapper in
+  `bench/backends/embedded_debugger_mcp/`; its bottom side is the profile's `gdb` block and
+  the GDB servers of the bench. A mode switch (`managed`, `direct`) hands the GDB port to
+  another debugger, such as the IDE's. What needs only the ELF
   stays ours and needs no target: `elf_symbolize`, `elf_size_report` and `fault_decode` (a
   Cortex-M fault dump from a log).
 
@@ -49,8 +59,8 @@ command line, such as a home-made relay board; `uhubctl` for a port of a managed
 `renode` for the simulated machine. A bench names each outlet as a resource of type
 `power_switch` with the backend that switches it, so one lease covers one outlet; a target
 names its outlet and what else loses power with it, such as a probe and a USB-UART on the same
-USB cable, which EmbeddedMCP closes before the cut and waits for after it. Not checked on a
-real hub yet.
+USB cable, which EmbeddedMCP closes before the cut and waits for after it. Checked on a real
+managed hub, on a free port; the board's own port waits for the home lab deploy.
 
 ## Planned
 
