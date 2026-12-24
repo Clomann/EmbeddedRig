@@ -23,6 +23,9 @@ from embedmcp.bench.capabilities.logic import Capture, Trigger
 from embedmcp.core.config.loader import load_profiles
 from embedmcp.core.config.models import CapabilitySpec, GdbSpec, InterfaceSpec
 from embedmcp.core.cortex_m_fault import decode as decode_fault
+from embedmcp.core.decoders import Line
+from embedmcp.core.decoders import build as build_decoders
+from embedmcp.core.decoders import signals_of as decoded_signals
 from embedmcp.core.elf import memory_map, open_elf, parse_address, where
 from embedmcp.core.errors import (
     BuildFailed,
@@ -570,6 +573,45 @@ class Lab:
             measured[s] = {k: m[k] for k in keys}
         data = {"signals": measured, "start_s": start, "end_s": end, "file": str(rec.path)}
         summary = f"{name}: " + "; ".join(describe_measure(s, measured[s]) for s in signals)
+        return Result.success(summary, data, artifacts=[_capture_artifact(rec.path)] if fresh else [])
+
+    @_target_op
+    def signal_decode(
+        self,
+        name: str,
+        decoders: list[dict[str, Any]],
+        capture: str | None = None,
+        start_s: float | None = None,
+        end_s: float | None = None,
+        max_frames: int = 100,
+        duration_s: float = 0.1,
+        sample_rate_hz: int | None = None,
+        trigger: str | None = None,
+        edge: str = "rising",
+        pre_trigger_s: float = 0.0,
+        timeout_s: float = 10.0,
+        *,
+        progress: Progress | None = None,
+    ) -> Result:
+        """Decode protocols (UART, SPI, ...) on wired signals into timestamped frames.
+
+        Each decoder names its protocol and maps the protocol's lines to signals, e.g.
+        ``{"protocol": "uart", "rx": "UART_TX", "baud": 115200}``. On a fresh capture of
+        those signals or on an earlier ``capture``, between ``start_s`` and ``end_s``; each
+        decoder returns at most ``max_frames`` frames and counts the rest.
+        """
+        if max_frames < 0:
+            raise InvalidArgument("max_frames must not be negative")
+        built = build_decoders(decoders)
+        signals = decoded_signals(built)
+        rec, fresh = self._signal_source(
+            name, signals, capture, duration_s, sample_rate_hz, trigger, edge, pre_trigger_s, timeout_s, progress
+        )
+        start, end = rec.window(start_s, end_s)
+        lines = {s: Line(rec.changes(s, start, end), end) for s in signals}
+        decoded = {d.name: d.run(lines, max_frames) for d in built}
+        data = {"decoded": decoded, "start_s": start, "end_s": end, "file": str(rec.path)}
+        summary = f"{name}: " + "; ".join(d.describe(decoded[d.name]) for d in built)
         return Result.success(summary, data, artifacts=[_capture_artifact(rec.path)] if fresh else [])
 
     def _signal_source(

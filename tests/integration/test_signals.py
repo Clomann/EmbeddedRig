@@ -107,3 +107,35 @@ def test_measure_the_pwm_in_each_mode(mcp):
                  {"capture": file, "start_s": 0.015, "end_s": 0.03}, {"signals": ["VDD"]}):
         failed = mcp("signal_measure", target="dummy-device", **{"signals": ["PWM_OUT"], **args})
         assert failed["error"]["code"] == "invalid_argument", (args, failed)
+
+
+def test_decode_reads_the_pwm_as_uart(mcp):
+    """A 1 kHz, 50 % square wave is 'U' (0x55) after 'U' at 2000 baud: a low start bit, data
+    bits from 1 alternating, a high stop bit, and the next start bit right after it."""
+    uart = {"protocol": "uart", "rx": "PWM_OUT", "baud": 2000}
+
+    def decode(**args):
+        result = mcp("signal_decode", target="dummy-device", **{"decoders": [uart], **args})
+        assert result["ok"], result
+        return result
+
+    mcp("device_call", target="dummy-device", op="set_mode", args={"mode": "measure"})
+    result = decode(duration_s=0.05)
+    decoded = result["data"]["decoded"]["uart"]
+    assert decoded["text"] == {"PWM_OUT": "U" * 9} and decoded["errors"] == 0
+    assert decoded["frames"][0] == {"t": 0.0005, "end": 0.0055, "signal": "PWM_OUT", "value": 0x55}
+    assert result["summary"] == "dummy-device: uart 9 frame(s), PWM_OUT 'UUUUUUUUU'"
+
+    # the same capture, from 10 ms on, at most two frames
+    again = decode(capture=result["data"]["file"], start_s=0.01, max_frames=2)["data"]["decoded"]["uart"]
+    assert (again["count"], len(again["frames"]), again["truncated"]) == (7, 2, 5)
+
+    # 10 % duty is no UART: every frame misses its stop bit
+    mcp("device_call", target="dummy-device", op="set_mode", args={"mode": "idle"})
+    decoded = decode(duration_s=0.05)["data"]["decoded"]["uart"]
+    assert decoded["count"] == decoded["errors"] == 10 and decoded["text"] == {}
+    assert {f["error"] for f in decoded["frames"]} == {"framing"}
+
+    for bad in ({"protocol": "usb"}, {**uart, "rx": "VDD"}, {**uart, "baud": "fast"}, {**uart, "speed": 1}):
+        failed = mcp("signal_decode", target="dummy-device", decoders=[bad])
+        assert failed["error"]["code"] == "invalid_argument", (bad, failed)

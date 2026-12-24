@@ -1,4 +1,4 @@
-"""Signal tools: signal_capture, signal_measure."""
+"""Signal tools: signal_capture, signal_measure, signal_decode."""
 
 from __future__ import annotations
 
@@ -59,5 +59,37 @@ def register(server: MCPServer, lab: Lab) -> None:
         (times in the capture, 0 at the trigger)."""
         return await with_progress(
             ctx, lab.signal_measure, target, signals, quantities, capture, start_s, end_s, duration_s,
+            sample_rate_hz, trigger, edge, pre_trigger_s, timeout_s,
+        )
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def signal_decode(
+        target: str,
+        decoders: list[dict[str, Any]],
+        ctx: Context,
+        capture: str | None = None,
+        start_s: float | None = None,
+        end_s: float | None = None,
+        max_frames: int = 100,
+        duration_s: float = 0.1,
+        sample_rate_hz: int | None = None,
+        trigger: str | None = None,
+        edge: Literal["rising", "falling"] = "rising",
+        pre_trigger_s: float = 0.0,
+        timeout_s: float = 10.0,
+    ) -> dict[str, Any]:
+        """Decode protocols on wired signals into frames with times in seconds. Each decoder
+        maps a protocol's lines to signal names, plus options (defaults in brackets):
+        uart: rx and/or tx; baud [115200], bits [8], parity [none|even|odd], stop_bits [1],
+        msb_first [false], inverted [false]. Frames: signal, value; ``text`` per line.
+        spi: clk, mosi and/or miso, cs (optional); mode [0] (0-3), bits [8], msb_first [true],
+        cs_active_high [false]. Frames: one transfer per chip select, words per data line.
+        Frames carry ``error`` where something was wrong and ``partial`` where the capture cut
+        them. Example: {"protocol": "uart", "rx": "UART_TX", "baud": 9600}; ``name`` keys the
+        result. Records the decoders' signals like signal_capture (same arguments), or decodes
+        an earlier ``capture`` (a signal tool's ``file``); ``start_s``/``end_s`` narrow the
+        window. Each decoder returns at most ``max_frames`` frames and counts the rest."""
+        return await with_progress(
+            ctx, lab.signal_decode, target, decoders, capture, start_s, end_s, max_frames, duration_s,
             sample_rate_hz, trigger, edge, pre_trigger_s, timeout_s,
         )

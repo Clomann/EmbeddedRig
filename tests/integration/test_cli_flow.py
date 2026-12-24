@@ -77,7 +77,12 @@ def test_test_command_fails_when_a_test_fails(cli, tmp_path):
     assert code == 1 and "1 failed" in out, out
 
 
-def test_measure(cli):
+def test_measure_and_decode(cli):
     code, out = cli("measure", "dummy-device", "PWM_OUT", "--quantity", "frequency", "--quantity", "duty_cycle",
                     "--duration", "0.02")
     assert code == 0 and out.startswith("dummy-device: PWM_OUT 1000 Hz, duty 10.0 %"), out
+    # the idle mode's 10 % duty is no UART at 2000 baud: each frame misses its stop bit
+    code, out = cli("decode", "dummy-device", "uart", "rx=PWM_OUT", "baud=2000", "--duration", "0.05")
+    assert code == 0 and out.startswith("dummy-device: uart 10 frame(s), 10 with errors"), out
+    code, out = cli("decode", "dummy-device", "uart", "rx=PWM_OUT", "baud=fast")
+    assert code == 1 and "baud must be an integer" in out

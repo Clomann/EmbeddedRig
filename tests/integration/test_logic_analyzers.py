@@ -100,9 +100,9 @@ def test_capture_and_trigger(mcp, profiles):
         assert (before, at) == levels, (edge, rows[:5])
 
 
-def test_measure_what_was_recorded(mcp, profiles):
-    """Whatever each analyzer records (the simulated Logic 8 sends random levels), measuring its
-    file agrees with the edges in it."""
+def test_measure_and_decode_what_was_recorded(mcp, profiles):
+    """Whatever each analyzer records (the simulated Logic 8 sends random levels), measuring and
+    decoding its file agree with the edges in it."""
     result = mcp("signal_capture", target="dummy-device", signals=["PWM_OUT"], duration_s=0.02)
     file, rows = result["data"]["file"], rows_of(result)
     assert rows[-1][0] == pytest.approx(0.02)  # the file keeps where the capture ends
@@ -122,6 +122,12 @@ def test_measure_what_was_recorded(mcp, profiles):
         if widths[level]:
             assert (stats["min"], stats["max"]) == pytest.approx((min(widths[level]), max(widths[level])), abs=1e-9)
     assert pwm["levels"]["high_s"] + pwm["levels"]["low_s"] == pytest.approx(0.02)
+
+    # UART frames begin at falling edges
+    decoded = mcp("signal_decode", target="dummy-device", capture=file,
+                  decoders=[{"protocol": "uart", "rx": "PWM_OUT", "baud": 2000}])["data"]["decoded"]["uart"]
+    falling = {round(t, 9) for t, level in edges if level == "0"}
+    assert all(f["t"] in falling for f in decoded["frames"]), decoded
 
     # a fresh measurement records like signal_capture
     fresh = mcp("signal_measure", target="dummy-device", signals=["PWM_OUT"], duration_s=0.01, quantities=["edges"])

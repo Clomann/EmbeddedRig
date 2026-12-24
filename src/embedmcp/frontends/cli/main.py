@@ -112,6 +112,14 @@ def _parser() -> argparse.ArgumentParser:
     measure.add_argument("--quantity", action="append", dest="quantities", metavar="Q",
                          help="frequency, period, duty_cycle, pulse_width, edges or levels (repeatable; default: all)")
     _recording_options(measure, existing=True)
+    decode = sub.add_parser(
+        "decode", help="decode a protocol on wired signals: decode TARGET uart rx=UART_TX baud=9600"
+    )
+    decode.add_argument("target")
+    decode.add_argument("protocol", help="uart or spi")
+    decode.add_argument("settings", nargs="*", metavar="KEY=VALUE", help="lines (rx=SIGNAL) and options (baud=9600)")
+    decode.add_argument("--max-frames", type=int, default=100)
+    _recording_options(decode, existing=True)
 
     elf = sub.add_parser("elf", help="read a firmware ELF: symbols, memory use, a fault dump (no target needed)")
     elf_actions = elf.add_subparsers(dest="elf_action", required=True)
@@ -164,6 +172,17 @@ def _recording_options(p: argparse.ArgumentParser, existing: bool = False) -> No
 
 def _recording(args: argparse.Namespace) -> tuple[object, ...]:
     return (args.duration, args.rate, args.trigger, args.edge, args.pre, args.timeout)
+
+
+def _setting(text: str) -> tuple[str, object]:
+    """``key=value``; the value as JSON if it parses (numbers, true), else as text."""
+    key, sep, value = text.partition("=")
+    if not sep or not key:
+        raise SystemExit(f"error: expected KEY=VALUE, got {text!r}")
+    try:
+        return key, json.loads(value)
+    except ValueError:
+        return key, value
 
 
 def _expect_options(p: argparse.ArgumentParser) -> None:
@@ -243,6 +262,14 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(
             lab.signal_measure(
                 args.target, args.signals, args.quantities, args.capture, args.start, args.end, *_recording(args)
+            ),
+            out,
+        )
+    if args.command == "decode":
+        decoder = {"protocol": args.protocol, **dict(_setting(s) for s in args.settings)}
+        return _print(
+            lab.signal_decode(
+                args.target, [decoder], args.capture, args.start, args.end, args.max_frames, *_recording(args)
             ),
             out,
         )
