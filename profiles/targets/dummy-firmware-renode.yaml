@@ -25,7 +25,14 @@ capabilities:
       - connector Connect sysbus.ethernet dummy_switch
       - emulation CreateTap "tap0" "dummy_tap"
       - connector Connect host.dummy_tap dummy_switch
+      # Renode 1.16.1's Ethernet MAC keeps its DMA status and interrupt line across a reset.
+      # Cut off while a received frame waited for the driver (a power cut during the upload),
+      # the MAC queues every later frame and the firmware never sees one again. When the
+      # driver resets the MAC's DMA (DMABMR's SR bit) the hook clears the status (DMASR, write
+      # 1 to clear), as the reset does on the chip.
+      - sysbus AddWatchpointHook 0x40029000 DoubleWord Write "(value & 1) and self.WriteDoubleWord(0x40029014, 0x1FFFF)"
   reset:   { via: flash }
+  power:   { via: flash }         # off pauses the machine; on clears its RAM and boots it
   console: { driver: serial_console, resource: uart-con, eol: "\r\n" }
   update:                         # IAP over REST as on dummy-device; the image is MCUboot's
     driver: step-updater

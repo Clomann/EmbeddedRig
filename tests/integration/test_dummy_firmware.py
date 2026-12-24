@@ -19,6 +19,10 @@ release's own signed image: the version stays, but the image goes the whole way,
 to MCUboot's copy. ``DUMMY_FIRMWARE_UPDATE`` names the signed image of a build with another
 version, for an update from A to B.
 
+Power cuts during the update run on the firmware only: the Python simulator has no power
+control, by design. The target's ``power`` pauses the Renode machine and boots it again with its
+RAM cleared and its flash as it was, here while the image streams in.
+
 While working on the firmware, a local build replaces the release: ``DUMMY_FIRMWARE_HEX`` (the
 flash image) with ``DUMMY_FIRMWARE_RESC`` (that build's ``renode/dummy.resc``), or
 ``DUMMY_FIRMWARE_ELF`` for a build without MCUboot (no update then). Use a fresh Renode: a
@@ -33,9 +37,12 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +53,7 @@ from test_renode import VERSION as SHELL_VERSION
 from test_renode import _shell, shell_module_image
 
 from embedmcp.core.lab import Lab
+from embedmcp.device.updaters.base import PHASES
 from embedmcp.simulators.dummy_device import DummyDeviceSimulator
 from embedmcp.simulators.dummy_device.image import build_image
 
@@ -61,6 +69,7 @@ RELEASE_SHA256 = {
     "hex": "d19c983f8447de0ba9f89b8c87a1bb0b50ca1e489e14d405d2e505118a3af77e",  # flash image
     "signed.bin": "801e554f92d31ca744deadf278d39dedc925055f853c3671219ac7a8c10dab49",  # update image
 }
+UPLOAD = PHASES.index("upload")  # its place in device_update's progress
 
 
 def _shared(name: str, source: str | None = None) -> Path:
@@ -325,6 +334,86 @@ def test_update_on_firmware_and_simulator_agree(firmware_lab, update_image, simu
     assert firmware["after"] == [{"fw": new, "hw": 1}] * 2 and firmware["after_reset"] == {"fw": new, "hw": 1}
     assert firmware["status_after"]["version"] == new
     assert firmware["status_after"]["state"]["upload_state"] == "idle"
+
+
+class _Update(threading.Thread):
+    """``device_update`` in a thread of its own, so the test can cut the power while it runs.
+    The target's lease belongs to the Lab's holder, not to one operation, so ``power`` on the
+    same Lab runs at once, as a hand on the bench's switch would."""
+
+    def __init__(self, lab: Lab, image: Path) -> None:
+        super().__init__(daemon=True, name="update")
+        self.lab, self.image = lab, image
+        self.uploading = threading.Event()  # the device has taken in part of the image
+        self.result: Any = None
+
+    def run(self) -> None:
+        self.result = self.lab.device_update(FIRMWARE, str(self.image), progress=self._progress)
+
+    def _progress(self, value: float, total: float | None, message: str | None) -> None:
+        # phase index + fraction; in the upload, the fraction is the device's count of bytes in
+        if UPLOAD < value < UPLOAD + 1 and "received" in (message or ""):
+            self.uploading.set()
+
+    def outcome(self) -> Any:
+        self.join(300)  # the timeouts of the upload, the verify and the reconnect, with room
+        assert not self.is_alive(), "the update did not end"
+        return self.result
+
+
+@contextmanager
+def _updating(lab: Lab, image: Path) -> Iterator[_Update]:
+    """An update under way; on the way out it has ended, also when the test failed (so it can't
+    reach the next test's device)."""
+    update = _Update(lab, image)
+    update.start()
+    try:
+        yield update
+    finally:
+        update.join(300)
+
+
+def _boot(lab: Lab) -> tuple[str, str]:
+    """MCUboot's swap type on the next boot, and the version that comes up after it."""
+    boot = lab.console_expect(FIRMWARE, r"Swap type: (\w+)[\s\S]*?dummy-device ready \(fw (\S+)\)", 60)
+    assert boot.ok, boot.summary
+    return boot.data["groups"]["1"], boot.data["groups"]["2"]
+
+
+def test_power_cut_during_the_upload(firmware_lab, update_image, version):
+    """The power goes while the image streams into the secondary slot: the update fails in its
+    upload, the old version boots with a clean update state, and the next update succeeds.
+
+    Firmware only: the Python simulator has no power control, by design (faults come from
+    outside it). The cut is the target's own ``power`` (Renode pauses the machine; on, it boots
+    from its flash with the RAM cleared), once the device reports part of the image received.
+    """
+    lab = firmware_lab
+    assert lab.console_expect(FIRMWARE, r"dummy-device ready", 20).ok
+    with _updating(lab, update_image) as update:
+        assert update.uploading.wait(120), "the upload never started"
+        assert lab.power(FIRMWARE, "off").ok
+        off = lab.device_call(FIRMWARE, "get_version", via="rest")
+        assert off.error and off.error["code"] == "resource_unavailable", off.summary
+
+        # MCUboot leaves the part of an image alone: no upgrade was requested
+        assert lab.power(FIRMWARE, "on").ok
+        assert _boot(lab) == ("none", version)
+        failed = update.outcome()
+    code, phase, reason = _failure(failed)
+    assert (code, phase) == ("update_failed", "upload") and reason.startswith("device not reachable"), reason
+
+    # the update's state was in RAM: nothing of the cut upload is left
+    assert lab.update_status(FIRMWARE).data == {
+        "via": "rest", "version": version,
+        "state": {
+            "logger_active": False, "upload_state": "idle", "upload_received": 0, "upload_total": 0,
+            "verify_state": "idle", "verified": False, "apply_ready": False, "error_reason": "none",
+        },
+    }
+    updated = lab.device_update(FIRMWARE, str(update_image))
+    assert updated.ok, updated.summary
+    assert updated.data["new_version"] == _version_of(update_image.read_bytes())
 
 
 def test_firmware_and_shell_module_share_one_renode(firmware_lab, shell_image, version):
