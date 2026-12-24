@@ -73,6 +73,8 @@ them all.
   `test_dummy_firmware.py` downloads the dummy firmware's pinned release, or takes a local
   build (`DUMMY_FIRMWARE_HEX` with `DUMMY_FIRMWARE_RESC`; `DUMMY_FIRMWARE_UPDATE` for an update
   to another version).
+- `test_elf_tools.py` runs by default on the same release's ELF, downloaded once into pytest's
+  cache (SHA-256 checked); without a network and no cached copy it skips.
 
 ## Commits
 
