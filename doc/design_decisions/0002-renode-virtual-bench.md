@@ -211,6 +211,37 @@ and the boot about 5 s). Found on the way:
   scenario takes a local build, and the profile takes that build's Renode script
   (`DUMMY_FIRMWARE_RESC`).
 
+**Stage 2: power cuts during the update (2026-12-24):** the target's `power` (decision 0004)
+cuts the firmware off during its update, in `test_dummy_firmware.py`, with the pinned release and
+from A to B. Cut during the upload, the update fails in its upload (`device not reachable`),
+MCUboot boots the old version (swap type none: no upgrade was requested), the update state, which
+is in RAM, is clean, and the next update succeeds. Cut while MCUboot copies the image after
+`apply`, the next boot finds the upgrade still pending (swap type perm), erases the primary slot
+and copies again, and the new version comes up; the update, whose reconnect waits, succeeds, and
+the boot after it copies nothing. That is MCUboot's overwrite-only mode as built (`boot_copy_image`
+in MCUboot 2.5.2, Zephyr v4.5.1's pin, with `MCUBOOT_OVERWRITE_ONLY_FAST`): the secondary slot
+keeps the image and its trailer until the copy is done, and only then are they erased. About
+15 to 25 s per scenario in Docker on the Mac. Found on the way:
+
+- Renode 1.16.1's Ethernet MAC model (`SynopsysEthernetMAC`) keeps its DMA status, its interrupt
+  line and its queue of received frames across a reset, the DMA's software reset included. A cut
+  while a received frame waited for the driver (2 of 6 cuts during the upload) left the receive
+  status set: the MAC queued every later frame, the interrupt controller, being reset, never saw
+  the line rise again, and the firmware stayed off the network until its machine was created
+  again. The target profile's setup adds a hook that clears the status when the driver resets
+  the DMA (12 of 12 cuts then). It belongs in the firmware's Renode script, next to the MACSR
+  hook, with its next release; worth reporting to Renode.
+- Renode keeps the machines of one emulation in step. The monitor's `pause` and `start` act on
+  all of them, and a machine paused on its own (`machine Pause`) holds the others' virtual time
+  as well. In a Renode shared by several targets, a power cut on one stops them all until it is
+  on again, and a flash or reset of another target (`start`) runs a machine that is off.
+- Renode's STM32F4 flash controller gives sector 4 16 KB and sector 5 64 KB (the chip has 64 and
+  128 KB). A write stores the value as written, where the chip can only clear bits, and flash
+  never written reads 0, not the erased 0xFF. So MCUboot's erase of slot 0's first sector leaves
+  its upper half as it was, and a cut during the copy leaves the old image there instead of
+  erased flash. MCUboot's recovery doesn't depend on that (it erases and copies again), but in
+  Renode flash programmed without an erase goes unnoticed.
+
 ## Next step
 
 Two spikes, then decide: accepted or not.

@@ -95,6 +95,13 @@ through `command`.
   embedmcp image needs uhubctl and the hub's device (later, with the hub in place).
 - **A second lease per target**, the outlet's, is held with every lease on that target. That
   is the intent: whoever holds a target can cut its power, and nobody else can.
+- **A cut during another operation** works on the same Lab: the lease is its holder's, not one
+  operation's, so `power` goes through while `device_update` runs in another thread (an MCP
+  client can do the same; tools run in worker threads). The journal records an operation when
+  it ends, so its export lists the cut before the update it cut short.
+- **In a Renode shared by several targets, a cut stops them all** (decision 0002): Renode keeps
+  its machines in step, and a paused machine holds the others. Halting the machine's CPU instead
+  of pausing it could keep them running; not done.
 
 ## Testing
 
@@ -109,5 +116,7 @@ through `command`.
 - `tests/integration/test_renode.py` (marked `renode`): Zephyr's shell in Renode answers nothing
   while off; after power on it boots (its uptime starts over), and RAM survives a reset but not a
   power cycle.
+- `tests/integration/test_dummy_firmware.py` (marked `renode`): cuts during the dummy firmware's
+  update, during the upload and while MCUboot copies the image; decision 0002 has the results.
 
 Not tested yet: a real hub. That waits for the hub and for uhubctl and USB access in the home lab.
