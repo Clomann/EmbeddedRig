@@ -518,9 +518,9 @@ tests/
   (a corrupted image, a refusal while measuring, A to B, B after a reset). The tests run on the
   pinned release v0.2.0 (HEX image, Renode script and signed image); its update keeps the
   version, and `DUMMY_FIRMWARE_UPDATE` names another build's image for A to B. Power cuts
-  during the update (decision 0002 `69439cc`): cut during the upload, the old version boots with
-  a clean update state `9904d22`; cut while MCUboot copies, the next boot copies again and the
-  new version comes up `0828543`. Open: in a Renode shared by several targets a cut stops them
+  during the update (decision 0002 `2f30b4c`): cut during the upload, the old version boots with
+  a clean update state `92daae5`; cut while MCUboot copies, the next boot copies again and the
+  new version comes up `8093d40`. Open: in a Renode shared by several targets a cut stops them
   all.
 - Beyond the milestones: shared operation journal `946bfc9` (export in M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
