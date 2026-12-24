@@ -13,12 +13,14 @@ import os
 import re
 import socket
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
 import pytest
 from helpers import REPO_PROFILES
 
+from embedmcp.bench.backends.renode import _Monitor
 from embedmcp.core.lab import Lab
 
 pytestmark = pytest.mark.renode
@@ -30,6 +32,7 @@ IMAGE_URL = (
 )
 PROMPT = r"uart:~\$"
 VERSION = r"Zephyr version \S+\r?\n"  # up to the line end: output arrives in pieces
+UNUSED_RAM = 0x20004000  # a RAM word this image leaves alone, from boot on
 
 
 @pytest.fixture(scope="module")
@@ -111,3 +114,49 @@ def test_flash_reset_and_shell_over_renode(renode_lab, image):
     bin_image.write_bytes(b"\0" * 16)
     refused = lab.flash(TARGET, image=str(bin_image))
     assert refused.error["code"] == "invalid_argument"
+
+
+def _uptime_ms(lab: Lab) -> int:
+    return int(re.search(r"Uptime: (\d+) ms", _shell(lab, "kernel uptime", r"Uptime: \d+ ms")).group(1))
+
+
+def _ram(command: str) -> str:
+    address = (os.environ.get("RENODE_HOST") or "127.0.0.1", int(os.environ.get("RENODE_MONITOR_PORT") or 1234))
+    with _Monitor(address, 60, "STM32L072", None, []) as monitor:
+        return monitor.run(command)
+
+
+def test_power_off_and_on_over_renode(renode_lab, image):
+    """Off pauses the machine; on boots it again from its flash, without what was in RAM."""
+    lab = renode_lab
+    assert lab.flash(TARGET, image=str(image)).ok
+    assert lab.describe_target(TARGET).data["capabilities"]["power"]["selected"] == "renode"
+    _shell(lab, "kernel version", VERSION)
+    time.sleep(2)
+    before = _uptime_ms(lab)
+
+    # without power the shell answers nothing
+    off = lab.power(TARGET, "off")
+    assert off.ok and off.data["state"] == "off", off.summary
+    assert lab.console_send(TARGET, "kernel version").ok
+    assert not lab.console_expect(TARGET, r"Zephyr version", 1.5).ok
+
+    # with power it boots: the first prompt, and the uptime starts over
+    on = lab.power(TARGET, "on")
+    assert on.ok and on.data["state"] == "on", on.summary
+    assert lab.console_expect(TARGET, PROMPT, 10).ok
+    after = _uptime_ms(lab)
+    assert after < before
+    assert lab.power(TARGET, "on").data["state"] == "on"  # already on: no reboot
+    assert _uptime_ms(lab) >= after
+
+    # a reset keeps RAM, as on a board; a power cut doesn't
+    _ram(f"sysbus WriteDoubleWord {UNUSED_RAM:#x} 0xC0FFEE01")
+    assert lab.reset(TARGET, "hard").ok
+    _shell(lab, "kernel version", VERSION)
+    assert _ram(f"sysbus ReadDoubleWord {UNUSED_RAM:#x}") == "0xC0FFEE01"
+    cycled = lab.power(TARGET, "cycle", off_time=0.5)
+    assert cycled.ok and cycled.data["state"] == "on", cycled.summary
+    assert lab.console_expect(TARGET, PROMPT, 10).ok
+    _shell(lab, "kernel version", VERSION)
+    assert _ram(f"sysbus ReadDoubleWord {UNUSED_RAM:#x}") == "0x00000000"

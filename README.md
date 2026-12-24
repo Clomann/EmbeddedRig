@@ -118,7 +118,9 @@ The `uhubctl` backend switches a port of a managed USB hub with
 are its `-l` and `-p`; `exact: true` (`-e`) switches only that half of a USB3 hub, `repeat`
 is `-r`, and `args` passes any other option. On Linux uhubctl needs a udev rule for the hub
 (or root). `embedmcp.testing.fake_uhubctl` is a fake `uhubctl` with uhubctl's command line
-and output, for tests without a hub.
+and output, for tests without a hub. A Renode target switches its simulated machine with
+`power: { via: flash }`: off pauses it, on clears the board profile's RAM (`memory.ram`) and
+boots it from its flash, as `zephyr-shell-renode` does.
 
 `embedmcp hold TARGET -- COMMAND ...` keeps the lease while another tool works on the target
 outside EmbeddedMCP, such as a debugger on the GDB port. The command gets the terminal's stdin

@@ -1,4 +1,4 @@
-"""Renode backend: flash and reset a simulated MCU through a running Renode's monitor.
+"""Renode backend: flash, reset and power a simulated MCU through a running Renode's monitor.
 
 Renode runs as a service of its own (``renode --disable-xwt --port 1234``), like OpenOCD on a
 bench host; this backend talks to its monitor over TCP. Opening a session selects the target's
@@ -37,7 +37,13 @@ its own, e.g. with the flash mapped where the CPU reads its vector table after a
 no verify (the loaded image is the file) and no erase.
 
 **Reset**: ``hard`` and ``soft`` reset the machine and keep it running; ``halt`` leaves it
-paused until the next flash or reset.
+paused until the next flash or reset. RAM keeps its content across a reset, as on a board.
+
+**Power** (``power: { via: flash }``): off pauses the machine; on clears the RAM the board
+profile declares (``memory.ram``; Renode itself keeps RAM across a reset), resets the machine,
+which reloads an ELF image and keeps a HEX image's flash, and starts it. On when it already
+runs does nothing. The state is what this session last did (flash and reset power the machine
+on, a halted one too), else whether Renode runs the machine.
 
 The console is the ``serial_console`` backend on that UART socket terminal, reached as
 ``socket://host:port``.
@@ -53,8 +59,10 @@ from typing import Any, Self
 
 from embedmcp.bench.backends.base import Backend
 from embedmcp.bench.capabilities.flash import Flasher, FlashReport
+from embedmcp.bench.capabilities.power import PowerSwitch
 from embedmcp.bench.capabilities.reset import ResetKind, Resetter
 from embedmcp.core.errors import (
+    ConfigError,
     InvalidArgument,
     NotSupported,
     OperationTimeout,
@@ -75,8 +83,8 @@ def monitor_address(config: dict[str, Any]) -> tuple[str, int] | None:
     return str(resource["host"]), int(resource.get("port") or MONITOR_PORT)
 
 
-class RenodeBackend(Backend, Flasher, Resetter):
-    PROVIDES = frozenset({"flash", "reset"})
+class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
+    PROVIDES = frozenset({"flash", "reset", "power"})
     RESOURCE_TYPES = frozenset({"simulator"})
     PRIORITY = 30
 
@@ -90,6 +98,8 @@ class RenodeBackend(Backend, Flasher, Resetter):
         self.script = config.get("script")
         self.setup = [str(c) for c in config.get("setup") or []]
         self.timeout = float(config.get("timeout", 60))
+        self.ram = _ram(config)
+        self._powered: bool | None = None  # what this session last did; None: ask Renode
         with self._monitor():  # creates the machine (and its UART) if Renode has none yet
             pass
 
@@ -124,6 +134,7 @@ class RenodeBackend(Backend, Flasher, Resetter):
             mon.run(f"sysbus {loader} $bin")
             mon.run("machine Reset")
             mon.run("start")
+        self._powered = True
         size = image.stat().st_size if image.exists() else 0
         return FlashReport(image, size, False, time.monotonic() - started)
 
@@ -139,9 +150,49 @@ class RenodeBackend(Backend, Flasher, Resetter):
             else:
                 mon.run("machine Reset")
                 mon.run("start")
+        self._powered = True  # a halted machine is still powered
+
+    # -- PowerSwitch -------------------------------------------------------------------
+    def set(self, on: bool) -> None:
+        if on and self.state():
+            return
+        with self._monitor() as mon:
+            mon.run("pause")
+            if on:
+                if self.ram is not None:  # before the reset, which may load RAM from an ELF
+                    mon.run(f"sysbus ZeroRange {self.ram[0]:#x} {self.ram[1]:#x}")
+                mon.run("machine Reset")
+                mon.run("start")
+        self._powered = on
+
+    def state(self) -> bool | None:
+        if self._powered is not None:
+            return self._powered
+        with self._monitor() as mon:
+            return mon.run("machine IsPaused").strip().lower() == "false"
 
     def _monitor(self) -> _Monitor:
         return _Monitor(self.address, self.timeout, self.name, self.script, self.setup)
+
+
+def _ram(config: dict[str, Any]) -> tuple[int, int] | None:
+    """The board's RAM (``memory.ram``) as (base, size), if the board profile declares it."""
+    ram = ((config.get("board") or {}).get("memory") or {}).get("ram") or {}
+    if ram.get("base") is None or ram.get("size") is None:
+        return None
+    return _number(ram["base"]), _number(ram["size"])
+
+
+def _number(value: Any) -> int:
+    """``0x20000000``, ``20K``, ``2M`` or an integer."""
+    if isinstance(value, int):
+        return value
+    text = str(value).strip().upper()
+    scale = {"K": 1024, "M": 1024 * 1024}.get(text[-1:], 1)
+    try:
+        return int(text[:-1] if scale > 1 else text, 0) * scale
+    except ValueError as exc:
+        raise ConfigError(f"board memory: not a size or address: {value!r}") from exc
 
 
 class _Monitor:

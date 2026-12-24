@@ -16,6 +16,7 @@ capabilities:
       - connector Connect sysbus.lpuart1 uart
       - machine StartGdbServer ${RENODE_GDB_PORT:-3333}
   reset:   { via: flash }
+  power:   { via: flash }         # off pauses the machine; on clears its RAM and boots it
   console: { driver: serial_console, resource: uart, eol: "\r\n" }
 
 # For an external debugger (target_describe reports it): Renode's GDB server for this machine.
