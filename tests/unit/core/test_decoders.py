@@ -8,6 +8,7 @@ from __future__ import annotations
 import pytest
 
 from embedmcp.core.decoders import Line, build
+from embedmcp.core.decoders.can import crc15
 from embedmcp.core.errors import InvalidArgument
 
 
@@ -219,3 +220,86 @@ def test_i2c_reports_a_nak_and_a_transfer_the_capture_cuts():
     frame = out["frames"][0]
     assert frame["data"] == [0x01, 0x02] and frame["partial"] and "error" not in frame
     assert decoder.describe(out) == "i2c 1 frame(s)"  # the summary names no cut frame as the first
+
+
+# -- CAN --------------------------------------------------------------------------------
+def bits_of(value: int, n: int) -> list[int]:
+    return [(value >> k) & 1 for k in range(n - 1, -1, -1)]
+
+
+def can_bits(ident: int, data: bytes = b"", extended: bool = False, rtr: bool = False, ack: bool = True,
+             flip: int | None = None) -> list[int]:
+    """One frame as it goes on the bus, from the start of frame to the end of frame: stuffed up
+    to the CRC. ``flip`` inverts that bit (counted before stuffing) after the CRC was made."""
+    if extended:
+        bits = [0, *bits_of(ident >> 18, 11), 1, 1, *bits_of(ident & 0x3FFFF, 18), int(rtr), 0, 0]
+    else:
+        bits = [0, *bits_of(ident, 11), int(rtr), 0, 0]  # RTR, IDE, r0
+    bits += bits_of(len(data), 4) + [b for byte in data for b in bits_of(byte, 8)]
+    bits += bits_of(crc15(bits), 15)
+    if flip is not None:
+        bits[flip] ^= 1
+    stuffed, run_level, run = [], -1, 0
+    for b in bits:
+        stuffed.append(b)
+        run, run_level = (run + 1, b) if b == run_level else (1, b)
+        if run == 5:
+            stuffed.append(1 - b)
+            run, run_level = 1, 1 - b
+    return [*stuffed, 1, 0 if ack else 1, 1, *[1] * 7]
+
+
+def can_wave(frames: list[list[int]], bitrate: float, inverted: bool = False) -> Line:
+    """The frames after an idle bus, with the three bits of intermission between them."""
+    stream = [1] * 11
+    for frame in frames:
+        stream += frame + [1] * 3
+    bit = 1 / bitrate
+    return line([(i * bit, level ^ inverted) for i, level in enumerate(stream)], len(stream) * bit)
+
+
+CAN = {"protocol": "can", "rx": "RX", "bitrate": 500000}
+
+
+def test_can_crc_is_crc_15_can():
+    assert crc15([b for byte in b"123456789" for b in bits_of(byte, 8)]) == 0x059E  # the catalogue's check
+
+
+def test_can_reads_standard_and_extended_frames():
+    frames = [can_bits(0x123, b"\xde\xad\xbe\xef"), can_bits(0x1ABCDE12, extended=True, rtr=True),
+              can_bits(0x7FF, b"\x00\x00\x00", ack=False)]
+    assert len(frames[2]) > 1 + 11 + 3 + 4 + 24 + 15 + 10  # its zeros were stuffed
+    # also from a transmitter whose clock is 1.5 % off, resynchronised at the edges
+    for bitrate, inverted in ((500000, False), (500000 * 1.015, False), (500000 / 1.015, True)):
+        out = decode({**CAN, "inverted": inverted}, RX=can_wave(frames, bitrate, inverted))
+        got = [{k: f[k] for k in ("id", "extended", "rtr", "dlc", "data", "ack")} for f in out["frames"]]
+        assert got == [
+            {"id": 0x123, "extended": False, "rtr": False, "dlc": 4, "data": [0xDE, 0xAD, 0xBE, 0xEF],
+             "ack": True},
+            {"id": 0x1ABCDE12, "extended": True, "rtr": True, "dlc": 0, "data": [], "ack": True},
+            {"id": 0x7FF, "extended": False, "rtr": False, "dlc": 3, "data": [0, 0, 0], "ack": False},
+        ], (bitrate, out["frames"])
+        assert out["errors"] == 0
+    decoder = build([CAN])[0]
+    out = decoder.run({"RX": can_wave(frames, 500000)}, max_frames=10)
+    first = out["frames"][0]
+    assert (first["t"], first["end"]) == (round(11 * 2e-6, 9), round((11 + len(frames[0])) * 2e-6, 9))
+    assert decoder.describe(out) == "can 3 frame(s), first 0x123 [4] de ad be ef"
+
+
+def test_can_flags_broken_frames_and_finds_the_next():
+    good = can_bits(0x100, b"\x01")
+    flipped = can_bits(0x100, b"\x01", flip=1 + 11 + 3 + 4 + 7)  # the data byte's last bit
+    six_equal = can_bits(0x000)  # the start of frame and four zeros of the ID, then a stuff bit
+    six_equal[5] = 0
+    out = decode(CAN, RX=can_wave([flipped, six_equal, good], 500000))
+    errors = [(f.get("error"), f.get("id")) for f in out["frames"]]
+    assert errors == [("crc", 0x100), ("stuff", None), (None, 0x100)]
+
+    # the capture ends 20 bits into the frame
+    cut = can_wave([good], 500000)
+    cut = line(list(zip(cut.times, cut.levels)), 2e-6 * (11 + 20))
+    decoder = build([CAN])[0]
+    out = decoder.run({"RX": cut}, max_frames=10)
+    assert out["frames"] == [{"t": 22e-6, "end": 62e-6, "id": 0x100, "extended": False, "rtr": False, "partial": True}]
+    assert decoder.describe(out) == "can 1 frame(s)"

@@ -116,7 +116,7 @@ def _parser() -> argparse.ArgumentParser:
         "decode", help="decode a protocol on wired signals: decode TARGET uart rx=UART_TX baud=9600"
     )
     decode.add_argument("target")
-    decode.add_argument("protocol", help="uart, spi or i2c")
+    decode.add_argument("protocol", help="uart, spi, i2c or can")
     decode.add_argument("settings", nargs="*", metavar="KEY=VALUE", help="lines (rx=SIGNAL) and options (baud=9600)")
     decode.add_argument("--max-frames", type=int, default=100)
     _recording_options(decode, existing=True)

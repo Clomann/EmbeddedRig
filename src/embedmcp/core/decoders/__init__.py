@@ -12,12 +12,13 @@ from __future__ import annotations
 from typing import Any
 
 from embedmcp.core.decoders.base import Decoder, Line
+from embedmcp.core.decoders.can import Can
 from embedmcp.core.decoders.i2c import I2c
 from embedmcp.core.decoders.spi import Spi
 from embedmcp.core.decoders.uart import Uart
 from embedmcp.core.errors import InvalidArgument
 
-DECODERS: dict[str, type[Decoder]] = {d.PROTOCOL: d for d in (Uart, Spi, I2c)}
+DECODERS: dict[str, type[Decoder]] = {d.PROTOCOL: d for d in (Uart, Spi, I2c, Can)}
 
 
 def build(specs: list[dict[str, Any]]) -> list[Decoder]:
