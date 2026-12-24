@@ -50,6 +50,12 @@ def test_update_takes_the_expected_version_from_the_image(mcp, tmp_path):
     assert result["data"]["expected_version"] == result["data"]["new_version"] == "1.3.0"
     assert not result["warnings"]
 
+    # to the version it runs: the check can't tell that from an image the device rejected
+    again = mcp("device_update", target=TARGET, image=str(image))
+    assert again["ok"] and again["data"]["old_version"] == again["data"]["new_version"] == "1.3.0"
+    assert len(again["warnings"]) == 1
+    assert again["warnings"][0].startswith("the device ran 1.3.0 before too: an image its bootloader rejected")
+
 
 def test_update_sees_a_restart_quicker_than_its_poll(sim, env, tmp_path):
     """A restart between two polls of the reconnect (1 s apart here, the device down for 0.3 s)

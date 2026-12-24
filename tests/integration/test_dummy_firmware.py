@@ -347,6 +347,26 @@ def test_update_on_firmware_and_simulator_agree(firmware_lab, update_image, simu
     assert firmware["status_after"]["state"]["upload_state"] == "idle"
 
 
+def test_update_to_an_image_mcuboot_rejects(firmware_lab, update_image, version, tmp_path):
+    """The signed image's last byte is in its signature, which only MCUboot checks: the firmware
+    takes the image, and MCUboot rejects it and boots the old version within one poll of the
+    reconnect. The update sees that restart by the uptime, and the old version after it."""
+    flipped = bytearray(update_image.read_bytes())
+    flipped[-1] ^= 0xFF
+    (tmp_path / f"flipped-{update_image.name}").write_bytes(flipped)
+    new = _version_of(update_image.read_bytes())
+
+    result = firmware_lab.device_update(FIRMWARE, str(tmp_path / f"flipped-{update_image.name}"))
+    assert result.ok == (new == version), result.summary
+    if result.ok:  # the pinned release updates to itself: only the warning tells
+        assert result.warnings[0].startswith(f"the device ran {version} before too"), result.warnings
+    else:
+        assert _failure(result)[1:] == ("check", f"the device runs {version}, expected {new}")
+    phases = (result.data if result.ok else result.error["details"])["phases_s"]
+    assert phases["reconnect"] < 30  # not the reconnect's timeout of 120 s
+    assert _call(firmware_lab, FIRMWARE, "get_version", via="rest") == {"fw": version, "hw": 1}
+
+
 class _Update(threading.Thread):
     """``device_update`` in a thread of its own, so the test can cut the power while it runs.
     The target's lease belongs to the Lab's holder, not to one operation, so ``power`` on the

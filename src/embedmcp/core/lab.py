@@ -944,6 +944,11 @@ class Lab:
             )
         if report.expected_version is None:
             warnings.append("no version given or found in the image, so the new version was not compared")
+        elif report.old_version == report.expected_version:
+            warnings.append(
+                f"the device ran {report.old_version} before too: an image its bootloader rejected, "
+                "with the old one booted again, would look the same"
+            )
         took = sum(report.phase_durations_s.values())
         summary = f"{name}: updated {report.old_version or '?'} -> {report.new_version or '?'} in {took:.1f} s"
         return Result.success(summary, data, warnings=warnings)
