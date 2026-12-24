@@ -91,8 +91,12 @@ through `command`.
   installed update) stays as written. That is what the power-cut tests of an update need.
 - **Some switches can't tell their state**, and some hubs report a port off while VBUS stays on
   (uhubctl's README warns about it). The result says what the switch reports, nothing more.
-- **uhubctl on Linux needs access to the hub's USB device**: a udev rule or root. The home lab's
-  embedmcp image needs uhubctl and the hub's device (later, with the hub in place).
+- **uhubctl on Linux needs write access to the hub's USB device**: root, or a udev rule for the
+  hub's own node (`ATTR`, not `ATTRS`, so the devices behind the hub keep their permissions). In
+  a container it also needs all of `/dev/bus/usb`: uhubctl 2.5.0 crashes when it finds devices
+  whose nodes are missing. `/sys` is read-only there, so uhubctl falls back to switching over
+  libusb; `args: [-S, -N]` skips the sysfs attempt and doesn't open the devices behind the ports.
+  The home lab sets this up (bench-host `5677efb`).
 - **A second lease per target**, the outlet's, is held with every lease on that target. That
   is the intent: whoever holds a target can cut its power, and nobody else can.
 - **A cut during another operation** works on the same Lab: the lease is its holder's, not one
@@ -119,4 +123,8 @@ through `command`.
 - `tests/integration/test_dummy_firmware.py` (marked `renode`): cuts during the dummy firmware's
   update, during the upload and while MCUboot copies the image; decision 0002 has the results.
 
-Not tested yet: a real hub. That waits for the hub and for uhubctl and USB access in the home lab.
+**A real hub (2026-12-24):** a 7-port USB 2.1 hub built from two Realtek RTS5411 chips, both
+reporting per-port power switching. `embedmcp power` switched a free port off, on and through a
+3 s cycle, with uhubctl 2.5.0 in a container on the Linux bench; the port's status followed each
+time, and the port's LED went out with uhubctl's off (seen on site). Not tested yet: the port of
+a board's power cable, which waits for the home lab deploy.
