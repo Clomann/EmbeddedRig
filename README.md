@@ -62,6 +62,8 @@ embedmcp flash dummy-device                                # the last build's im
 embedmcp reset dummy-device --expect 'ready \(fw 2\.0\.0\)'
 embedmcp console dummy-device read --duration 2
 embedmcp capture dummy-device PWM_OUT --duration 0.02       # logic analyzer: frequency, duty cycle
+embedmcp measure dummy-device PWM_OUT --duration 0.02       # periods, pulse widths, edges, levels
+embedmcp decode dummy-device uart rx=PWM_OUT baud=2000      # protocol frames: uart, spi, i2c, can
 embedmcp update dummy-device --version 2.0.0                # the device's own update path (REST + IAP)
 embedmcp test dummy-device --image new.bin --baseline old.bin  # the target's bench suite (exit 1 on a failure)
 ```
@@ -182,6 +184,20 @@ and needs `pip install -e '.[saleae]'` (part of `dev`). The backend talks to a L
 automation server: the Logic 2 app with automation enabled, or the headless
 `logic_automation_server` in that package, which needs no GUI and suits a lab host. Its
 simulated devices stand in for hardware, so the A/B test runs both analyzers without one.
+
+Signals are named by the target's wiring (`PWM_OUT: { la: la.ch0 }`). `signal_capture` records
+them and reports each one's levels, edges, frequency and duty cycle; the samples are a CSV file
+in the state directory. `signal_measure` adds periods and pulse widths (count, min, max, mean),
+edge counts and the time high and low; `quantities` picks some. `signal_decode` turns UART,
+SPI, I2C and CAN traffic into frames with times, values keyed by signal name, `error` where a
+frame is broken and `partial` where the capture cut it. A decoder maps a protocol's lines to
+signals, plus options: `{"protocol": "spi", "clk": "SPI_SCK", "mosi": "SPI_MOSI", "cs":
+"SPI_CS", "mode": 0}`, or on the command line `embedmcp decode TARGET spi clk=SPI_SCK
+mosi=SPI_MOSI cs=SPI_CS mode=0`. Both tools record like `signal_capture`, or work on an earlier
+capture (`capture`: its `file`) and a window of it (`start_s`, `end_s`) without recording again.
+Decoding runs in EmbeddedMCP on the samples, so it is the same with every analyzer
+([decision 0005](doc/design_decisions/0005-protocol-decoders-in-the-core.md)). The dummy
+device's PWM in `measure` mode (1 kHz, 50 %) reads as 'U' after 'U' at 2000 baud.
 
 ## Connect an MCP client
 

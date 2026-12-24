@@ -351,7 +351,7 @@ safety:
 | Raw access (exploration) | `http_request(iface, method, path, body?)`, `iface_send_raw(iface, hex\|text)`, `iface_receive(iface, timeout)`; later `ble_scan`, `ble_gatt_dump`. Used to discover undocumented behaviour; the findings then go into the API declaration. Writes through raw access are journaled like everything else |
 | Debug | None of our own: a debugger MCP server runs next to EmbeddedMCP ([decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md)); `target_describe` gives it the GDB address and the ELF, `embedmcp hold` keeps the lease |
 | ELF (no hardware) | `elf_symbolize(addresses)`, `elf_size_report`, `fault_decode(text)` (a Cortex-M fault dump from a log); the ELF from a path or from the target |
-| Signals | `signal_capture(signals, duration, trigger, decoders)` → per-signal stats (freq, duty, edge count, pulse widths) plus decoded frames (UART/I2C/SPI/CAN), truncated, with the full CSV as a resource. `signal_measure(signal, quantity)` routes analog quantities (Vpp, Vrms, rise time, ripple) to the scope and digital ones to the LA. `scope_screenshot` returns image content the model can look at |
+| Signals | `signal_capture(signals, duration, trigger)` → per-signal levels, edges, frequency and duty cycle, with the samples as a CSV file. `signal_measure(signals, quantities, capture?)` → frequency, period, duty cycle, pulse widths, edges and levels on the LA, on a fresh capture or a recorded one; analog quantities (Vpp, Vrms, rise time, ripple) are to go to the scope. `signal_decode(decoders, capture?)` → UART/SPI/I2C/CAN frames with times and signal names, truncated, decoded in the core ([decision 0005](doc/design_decisions/0005-protocol-decoders-in-the-core.md)). `scope_screenshot` returns image content the model can look at |
 | Tests | `test_run(suite, filter)` → structured results from JUnit |
 | Extensibility | `action_run(name, args)` |
 | Journal | `journal_export(target, since?, holder?)` → a pytest file that replays the operations |
@@ -465,8 +465,11 @@ tests/
   project next to its bench (`docker/embedmcp/profiles`); it is not tried on hardware yet.
 - **M4** in progress: `signal_capture` over the wiring map `8ef919a`, simulator PWM output
   that follows the device mode `4f4b90a`, Saleae backend (Logic 2 automation API, headless
-  server) with the dummy/Saleae A/B test `d5ff5d2`. Open: decoders, `signal_measure`, SCPI scope,
-  `scope_screenshot`.
+  server) with the dummy/Saleae A/B test `d5ff5d2`. `signal_measure` on fresh and recorded
+  captures `f54ec49`; `signal_decode` with decoders in the core (decision 0005) for UART and SPI
+  `b8bc83d`, I2C `a72fe42`, CAN `d2d183c`. Open: SCPI scope, `scope_screenshot`, analog
+  quantities in `signal_measure` (from the scope), decoding real traffic on the bench (needs its
+  wiring in the target profile).
 - **M5** done: pytest plugin with the `target` fixture and an example bench suite for the
   dummy device `1aa53cb`, `test_run` (MCP) and `embedmcp test` (CLI) on a target profile's
   `tests` suites `7195a3e`; updates check the version the image names (`image_version`)
