@@ -1,7 +1,9 @@
 # 0003: Debugging through embedded-debugger-mcp instead of our own tools
 
-- Status: accepted in part (2026-12-23): no debug tools of our own. Which debugger MCP server
-  we use is still open, until the spike below.
+- Status: accepted (2026-12-23): no debug tools of our own; the debugger is embedded-debugger-mcp,
+  with a plain-GDB backend in our fork (spike below). Amended by
+  [0006](0006-embedded-debugger-mcp-as-the-debug-backend.md): EmbeddedMCP calls it as the backend
+  of its debug capability instead of only standing next to it.
 - Date: 2026-12-22
 
 ## Context

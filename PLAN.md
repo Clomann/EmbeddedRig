@@ -551,18 +551,18 @@ run the same tools and tests against it.
 - Which oscilloscope model to target first (determines the first SCPI dialect). There is no
   scope on the bench yet, so the SCPI backend and `scope_screenshot` wait.
 - Renode as a virtual bench for the real firmware, and with a Zephyr dummy firmware as
-  EmbeddedMCP's own regression bench (M8): proposed in
-  [decision 0002](doc/design_decisions/0002-renode-virtual-bench.md), waiting for a spike.
-- Which debugger MCP server: embedded-debugger-mcp is proposed in
-  [decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md), waiting for a
-  spike (first against Renode). Settled: no debug tools of our own.
+  EmbeddedMCP's own regression bench (M8,
+  [decision 0002](doc/design_decisions/0002-renode-virtual-bench.md), still proposed): stages 1
+  and 2 are built; whether the integration scenarios move to it (stage 3) is open, see M8.
 
 Settled: own bench layer, no Jumpstarter or labgrid for now
 ([decision 0001](doc/design_decisions/0001-no-jumpstarter-for-now.md)). Power cuts come first from
 Renode (the simulated board is switched off during an update, and MCUboot has to recover), later
-from a managed USB hub on the real bench; both behind the same PowerSwitch capability. Live
-debugging is the external debugger's (decision 0003); what needs only the ELF stays ours
-(`elf_symbolize`, `elf_size_report`, `fault_decode`).
+from a managed USB hub on the real bench; both behind the same PowerSwitch capability. No debug
+tools of our own: live debugging is embedded-debugger-mcp's (decision 0003), which EmbeddedMCP
+calls as the backend of its debug capability, so every debug call goes through the layers
+(decision 0006); what needs only the ELF stays ours (`elf_symbolize`, `elf_size_report`,
+`fault_decode`).
 
 ## Deferred until a real target exists (dummies until then)
 
