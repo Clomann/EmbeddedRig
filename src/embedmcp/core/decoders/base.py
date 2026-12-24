@@ -131,6 +131,11 @@ def _coerce(protocol: str, key: str, value: Any, default: Any) -> Any:
     raise InvalidArgument(f"{protocol} decoder: {key} must be {expected}, got {value!r}")
 
 
+def first_complete(result: dict[str, Any]) -> dict[str, Any] | None:
+    """The first frame of a decoder's result that is neither broken nor cut by the capture."""
+    return next((f for f in result["frames"] if not f.get("error") and not f.get("partial")), None)
+
+
 def hex_bytes(values: list[int], limit: int = 16) -> str:
     text = " ".join(f"{v:02x}" for v in values[:limit])
     return text + (" ..." if len(values) > limit else "")

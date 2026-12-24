@@ -214,5 +214,8 @@ def test_i2c_reports_a_nak_and_a_transfer_the_capture_cuts():
     assert [(f["address"], f["ack"], f.get("error")) for f in out["frames"]] == [(0x3C, [False], None)]
 
     lines = i2c_wave([(0x50, 0, [0x01, 0x02, 0x03], [True] * 4)], cut_at=10e-6 + 30 * 10e-6)
-    frame = decode(I2C, **lines)["frames"][0]
+    decoder = build([I2C])[0]
+    out = decoder.run(lines, max_frames=10)
+    frame = out["frames"][0]
     assert frame["data"] == [0x01, 0x02] and frame["partial"] and "error" not in frame
+    assert decoder.describe(out) == "i2c 1 frame(s)"  # the summary names no cut frame as the first

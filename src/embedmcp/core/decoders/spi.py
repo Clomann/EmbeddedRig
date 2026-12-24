@@ -5,7 +5,7 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from typing import Any, ClassVar
 
-from embedmcp.core.decoders.base import EPS, Decoder, Line, hex_bytes
+from embedmcp.core.decoders.base import EPS, Decoder, Line, first_complete, hex_bytes
 from embedmcp.core.errors import InvalidArgument
 
 
@@ -74,6 +74,6 @@ class Spi(Decoder):
         return windows
 
     def describe(self, result: dict[str, Any]) -> str:
-        first = next((f for f in result["frames"] if not f.get("error")), None)
+        first = first_complete(result)
         shown = "".join(f", {s} {hex_bytes(w)}" for s, w in first["data"].items()) if first else ""
         return super().describe(result) + (f", first{shown}" if shown else "")

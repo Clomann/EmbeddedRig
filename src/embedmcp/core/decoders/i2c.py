@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from embedmcp.core.decoders.base import Decoder, Line, hex_bytes
+from embedmcp.core.decoders.base import Decoder, Line, first_complete, hex_bytes
 
 
 class I2c(Decoder):
@@ -40,7 +40,7 @@ class I2c(Decoder):
         return frames
 
     def describe(self, result: dict[str, Any]) -> str:
-        first = next((f for f in result["frames"] if not f.get("error")), None)
+        first = first_complete(result)
         if first is None:
             return super().describe(result)
         data = f": {hex_bytes(first['data'])}" if first["data"] else ""
