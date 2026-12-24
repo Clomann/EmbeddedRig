@@ -110,11 +110,16 @@ def _parser() -> argparse.ArgumentParser:
     capture.add_argument("--pre", type=float, default=0.0, help="seconds to keep before the trigger")
     capture.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for the trigger")
 
-    elf = sub.add_parser("elf", help="read a firmware ELF: symbols and source lines (no target needed)")
+    elf = sub.add_parser("elf", help="read a firmware ELF: symbols, memory use (no target needed)")
     elf_actions = elf.add_subparsers(dest="elf_action", required=True)
     symbolize = elf_actions.add_parser("symbolize", help="addresses to function, file and line")
     symbolize.add_argument("addresses", nargs="+", metavar="ADDRESS", help="hex, e.g. 0x08001234")
     _elf_options(symbolize)
+    size = elf_actions.add_parser("size", help="flash and RAM use, largest symbols")
+    _elf_options(size)
+    size.add_argument("--top", type=int, default=20, help="largest symbols to list (default: 20)")
+    size.add_argument("--filter", help="only symbols whose name matches this regex")
+    size.add_argument("--memory", metavar="REGION", help="only symbols in this memory region, e.g. ram")
 
     console = sub.add_parser("console", help="send to, read or wait on the target's console")
     console.add_argument("target")
@@ -232,7 +237,9 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
 
 def _elf(lab: Lab, args: argparse.Namespace) -> int:
     where = (args.target, args.core, args.elf)
-    return _print(lab.elf_symbolize(args.addresses, *where), args.json)
+    if args.elf_action == "symbolize":
+        return _print(lab.elf_symbolize(args.addresses, *where), args.json)
+    return _print(lab.elf_size_report(*where, args.top, args.filter, args.memory), args.json)
 
 
 def _hold(lab: Lab, args: argparse.Namespace) -> int:

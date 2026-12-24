@@ -1,4 +1,4 @@
-"""Reading an ELF without a target: symbols and source lines from DWARF.
+"""Reading an ELF without a target: symbols, source lines from DWARF, and memory use.
 
 Needs pyelftools (``pip install 'embedmcp[elf]'``), pure Python, no binutils. Addresses are
 virtual (run-time) addresses; on ARM a set bit 0 on a code address (Thumb) is ignored.
@@ -21,6 +21,10 @@ _CACHE_SIZE = 4
 _cache: OrderedDict[tuple[str, int, int], ElfImage] = OrderedDict()
 _cache_lock = threading.Lock()
 
+# Cortex-M's architectural address map (ARMv7-M/ARMv8-M): the Code region, where MCUs put
+# their flash, and the SRAM region. Used when no board memory map is given.
+_CORTEX_M_MAP = {"flash": (0x0000_0000, 0x2000_0000), "ram": (0x2000_0000, 0x2000_0000)}
+_SIZE = re.compile(r"^\s*(0x[0-9a-f]+|\d+)\s*([kmg])?i?b?\s*$", re.IGNORECASE)
 _RANK = {"STB_GLOBAL": 0, "STB_WEAK": 1, "STB_LOCAL": 2}
 
 
@@ -49,6 +53,26 @@ def open_elf(path: Path) -> ElfImage:
         while len(_cache) > _CACHE_SIZE:
             _cache.popitem(last=False)
     return image
+
+
+def parse_size(value: Any) -> int:
+    """A size or address from a profile: an int, or text such as ``0x08000000``, ``192K``, ``2M``."""
+    if isinstance(value, int):
+        return value
+    m = _SIZE.match(str(value))
+    if not m:
+        raise InvalidArgument(f"not a size: {value!r}")
+    unit = {"k": 1 << 10, "m": 1 << 20, "g": 1 << 30}.get((m.group(2) or "").lower(), 1)
+    return int(m.group(1), 0) * unit
+
+
+def memory_map(board_memory: dict[str, Any]) -> dict[str, tuple[int, int]]:
+    """``{region: (base, size)}`` from a board profile's ``memory`` block."""
+    out = {}
+    for name, region in board_memory.items():
+        if isinstance(region, dict) and "base" in region and "size" in region:
+            out[name] = (parse_size(region["base"]), parse_size(region["size"]))
+    return out
 
 
 def hexaddr(value: int) -> str:
@@ -89,6 +113,7 @@ class Section:
     load_address: int
     size: int
     stored: bool  # has content in the file (programmed into memory)
+    berkeley: str  # how GNU size counts it: text, data or bss
 
 
 class ElfImage:
@@ -134,12 +159,17 @@ class ElfImage:
                 kind = "code"
             else:
                 kind = "data" if flags & SH_FLAGS.SHF_WRITE else "rodata"
+            # GNU size (Berkeley): code or read-only is text, other content data, the rest bss
+            if flags & SH_FLAGS.SHF_EXECINSTR or not flags & SH_FLAGS.SHF_WRITE:
+                berkeley = "text"
+            else:
+                berkeley = "data" if stored else "bss"
             load = sec["sh_addr"]
             for seg in self.segments:
                 if seg.section_in_segment(sec):
                     load = sec["sh_addr"] - seg["p_vaddr"] + seg["p_paddr"]
                     break
-            out.append(Section(sec.name, kind, sec["sh_addr"], load, size, stored))
+            out.append(Section(sec.name, kind, sec["sh_addr"], load, size, stored, berkeley))
         return sorted(out, key=lambda s: (s.address, s.name))
 
     def _read_symbols(self) -> tuple[list[Symbol], list[Symbol]]:
@@ -245,6 +275,104 @@ class ElfImage:
             "line": inner.get("line"),
             "frames": frames,
         }
+
+    # -- memory use ---------------------------------------------------------------------
+    def size_report(
+        self,
+        regions: dict[str, tuple[int, int]] | None = None,
+        top: int = 20,
+        filter: str | None = None,
+        memory: str | None = None,
+    ) -> dict[str, Any]:
+        """Sections and load segments per memory region, GNU size's text/data/bss, and the
+        ``top`` largest functions and objects (``filter``: a regex on the name; ``memory``: only
+        those in that region). ``regions``: ``{name: (base, size)}``, e.g. from the board;
+        without it, Cortex-M's address map (Code region as flash, SRAM region as RAM)."""
+        sized = regions is not None
+        if regions is None:
+            if not self.is_arm:
+                raise NotSupported(
+                    f"{self.path.name} is not an ARM ELF ({self.machine}): give a memory map",
+                    hint="pass a target whose board profile has a memory block",
+                )
+            regions = _CORTEX_M_MAP
+        try:
+            pattern = re.compile(filter) if filter else None
+        except re.error as exc:
+            raise InvalidArgument(f"filter is not a valid regex: {exc}") from exc
+        if memory is not None and memory not in regions:
+            raise InvalidArgument(f"no memory region '{memory}'", available=sorted(regions))
+
+        def region_of(address: int) -> str | None:
+            for name, (base, size) in regions.items():
+                if base <= address < base + size:
+                    return name
+            return None
+
+        used = {name: 0 for name in regions}
+        outside = 0
+        for seg in self.segments:
+            vaddr, paddr, filesz, memsz = seg["p_vaddr"], seg["p_paddr"], seg["p_filesz"], seg["p_memsz"]
+            parts = []
+            if filesz:
+                parts.append((paddr, filesz))  # what is programmed
+            if vaddr != paddr:
+                parts.append((vaddr, memsz))  # copied (or zeroed) at start-up
+            elif memsz > filesz:
+                parts.append((vaddr + filesz, memsz - filesz))
+            for address, size in parts:
+                name = region_of(address)
+                if name is None:
+                    outside += size
+                else:
+                    used[name] += size
+
+        section_regions: dict[str, list[str]] = {}
+        sections = []
+        for s in self.sections:
+            places = [] if s.kind == "tls" and not s.stored else [region_of(s.address)]
+            if s.stored and s.load_address != s.address:
+                places.append(region_of(s.load_address))
+            names = sorted({p for p in places if p})
+            section_regions[s.name] = names
+            sections.append({
+                "name": s.name, "kind": s.kind, "address": hexaddr(s.address),
+                "load_address": hexaddr(s.load_address), "size": s.size, "regions": names,
+            })
+
+        berkeley = {"text": 0, "data": 0, "bss": 0}
+        for s in self.sections:
+            berkeley[s.berkeley] += s.size
+
+        matched = [
+            s for s in self.symbols
+            if (pattern is None or pattern.search(s.name))
+            and (memory is None or memory in section_regions.get(s.section, []))
+        ]
+        matched.sort(key=lambda s: (-s.size, s.address))
+        symbols = [
+            {"name": s.name, "address": hexaddr(s.address), "size": s.size, "type": s.type,
+             "section": s.section, "regions": section_regions.get(s.section, [])}
+            for s in matched[: max(top, 0)]
+        ]
+        out_regions = {}
+        for name, (base, size) in regions.items():
+            entry: dict[str, Any] = {"used": used[name], "base": hexaddr(base)}
+            if sized:
+                entry["size"] = size
+                entry["percent"] = round(100.0 * used[name] / size, 1) if size else None
+            out_regions[name] = entry
+        return {
+            "regions": out_regions,
+            "outside_regions": outside,
+            "memory_map": "board" if sized else "cortex-m",
+            **berkeley,
+            "sections": sections,
+            "symbols": symbols,
+            "symbols_matched": len(matched),
+            "symbols_matched_size": sum(s.size for s in matched),
+        }
+
 
 class _Dwarf:
     """Source lines and inlined functions for one address, parsing only the compile unit that

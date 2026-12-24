@@ -1,9 +1,9 @@
-"""ELF tools that need no target (M6): elf_symbolize through the MCP tools, on the dummy
-firmware's published ELF (release v0.2.0, with DWARF).
+"""ELF tools that need no target (M6): elf_symbolize and elf_size_report through the MCP tools,
+on the dummy firmware's published ELF (release v0.2.0, with DWARF).
 
 Ground truth comes from outside the code under test: the ELF header's entry point (the reset
-handler), facts about the pinned release taken from GNU binutils (addr2line), and, where
-binutils that read ARM ELF are on PATH, nm and addr2line run on the same file.
+handler), facts about the pinned release taken from GNU binutils (nm, size, addr2line, readelf
+-l), and, where binutils that read ARM ELF are on PATH, those tools run on the same file.
 The ELF is downloaded once into pytest's cache and checked against the SHA-256 in the
 release's SHA256SUMS; without a network (and no cached copy) the tests skip.
 """
@@ -145,13 +145,13 @@ def test_the_elf_comes_from_the_target_profile(mcp, firmware_elf):
     assert mcp("elf_symbolize", target="dummy-device", addresses=["0"])["error"]["code"] == "invalid_argument"
 
 
-def test_symbols_and_lines_agree_with_binutils(mcp, firmware_elf):
-    nm, addr2line = (_binutil(t, firmware_elf) for t in ("nm", "addr2line"))
-    if not (nm and addr2line):
-        pytest.skip("no nm and addr2line on PATH that read ARM ELF")
-    symbols = _nm(nm, firmware_elf)
+def test_symbols_lines_and_sizes_agree_with_binutils(mcp, firmware_elf):
+    nm, size, addr2line = (_binutil(t, firmware_elf) for t in ("nm", "size", "addr2line"))
+    if not nm and not size:
+        pytest.skip("no binutils on PATH that read ARM ELF")
+    symbols = _nm(nm, firmware_elf) if nm else {}
 
-    if symbols:  # every 5th function nm knows, in the middle, with the inlined frames
+    if addr2line and symbols:  # every 5th function nm knows, in the middle, with the inlined frames
         functions = sorted(k for k, (kind, _) in symbols.items() if kind == "function" and k[1] >= 4)[::5]
         addresses = [f"0x{(address + size // 2) & ~1:08x}" for address, size in functions]
         res = mcp("elf_symbolize", addresses=addresses, elf=str(firmware_elf))
@@ -169,6 +169,46 @@ def test_symbols_and_lines_agree_with_binutils(mcp, firmware_elf):
                                   int(line) if line.isdigit() and line != "0" else None))
         mine = [[(f["function"], f["file"], f["line"]) for f in r["frames"]] for r in res["data"]["addresses"]]
         assert len(addresses) > 100 and mine == reference
+
+    report = mcp("elf_size_report", elf=str(firmware_elf), top=40)["data"]
+    if size:  # Berkeley format: text data bss dec hex filename
+        line = subprocess.run([size, str(firmware_elf)], capture_output=True, text=True, check=True).stdout
+        assert [int(x) for x in line.splitlines()[1].split()[:3]] == [report["text"], report["data"], report["bss"]]
+    if symbols:  # the largest functions and objects, aliases (same address and size) once
+        expected = sorted(symbols, key=lambda k: (-k[1], k[0]))[:40]
+        assert [(int(s["address"], 16), s["size"]) for s in report["symbols"]] == expected
+        assert all(s["name"] in symbols[(int(s["address"], 16), s["size"])][1] for s in report["symbols"])
+
+
+def test_size_report_per_region_of_the_board(mcp, firmware_elf):
+    plain = mcp("elf_size_report", elf=str(firmware_elf), top=3)
+    d = plain["data"]
+    assert (d["text"], d["data"], d["bss"]) == (116476, 3528, 60304)  # arm-none-eabi-size
+    # no board: Cortex-M's address map, bytes from the load segments (readelf -l: the file sizes
+    # are what is programmed; RAM holds the copied .data and the zeroed .bss/noinit)
+    assert d["memory_map"] == "cortex-m"
+    assert d["regions"] == {"flash": {"used": 0x1C6B4 + 0xDDC + 0x44, "base": "0x00000000"},
+                            "ram": {"used": 0xDDC + 0xEB8C, "base": "0x20000000"}}
+    assert [s["name"] for s in d["symbols"]] == ["eth0_dma_buf", "_k_mem_slab_buf_tcp_conns_slab", "http_parser_execute"]
+    sections = {s["name"]: s for s in d["sections"]}
+    assert sections["datas"]["regions"] == ["flash", "ram"] and sections["datas"]["load_address"] == "0x0803c6b4"
+    assert sections["bss"]["regions"] == ["ram"] and sections["text"]["regions"] == ["flash"]
+    assert plain["warnings"] and "Cortex-M's address map" in plain["warnings"][0]
+
+    # with a target: the regions and their sizes from its board
+    res = mcp("elf_size_report", target="elf-dual", core="app", memory="ram", filter="^net_buf_")
+    assert res["ok"] and res["warnings"] == [], res
+    r = res["data"]["regions"]
+    assert (r["flash"]["used"], r["flash"]["size"], r["flash"]["percent"]) == (120020, 2 << 20, 5.7)
+    assert (r["ram"]["used"], r["ram"]["size"], r["ram"]["percent"]) == (63848, 192 << 10, 32.5)
+    symbols = res["data"]["symbols"]
+    assert {s["name"] for s in symbols} >= {"net_buf_data_tx_bufs", "net_buf_data_rx_bufs"}
+    assert all(s["name"].startswith("net_buf_") and "ram" in s["regions"] and s["type"] == "object" for s in symbols)
+    assert res["summary"].startswith(f"{firmware_elf.name}: flash 120020 B (5.7 % of 2097152), ram 63848 B")
+
+    bad_region = mcp("elf_size_report", target="elf-dual", core="app", memory="ccm")
+    assert bad_region["error"]["details"]["available"] == ["flash", "ram"]
+    assert mcp("elf_size_report", elf=str(firmware_elf), filter="(")["error"]["code"] == "invalid_argument"
 
 
 def test_elf_tools_say_what_to_install_without_pyelftools(mcp, firmware_elf, monkeypatch):

@@ -22,7 +22,7 @@ from embedmcp.bench.capabilities import CAPABILITY_INTERFACES
 from embedmcp.bench.capabilities.logic import Trigger
 from embedmcp.core.config.loader import load_profiles
 from embedmcp.core.config.models import CapabilitySpec, GdbSpec, InterfaceSpec
-from embedmcp.core.elf import open_elf, parse_address, where
+from embedmcp.core.elf import memory_map, open_elf, parse_address, where
 from embedmcp.core.errors import (
     BuildFailed,
     ConfigError,
@@ -1239,6 +1239,38 @@ class Lab:
         warnings += _dwarf_warnings(image)
         data = {"elf": str(path), "addresses": found}
         return Result.success(f"{path.name}: {shown}{more}", data, warnings=warnings)
+
+    @_guarded
+    def elf_size_report(
+        self,
+        target: str | None = None,
+        core: str | None = None,
+        elf: str | None = None,
+        top: int = 20,
+        filter: str | None = None,
+        memory: str | None = None,
+    ) -> Result:
+        """Flash and RAM use of an ELF: per memory region (the target's board map, else
+        Cortex-M's address map), GNU size's text/data/bss, the sections, and the ``top``
+        largest functions and objects (``filter``: regex on the name; ``memory``: a region)."""
+        path = self._elf_path(target, core, elf)
+        t = self.targets.get(target) if target else None
+        regions = memory_map(t.board.memory) if t is not None and t.board is not None else {}
+        report = open_elf(path).size_report(regions or None, top, filter, memory)
+        parts = []
+        for name, r in report["regions"].items():
+            share = f" ({r['percent']} % of {r['size']})" if r.get("percent") is not None else ""
+            parts.append(f"{name} {r['used']} B{share}")
+        summary = f"{path.name}: " + ", ".join(parts)
+        if filter or memory:
+            summary += f"; {report['symbols_matched']} symbol(s) match, {report['symbols_matched_size']} B"
+        warnings = []
+        if report["outside_regions"]:
+            warnings.append(f"{report['outside_regions']} byte(s) lie outside the memory regions")
+        if not regions:
+            warnings.append("regions follow Cortex-M's address map (flash below 0x20000000); "
+                            "a target whose board has a memory map gives exact regions and sizes")
+        return Result.success(summary, {"elf": str(path), **report}, warnings=warnings)
 
     def _elf_path(self, target: str | None, core: str | None, elf: str | None) -> Path:
         """``elf`` (an artifact name of ``target``, or a path), else the target's ELF: from its

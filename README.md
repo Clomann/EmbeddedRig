@@ -132,20 +132,26 @@ artifact or a path) with whether it exists. A target with several cores names on
 core, e.g. `gdb: { cm7: { resource: probe, port: 3333 }, cm4: { resource: probe, port: 3334 } }`,
 and `target_describe` reports each by its name.
 
-The ELF tool reads a firmware ELF and needs no target, lease or hardware (`pip install -e
+The ELF tools read a firmware ELF and need no target, lease or hardware (`pip install -e
 '.[elf]'`, pyelftools, part of `dev`; no binutils):
 
 ```sh
 embedmcp elf symbolize 0x08001234 0x20000100 --elf build/app.elf  # function+offset, file:line, inlined calls
+embedmcp elf size --target T --memory ram --top 10                # flash and RAM per region, largest symbols
 ```
 
-In MCP it is `elf_symbolize`. The ELF is `elf` (a path, or a build artifact name of the
-target), else the target's own: the `elf` of its profile's `gdb` block (`core` picks one of
-several), else its build's `elf` artifact.
+In MCP they are `elf_symbolize` and `elf_size_report`. The ELF is `elf` (a
+path, or a build artifact name of the target), else the target's own: the `elf` of its
+profile's `gdb` block (`core` picks one of several), else its build's `elf` artifact.
 
 - `elf_symbolize` answers like `addr2line -f -i`: the function or object and the offset into
   it, the source line from DWARF, and the inlined calls (`frames`, innermost first). The Thumb
   bit of a code address is ignored.
+- `elf_size_report` counts the load segments: what is programmed, and what RAM holds after
+  start-up (copied data, zeroed bss). With a target the regions and their sizes come from its
+  board's `memory`, else from Cortex-M's address map (flash below `0x20000000`, RAM above). It
+  also gives text/data/bss as GNU `size` counts them, the sections, and the largest functions
+  and objects (`filter`: a regex on names, `memory`: one region).
 
 A serial port's `path` may also be a URL such as `socket://host:port`: a simulator's UART or
 an RTT server.
