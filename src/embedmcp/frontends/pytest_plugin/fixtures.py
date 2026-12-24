@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pytest
 
@@ -81,6 +81,16 @@ class BenchTarget:
     def ensure_state(self, state: str, force: bool = False) -> dict[str, Any]:
         return _data(self.lab.ensure_state(self.name, state, force))
 
+    def debug(self, core: str | None = None) -> BenchDebugger:
+        """Attach the debugger to the core (``core`` names one of several) and halt it; use
+        it in a ``with`` block, which detaches at its end."""
+        return BenchDebugger(self.lab, self.name, core)
+
+    def debug_mode(self, mode: str) -> dict[str, Any]:
+        """``direct``: free the GDB servers for a debugger outside EmbeddedMCP, keeping the
+        lease; ``managed``: back to the debug operations here."""
+        return _data(self.lab.debug_mode(self.name, mode))
+
     def run(self, op: str, **args: Any) -> Any:
         """Any other operation on the target, by its core name (``console_expect``,
         ``signal_capture``, ...), as ``journal_export`` writes them; its data."""
@@ -88,6 +98,50 @@ class BenchTarget:
         if not getattr(fn, "journaled", False):
             raise ValueError(f"'{op}' is not an operation on a target")
         return _data(fn(self.name, **args))
+
+
+class BenchDebugger:
+    """A debug session on one core of the target, attached from creation until ``detach`` or
+    the end of a ``with`` block; the core runs on after it. ``attached`` is the core's status
+    at the attach."""
+
+    def __init__(self, lab: Lab, name: str, core: str | None = None) -> None:
+        self.lab, self.name, self.core = lab, name, core
+        self.attached: dict[str, Any] = _data(lab.debug_attach(name, core))
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.detach()
+
+    def status(self) -> dict[str, Any]:
+        """``state``; halted: ``pc``, ``sp``, ``lr`` (hex) and where the PC is."""
+        return _data(self.lab.debug_status(self.name, self.core))
+
+    def halt(self) -> dict[str, Any]:
+        return _data(self.lab.debug_halt(self.name, self.core))
+
+    def resume(self) -> dict[str, Any]:
+        return _data(self.lab.debug_resume(self.name, self.core))
+
+    def registers(self) -> dict[str, int]:
+        registers = _data(self.lab.debug_registers(self.name, self.core))["registers"]
+        return {k: int(v, 16) for k, v in registers.items()}
+
+    def read_memory(self, address: int | str, size: int) -> bytes:
+        return bytes.fromhex(_data(self.lab.debug_read_memory(self.name, address, size, self.core))["hex"])
+
+    def fault(self) -> dict[str, Any]:
+        """The decoded fault (as ``fault_decode``) and the debugger's ``evidence``."""
+        return _data(self.lab.debug_fault(self.name, self.core))
+
+    def call(self, tool: str, *, confirm: bool = False, **args: Any) -> dict[str, Any]:
+        """One of the debugger's own tools; its ``text`` and what was ``parsed`` from it."""
+        return _data(self.lab.debug_call(self.name, tool, args or None, self.core, confirm))
+
+    def detach(self) -> dict[str, Any]:
+        return _data(self.lab.debug_detach(self.name, self.core))
 
 
 def _path(image: str | Path | None) -> str | None:

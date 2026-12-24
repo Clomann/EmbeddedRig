@@ -1,6 +1,6 @@
 """The debug capability through embedded-debugger-mcp (decision 0006), against a fake of it
 (``embedmcp.testing.fake_embedded_debugger_mcp``, its tools' texts at the submodule's commit)
-on dummy-device: one session through the MCP tools, the mode
+on dummy-device: one session through the MCP tools and the pytest plugin, the mode
 switch for a debugger outside EmbeddedMCP, and what is refused while a debugger has the target.
 
 The core is halted in a fault, the dummy firmware's precise bus fault (test_elf_tools.py): its
@@ -22,6 +22,7 @@ from helpers import REPO_PROFILES
 from test_elf_tools import SRC
 
 from embedmcp.core.lab import Lab
+from embedmcp.frontends.pytest_plugin import BenchTarget, OperationFailed
 from embedmcp.simulators.dummy_device.image import build_image
 from embedmcp.testing.fake_embedded_debugger_mcp import install_fake_embedded_debugger_mcp
 
@@ -65,7 +66,9 @@ def _calls(debugger) -> list[dict]:
     return [json.loads(line) for line in (debugger / "calls.jsonl").read_text().splitlines()]
 
 
-def test_a_debug_session_through_mcp(mcp, lab, profiles, env, state_dir, debugger, tmp_path, monkeypatch):
+def test_a_debug_session_through_mcp_and_the_fixture(mcp, lab, profiles, env, state_dir, debugger, tmp_path, monkeypatch):
+    start = lab.journal_read(limit=1).data["end"]
+
     # MCP: attaching halts the core, and the session stays across calls
     attached = mcp("debug_attach", target=TARGET)
     assert attached["ok"], attached
@@ -106,16 +109,47 @@ def test_a_debug_session_through_mcp(mcp, lab, profiles, env, state_dir, debugge
     assert detached["summary"] == f"{TARGET}: detached from the core, the core runs" and _running(debugger)
     assert mcp("debug_status", target=TARGET)["error"]["code"] == "invalid_argument"  # no session any more
 
+    # pytest: a session in a with block
+    target = BenchTarget(lab, TARGET)
+    with target.debug() as debug:
+        assert debug.attached["pc"] == "0x080222c4" and not _running(debugger)
+        assert debug.registers()["lr"] == EXC_RETURN
+        assert debug.read_memory(MARKER, len(VERSION)) == VERSION
+        assert debug.call("get_status")["parsed"]["state"] == "halted"
+        assert debug.resume()["state"] == "running" and _running(debugger)
+        running = debug.status()
+        assert (running["state"], running["pc"], running["halt_reason"]) == ("running", None, None)
+        with pytest.raises(OperationFailed) as refused:
+            debug.registers()
+        assert refused.value.code == "tool_failed" and "halt it first" in str(refused.value)
+        assert debug.halt()["halt_reason"] == "SIGINT (interrupted)"
+    assert _running(debugger)
+
     # every session went through the layers: the debugger's config from the profile's safety,
-    # connected to the gdb block's server
+    # connected to the gdb block's server, and the journal replays it through the plugin
     calls = _calls(debugger)
     starts = [c for c in calls if "start" in c]
-    assert len(starts) == 1 and all(s["start"][0] == "--config" for s in starts)
+    assert len(starts) == 2 and all(s["start"][0] == "--config" for s in starts)
     assert all("allow_memory_write = false" in s["config"] and "allow_flash_erase = false" in s["config"] for s in starts)
     connects = [c["args"] for c in calls if c.get("tool") == "connect"]
     assert {(c["backend"], c["openocd_address"], c["halt_after_connect"]) for c in connects} == {("gdb", GDB, True)}
     assert not any(c.get("tool") == "write_memory" for c in calls)
 
+    export = mcp("journal_export", target=TARGET, since=start)["data"]
+    steps = [line.strip() for line in export["code"].splitlines() if line.strip().startswith(("debug", "target.debug"))]
+    assert steps[:9] == [
+        "debug = target.debug()",
+        "debug.registers()",
+        'debug.read_memory("0x803c343", 22)',
+        "debug.fault()",
+        'debug.call("get_status")',
+        "debug.detach()",
+        "debug = target.debug()",
+        "debug.registers()",
+        'debug.read_memory(134464323, 22)',
+    ]
+    assert {(s["op"], s["reason"].split(" (")[0]) for s in export["skipped"]} >= {
+        ("debug_call", "failed on the bench or the call"), ("flash", "failed on the bench or the call")}
 
     # without the binary the capability says what's missing
     monkeypatch.setenv("PATH", os.defpath)

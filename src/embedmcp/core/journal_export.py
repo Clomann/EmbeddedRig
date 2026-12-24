@@ -6,7 +6,8 @@ a comment. A step that succeeded must succeed again; a step that failed with a c
 or the firmware caused (e.g. ``update_failed``, ``expect_mismatch``) must fail again with that
 code. Results are not compared: the journal doesn't keep them. Operations that check something
 (``console_expect``, ``device_call`` with its schema, ``device_update`` with its version check)
-assert by themselves.
+assert by themselves. A debug session becomes a variable, ``debug = target.debug()``, and the
+debug operations its methods, until ``debug.detach()``.
 
 Left out, each with its reason: failures of the bench or of the call itself (busy target,
 missing resource, bad argument, ...), operations that don't belong in a replay (``hold`` runs
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 import time
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -44,6 +46,17 @@ NOT_REPLAYED = {
     "release": "the target fixture holds the lease",
 }
 DROPPED_ARGS = frozenset({"since"})
+# debug operations as methods of the plugin's debug session (BenchDebugger)
+DEBUG_METHODS = {
+    "debug_status": "status",
+    "debug_halt": "halt",
+    "debug_resume": "resume",
+    "debug_registers": "registers",
+    "debug_read_memory": "read_memory",
+    "debug_fault": "fault",
+    "debug_call": "call",
+    "debug_detach": "detach",
+}
 
 
 def to_pytest(
@@ -59,6 +72,7 @@ def to_pytest(
     skipped: list[dict[str, Any]] = []
     first = last = None
     holders: list[str] = []
+    sessions: set[str] = set()  # debug session variables of the replay so far
     for entry in entries:
         op = entry.get("op", "")
         reason = _skip_reason(entry, signature_of)
@@ -70,7 +84,7 @@ def to_pytest(
         if entry.get("holder") not in holders:
             holders.append(entry.get("holder"))
         args = _explicit_args(op, entry.get("args") or {}, signature_of(op))
-        steps.append(_step(entry, op, args, target))
+        steps.append(_step(entry, op, args, target, sessions))
     return _module(target, steps, holders, first, last), len(steps), skipped
 
 
@@ -98,8 +112,8 @@ def _explicit_args(op: str, args: dict[str, Any], signature: inspect.Signature |
     return out
 
 
-def _step(entry: dict[str, Any], op: str, args: dict[str, Any], target: str) -> str:
-    call = _call(op, args)
+def _step(entry: dict[str, Any], op: str, args: dict[str, Any], target: str, sessions: set[str]) -> str:
+    call = _debug_call(op, args, sessions, bool(entry.get("ok"))) or _call(op, args)
     summary = str(entry.get("summary", "")).removeprefix(f"{target}: ")
     comment = f"    # {_clock(entry.get('time'))} {op}: {_one_line(summary)}"
     if entry.get("ok"):
@@ -110,6 +124,35 @@ def _step(entry: dict[str, Any], op: str, args: dict[str, Any], target: str) -> 
         f"        {call}\n"
         f"    assert failed.value.code == {_literal(entry.get('error'))}\n"
     )
+
+
+def _debug_call(op: str, args: dict[str, Any], sessions: set[str], ok: bool) -> str | None:
+    """A debug operation on the plugin's debug session, ``None`` for others and for one
+    whose session the replay doesn't have (it was attached before the export starts)."""
+    if op == "debug_mode":
+        if ok and args.get("mode") == "direct":
+            sessions.clear()
+        return f"target.debug_mode({_literal(args.get('mode'))})"
+    if op != "debug_attach" and op not in DEBUG_METHODS:
+        return None
+    a = dict(args)
+    core = a.pop("core", None)
+    name = "debug" if core is None else "debug_" + re.sub(r"\W", "_", str(core))
+    if op == "debug_attach":
+        if ok:
+            sessions.add(name)
+        return f"{name} = target.debug({_join([], {'core': core} if core is not None else {})})"
+    if name not in sessions:
+        return None
+    if op == "debug_detach" and ok:
+        sessions.discard(name)
+    if op == "debug_read_memory":
+        head = _positional(a, "address") + _positional(a, "size")
+        return f"{name}.read_memory({_join(head, a)})"
+    if op == "debug_call":
+        tool_args = a.pop("args", None) or {}
+        return f"{name}.call({_join(_positional(a, 'tool'), a, tool_args)})"
+    return f"{name}.{DEBUG_METHODS[op]}({_join([], a)})"
 
 
 def _call(op: str, args: dict[str, Any]) -> str:
