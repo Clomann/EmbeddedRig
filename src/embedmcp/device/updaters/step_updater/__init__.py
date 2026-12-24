@@ -18,7 +18,7 @@ operation, configured in the target profile::
                      reason: $.error_reason, progress: { done: $.verify_processed, total: $.verify_total },
                      interval: 0.5, timeout: 60 }
         activate:  { method: GET, path: /iap/apply, expect: { $.ok: true }, reason: $.reason }
-        reconnect: { op: get_version, down_first: true, interval: 1, timeout: 90 }
+        reconnect: { op: get_status, down_first: true, uptime: $.uptime_s, interval: 1, timeout: 90 }
         check:     { op: get_version, version: $.fw }
 
 A phase without an entry is skipped. A step is a binding for the interface's protocol, or
@@ -42,8 +42,14 @@ else the whole match) finds the expected version in the image itself; an image w
 found (e.g. an encrypted one) is updated without the comparison.
 
 ``reconnect`` repeats its step until it succeeds again; ``down_first`` first waits until the
-device stops answering, so the old firmware can't pass for the new one. ``check`` reads the
-version at path ``version`` before and after the update and compares it with the expected one.
+device stops answering, so the old firmware can't pass for the new one. A restart can be quicker
+than the poll, e.g. a bootloader that rejects the image and boots the old one: with ``uptime``,
+the path of the device's uptime in the step's result, the step runs before ``activate`` too, and
+a lower uptime afterwards counts as the restart. So that a restart shows in whole seconds, it
+waits there (up to ``UPTIME_WAIT_S``) until the uptime is at least ``UPTIME_FLOOR``: a device
+just booted, or a simulator whose clock runs slow while it takes the upload, starts near 0.
+``check`` reads the version at path ``version`` before and after the update and compares it with
+the expected one.
 """
 
 from __future__ import annotations
@@ -67,9 +73,13 @@ from embedmcp.device.updaters.base import (
 )
 
 _CONTROL = frozenset(
-    {"op", "args", "expect", "until", "fail_if", "reason", "progress", "interval", "timeout", "down_first", "version"}
+    {"op", "args", "expect", "until", "fail_if", "reason", "progress", "interval", "timeout", "down_first", "uptime",
+     "version"}
 )
 _MISSING = object()
+_DOWN = object()  # the device didn't answer
+UPTIME_FLOOR = 2  # the uptime a restart goes down from, at least
+UPTIME_WAIT_S = 10.0  # the longest wait for it before activate
 
 
 class _PhaseFailed(Exception):
@@ -97,8 +107,11 @@ class StepUpdater(Updater):
         expected = image.version or self.image_version(data)
         args = {"image": data, "size": image.size, "crc32": image.crc32, "version": expected, "name": image.path.name}
         durations: dict[str, float] = {}
-        old = new = None
+        old = new = uptime = None
         phase = PHASES[0]
+        reconnect = self.phases.get("reconnect") or {}
+        # the uptime before the restart, to see one the reconnect's polls miss
+        restart_after = "activate" if "activate" in self.phases else next(iter(self.phases), None)
         try:
             if "check" in self.phases:
                 old = self._version(device, self.phases["check"], args)
@@ -108,8 +121,10 @@ class StepUpdater(Updater):
                     continue
                 started = time.monotonic()
                 _report(progress, phase, 0.0, phase)
+                if phase == restart_after and reconnect.get("uptime"):
+                    uptime = self._uptime_before_restart(device, reconnect, args)
                 if phase == "reconnect":
-                    self._reconnect(device, step, args)
+                    self._reconnect(device, step, args, uptime)
                 elif phase == "check":
                     new = self._version(device, step, args)
                     if expected is not None and new != expected:
@@ -232,25 +247,40 @@ class StepUpdater(Updater):
                 done, total = _value(result, str(spec["done"])), _value(result, str(spec["total"]))
                 _report(progress, phase, fraction, f"{phase} {int(done) // 1024}/{int(total) // 1024} KiB received")
 
-    def _reconnect(self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any]) -> None:
+    def _reconnect(
+        self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any], uptime: float | None
+    ) -> None:
         timeout, interval = float(step.get("timeout", 60)), float(step.get("interval", 0.5))
         deadline = time.monotonic() + timeout
         if step.get("down_first"):
-            while self._answers(device, step, args):
+            while (result := self._answer(device, step, args)) is not _DOWN:
+                now = _number(_value(result, str(step["uptime"]))) if uptime is not None else None
+                if now is not None and now < uptime:
+                    return  # it restarted between two polls and answers again
                 if time.monotonic() >= deadline:
                     raise _PhaseFailed(f"the device did not restart within {timeout:g} s")
                 time.sleep(interval)
-        while not self._answers(device, step, args):
+        while self._answer(device, step, args) is _DOWN:
             if time.monotonic() >= deadline:
                 raise _PhaseFailed(f"the device did not come back within {timeout:g} s")
             time.sleep(interval)
 
-    def _answers(self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any]) -> bool:
+    def _answer(self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any]) -> Any:
         try:
-            self._call(device, step, args)
+            return self._call(device, step, args)
         except EmbedMCPError:
-            return False
-        return True
+            return _DOWN
+
+    def _uptime_before_restart(
+        self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any]
+    ) -> float | None:
+        deadline = time.monotonic() + UPTIME_WAIT_S
+        while True:
+            result = self._answer(device, step, args)
+            uptime = None if result is _DOWN else _number(_value(result, str(step["uptime"])))
+            if uptime is None or uptime >= UPTIME_FLOOR or time.monotonic() >= deadline:
+                return uptime
+            time.sleep(float(step.get("interval", 0.5)))
 
     def _version(self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any]) -> str | None:
         result = self._call(device, step, args)
@@ -281,6 +311,10 @@ def _value(data: Any, path: str) -> Any:
         return select(data, path)
     except DeviceError:
         return _MISSING
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
 
 
 def _reason(result: Any, step: dict[str, Any]) -> str:

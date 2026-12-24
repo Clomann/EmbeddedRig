@@ -3,6 +3,7 @@ whose endpoints are shaped like the CAN sniffer's. Before/after A/B, and the way
 
 from __future__ import annotations
 
+import shutil
 import time
 
 import anyio
@@ -48,6 +49,33 @@ def test_update_takes_the_expected_version_from_the_image(mcp, tmp_path):
     assert result["ok"], result["summary"]
     assert result["data"]["expected_version"] == result["data"]["new_version"] == "1.3.0"
     assert not result["warnings"]
+
+
+def test_update_sees_a_restart_quicker_than_its_poll(sim, env, tmp_path):
+    """A restart between two polls of the reconnect (1 s apart here, the device down for 0.3 s)
+    still counts: the device's uptime went down. The device just booted, so the update waits
+    until its uptime can go down."""
+    root = tmp_path / "profiles"
+    shutil.copytree(REPO_PROFILES, root)
+    target = root / "targets" / f"{TARGET}.yaml"
+    text = target.read_text()
+    reconnect = "reconnect: { op: get_version, down_first: true, interval: 0.1, timeout: 10 }"
+    assert reconnect in text
+    target.write_text(text.replace(
+        reconnect, "reconnect: { op: get_status, down_first: true, uptime: $.uptime_s, interval: 1.0, timeout: 5 }"
+    ))
+    lab = Lab(root, env=env, state_dir=tmp_path / "state")
+    try:
+        image = tmp_path / "image.bin"
+        image.write_bytes(build_image("1.3.0"))
+        assert lab.device_call(TARGET, "get_status", via="rest").data["result"]["uptime_s"] == 0  # just booted
+        result = lab.device_update(TARGET, image=str(image))
+        assert result.ok, result.summary
+        assert result.data["new_version"] == "1.3.0"
+        assert result.data["phases_s"]["reconnect"] < 3
+        assert result.data["phases_s"]["activate"] > 1  # it waited for an uptime a restart shows in
+    finally:
+        lab.close()
 
 
 def test_update_reports_upload_progress(sim, env, tmp_path):

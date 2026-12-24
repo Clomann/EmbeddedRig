@@ -53,7 +53,9 @@ capabilities:
                    fail_if: [ { $.upload_state: error }, { $.verify_state: error } ],
                    reason: $.error_reason, interval: 0.2, timeout: 20 }
       activate:  { method: GET, path: /iap/apply, expect: { $.ok: true }, reason: $.reason }
-      reconnect: { op: get_version, down_first: true, interval: 0.5, timeout: 120 }
+      # MCUboot boots the old version faster than a poll when it rejects the image: the uptime
+      # going down shows that restart
+      reconnect: { op: get_status, down_first: true, uptime: $.uptime_s, interval: 0.5, timeout: 120 }
       check:     { op: get_version, version: $.fw }
 
 interfaces:
