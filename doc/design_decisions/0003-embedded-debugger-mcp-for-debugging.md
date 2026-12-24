@@ -142,6 +142,11 @@ CM4 on 3334 (bench-host `2230215`, `cb2f0d4`). The read-only check passes 26/26:
   and running one leaves the other alone
 - the bench's "debugger attached" flag stays set until the last session closes
 
+**QEMU (2026-12-24):** QEMU 7.2 (`-M netduinoplus2 -s -S`) works the same: halt at the reset
+vector, registers, step, run, halt and detach; `reset` reports an error, as on Renode. Renode's
+stock STM32F4 demo also reproduces the `openocd` backend's false results for upstream (PC, SP
+and LR all read r0; `run` says OK and the core stays stopped).
+
 The sniffer's CM4 was found in its HardFault handler (forced from an imprecise bus fault); that
 is the firmware's state, not the tool's.
 

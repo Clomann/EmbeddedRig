@@ -477,7 +477,12 @@ tests/
 - **M6** started: `embedmcp hold` keeps a target's lease while another tool runs, e.g. a
   debugger's MCP server (decision 0003) `cd90ec7`; `target_describe` reports the GDB server's
   address and the ELF from the profile's `gdb` block (Renode's GDB server for the shell
-  target) `ed46ff0`.
+  target) `ed46ff0`, one server per core for a target with several `b7500e5`. The debugger
+  is embedded-debugger-mcp with a plain-GDB backend of ours, in the user's fork, a submodule
+  in `third_party/` `483955b`; the home lab builds it into the embedmcp image with memory
+  writes and flash erase off. Checked on Renode, QEMU and both cores of the real board
+  (decision 0003); upstream PRs drafted. Open: RTT console through OpenOCD's RTT server, ELF
+  tools that need no target.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
   `--yes` in the CLI) `d3c8df7`.
