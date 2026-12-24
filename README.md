@@ -89,6 +89,28 @@ Dangerous steps, such as erasing the whole flash (`flash --erase`), need the tar
 `safety.allow` and a confirmation: `--yes` in the CLI, `confirm` in MCP. The MCP `flash` tool
 asks the user itself when the client supports elicitation.
 
+Power is switched through an outlet: a bench resource of type `power_switch` that names the
+backend switching it. A target names its outlet in `capabilities.power` (without a `driver`, a
+capability uses the backend its bench resource names), and `powers` lists the bench resources
+that lose power with it, such as a probe and a USB-UART on the same USB cable:
+
+```yaml
+# bench: a relay board's command line tool (state: optional; on/off or exit code 0/1)
+dut-power: { type: power_switch, backend: command, on: "relayctl 2 on", off: "relayctl 2 off", state: "relayctl 2 get" }
+# target
+capabilities:
+  power: { resource: dut-power, powers: [probe, uart-con], powers_timeout: 20 }
+```
+
+`embedmcp power TARGET on|off|cycle [--off-time S] [--expect PATTERN]`, the MCP tool `power`
+and `target.power(...)` in a bench suite switch it, with the target's lease like any other
+operation. Sessions on the `powers` resources are closed before the power goes; after it
+comes back the operation waits until they are present again, as `bench_status` checks them
+(at most `powers_timeout` seconds, default 20), and reports when each was (`back`). One that
+doesn't come back fails the operation. The result has the outlet's `state` when its switch can
+tell. Power switching is not gated as dangerous: cutting the power is a normal step on a bench,
+e.g. to check that an update survives it.
+
 `embedmcp hold TARGET -- COMMAND ...` keeps the lease while another tool works on the target
 outside EmbeddedMCP, such as a debugger on the GDB port. The command gets the terminal's stdin
 and stdout, so an MCP server over stdio can be started through it; `hold` prints nothing

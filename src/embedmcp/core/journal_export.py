@@ -124,6 +124,8 @@ def _call(op: str, args: dict[str, Any]) -> str:
         return f"target.flash({_join(_positional(a, 'image'), a)})"
     if op == "reset":
         return f"target.reset({_join(_positional(a, 'kind'), a)})"
+    if op == "power":
+        return f"target.power({_join(_positional(a, 'action'), a)})"
     if op == "device_update":
         return f"target.update({_join(_positional(a, 'image'), a)})"
     if op == "ensure_state":

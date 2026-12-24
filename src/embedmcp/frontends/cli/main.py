@@ -89,6 +89,12 @@ def _parser() -> argparse.ArgumentParser:
     reset.add_argument("target")
     reset.add_argument("--kind", choices=["hard", "soft", "halt"], default="hard")
     _expect_options(reset)
+    power = sub.add_parser("power", help="switch the target's power, optionally wait for console output")
+    power.add_argument("target")
+    power.add_argument("switch", choices=["on", "off", "cycle"], metavar="on|off|cycle")
+    power.add_argument("--off-time", type=float, default=1.0, metavar="SECONDS",
+                       help="for cycle: how long the power stays off (default: 1)")
+    _expect_options(power)
     state = sub.add_parser("ensure-state", help="bring the target into a named state")
     state.add_argument("target")
     state.add_argument("state")
@@ -192,6 +198,8 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         )
     if args.command == "reset":
         return _then_expect(lab, args, lab.reset(args.target, args.kind))
+    if args.command == "power":
+        return _then_expect(lab, args, lab.power(args.target, args.switch, args.off_time))
     if args.action == "send":
         return _then_expect(lab, args, lab.console_send(args.target, args.data, args.newline))
     if args.action == "expect":

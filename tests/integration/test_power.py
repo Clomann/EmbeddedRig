@@ -14,6 +14,9 @@ import yaml
 from helpers import REPO_PROFILES
 
 from embedmcp.core.lab import Lab
+from embedmcp.frontends.cli.main import main
+from embedmcp.frontends.pytest_plugin import OperationFailed
+from embedmcp.frontends.pytest_plugin.fixtures import BenchTarget
 
 TARGET = "dummy-device"
 
@@ -168,3 +171,27 @@ def test_what_loses_power_with_the_target_comes_back(lab, outlets):
     assert "config: capabilities.power.powers: resource 'nowhere' not found on bench 'dummy'" in warnings
     assert "config: capabilities.power.powers: 'aux-power' is the outlet itself" in warnings
     assert "config: capabilities.flash: 'powers' belongs to the power capability" in warnings
+
+
+def test_power_through_mcp_the_cli_and_the_fixture(mcp, lab, profiles, env, state_dir, outlets, monkeypatch, capsys):
+    start = lab.journal_read(limit=1).data["end"]
+    cycled = mcp("power", target=TARGET, action="cycle", off_time=0.1)
+    assert cycled["ok"] and cycled["data"]["state"] == "on" and cycled["data"]["back"]["uart-con"]["status"] == "ok"
+
+    target = BenchTarget(lab, TARGET)
+    assert target.power("off")["state"] == "off"
+    with pytest.raises(OperationFailed) as refused:
+        BenchTarget(lab, "no-power").power("on")
+    assert refused.value.code == "not_supported"
+
+    # the CLI is a session of its own: it takes the lease once this one lets go
+    assert lab.release(TARGET).ok
+    for key, value in {**env, "EMBEDMCP_STATE_DIR": str(state_dir)}.items():
+        monkeypatch.setenv(key, value)
+    assert main(["--profiles", str(profiles), "power", TARGET, "on"]) == 0
+    assert capsys.readouterr().out.startswith(f"{TARGET}: power on (outlet on); back: uart-con after")
+    assert outlets["dut"].read_text().strip() == "on"
+
+    code = mcp("journal_export", target=TARGET, since=start)["data"]["code"]
+    steps = [line.strip() for line in code.splitlines() if line.strip().startswith("target.power")]
+    assert steps == ['target.power("cycle", off_time=0.1)', 'target.power("off")', 'target.power("on")']

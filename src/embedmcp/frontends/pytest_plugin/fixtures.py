@@ -62,6 +62,11 @@ class BenchTarget:
     def reset(self, kind: str = "hard") -> dict[str, Any]:
         return _data(self.lab.reset(self.name, kind))
 
+    def power(self, action: str, off_time: float = 1.0) -> dict[str, Any]:
+        """Switch the power: ``on``, ``off`` or ``cycle``; the outlet's ``state`` and when
+        what loses power with the target was ``back``."""
+        return _data(self.lab.power(self.name, action, off_time))
+
     def update(self, image: str | Path | None = None, version: str | None = None) -> dict[str, Any]:
         """Update through the device's own update path; ``old_version``, ``new_version``, ..."""
         return _data(self.lab.device_update(self.name, _path(image), version))
