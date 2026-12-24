@@ -110,6 +110,12 @@ def _parser() -> argparse.ArgumentParser:
     capture.add_argument("--pre", type=float, default=0.0, help="seconds to keep before the trigger")
     capture.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for the trigger")
 
+    elf = sub.add_parser("elf", help="read a firmware ELF: symbols and source lines (no target needed)")
+    elf_actions = elf.add_subparsers(dest="elf_action", required=True)
+    symbolize = elf_actions.add_parser("symbolize", help="addresses to function, file and line")
+    symbolize.add_argument("addresses", nargs="+", metavar="ADDRESS", help="hex, e.g. 0x08001234")
+    _elf_options(symbolize)
+
     console = sub.add_parser("console", help="send to, read or wait on the target's console")
     console.add_argument("target")
     actions = console.add_subparsers(dest="action", required=True)
@@ -123,6 +129,12 @@ def _parser() -> argparse.ArgumentParser:
     read = actions.add_parser("read", help="print what the console sends during a while")
     read.add_argument("--duration", type=float, default=1.0)
     return p
+
+
+def _elf_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--elf", help="the ELF: a path, or a build artifact name of --target")
+    p.add_argument("--target", help="take the target's ELF (profile gdb block, else its build's elf artifact)")
+    p.add_argument("--core", help="for a target with several cores: which one")
 
 
 def _expect_options(p: argparse.ArgumentParser) -> None:
@@ -196,6 +208,8 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
             ),
             out,
         )
+    if args.command == "elf":
+        return _elf(lab, args)
     if args.command == "reset":
         return _then_expect(lab, args, lab.reset(args.target, args.kind))
     if args.command == "power":
@@ -214,6 +228,11 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(result, out)
     print(str(first.data["text"]) + str(result.data["text"]), end="")
     return 0
+
+
+def _elf(lab: Lab, args: argparse.Namespace) -> int:
+    where = (args.target, args.core, args.elf)
+    return _print(lab.elf_symbolize(args.addresses, *where), args.json)
 
 
 def _hold(lab: Lab, args: argparse.Namespace) -> int:

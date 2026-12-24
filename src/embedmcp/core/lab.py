@@ -22,6 +22,7 @@ from embedmcp.bench.capabilities import CAPABILITY_INTERFACES
 from embedmcp.bench.capabilities.logic import Trigger
 from embedmcp.core.config.loader import load_profiles
 from embedmcp.core.config.models import CapabilitySpec, GdbSpec, InterfaceSpec
+from embedmcp.core.elf import open_elf, parse_address, where
 from embedmcp.core.errors import (
     BuildFailed,
     ConfigError,
@@ -1218,6 +1219,66 @@ class Lab:
             return None
         return Path(str(build.params.get("cwd") or ".")).expanduser().resolve() / str(declared[key])
 
+    # -- ELF tools: read an ELF, need no target (no lease, not journaled) ----------------
+    @_guarded
+    def elf_symbolize(
+        self, addresses: list[str | int], target: str | None = None, core: str | None = None, elf: str | None = None
+    ) -> Result:
+        """For each address (hex): the function or object and the offset into it, the source
+        file and line, and the functions inlined there. The ELF: ``elf`` (a path, or an
+        artifact name of ``target``), else ``target``'s (see ``_elf_path``)."""
+        if not addresses:
+            raise InvalidArgument("give at least one address")
+        path = self._elf_path(target, core, elf)
+        image = open_elf(path)
+        found = [image.symbolize(parse_address(a)) for a in addresses]
+        shown = "; ".join(f"{r['address']} {where(r) or '?'}" for r in found[:5])
+        more = f" (+{len(found) - 5} more)" if len(found) > 5 else ""
+        unknown = sum(1 for r in found if r["symbol"] is None)
+        warnings = [f"{unknown} address(es) are in no symbol of {path.name}"] if unknown else []
+        warnings += _dwarf_warnings(image)
+        data = {"elf": str(path), "addresses": found}
+        return Result.success(f"{path.name}: {shown}{more}", data, warnings=warnings)
+
+    def _elf_path(self, target: str | None, core: str | None, elf: str | None) -> Path:
+        """``elf`` (an artifact name of ``target``, or a path), else the target's ELF: from its
+        profile's ``gdb`` block (``core`` names one of several), else its build's ``elf``
+        artifact (the last build's, or as declared)."""
+        t = self.targets.get(target) if target else None
+        if elf is not None:
+            path = (self._artifact_path(t, elf) if t is not None else None) or Path(elf).expanduser()
+        elif t is None:
+            raise InvalidArgument("which ELF? give elf (a path) or a target")
+        else:
+            path = self._target_elf(t, core)
+        if not path.is_file():
+            raise InvalidArgument(f"ELF not found: {path}", hint="build the target first, or pass elf")
+        return path
+
+    def _target_elf(self, t: Target, core: str | None) -> Path:
+        gdb = t.profile.gdb
+        if isinstance(gdb, dict) and gdb:
+            if core is None and len(gdb) > 1:
+                raise InvalidArgument(f"{t.name} has several cores: name one", available=sorted(gdb))
+            name = core if core is not None else next(iter(gdb))
+            if name not in gdb:
+                raise InvalidArgument(f"{t.name} has no core '{name}'", available=sorted(gdb))
+            if not gdb[name].elf:
+                raise InvalidArgument(f"{t.name}: core '{name}' names no ELF", hint="add elf to its gdb entry, or pass elf")
+            key = gdb[name].elf
+        else:
+            if core is not None:
+                raise InvalidArgument(f"{t.name} names no cores (gdb block per core)")
+            key = gdb.elf if isinstance(gdb, GdbSpec) else None
+        if key:
+            return self._artifact_path(t, key) or Path(key).expanduser()
+        path = self._artifact_path(t, "elf")
+        if path is None:
+            raise InvalidArgument(
+                f"{t.name}: no ELF known", hint="add elf to the profile's gdb block or an 'elf' build artifact, or pass elf"
+            )
+        return path
+
     def _describe_interface(self, t: Target, name: str) -> dict[str, Any]:
         spec = t.profile.interfaces[name]
         resource = t.resource(spec.resource)[1] if spec.resource else None
@@ -1271,6 +1332,13 @@ class _UpdateDevice(DeviceAccess):
 
 def _file_artifact(name: str, path: Path) -> Artifact:
     return Artifact(name=name, uri=path.resolve().as_uri(), size=path.stat().st_size if path.exists() else None)
+
+
+def _dwarf_warnings(image: Any) -> list[str]:
+    if not image.has_dwarf:
+        return [f"{image.path.name} has no DWARF debug info: functions from the symbol table, no source lines"]
+    problem, image.dwarf_problem = image.dwarf_problem, None
+    return [problem] if problem else []
 
 
 def _skipped(result: Result) -> bool:

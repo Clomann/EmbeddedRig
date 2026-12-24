@@ -132,6 +132,21 @@ artifact or a path) with whether it exists. A target with several cores names on
 core, e.g. `gdb: { cm7: { resource: probe, port: 3333 }, cm4: { resource: probe, port: 3334 } }`,
 and `target_describe` reports each by its name.
 
+The ELF tool reads a firmware ELF and needs no target, lease or hardware (`pip install -e
+'.[elf]'`, pyelftools, part of `dev`; no binutils):
+
+```sh
+embedmcp elf symbolize 0x08001234 0x20000100 --elf build/app.elf  # function+offset, file:line, inlined calls
+```
+
+In MCP it is `elf_symbolize`. The ELF is `elf` (a path, or a build artifact name of the
+target), else the target's own: the `elf` of its profile's `gdb` block (`core` picks one of
+several), else its build's `elf` artifact.
+
+- `elf_symbolize` answers like `addr2line -f -i`: the function or object and the offset into
+  it, the source line from DWARF, and the inlined calls (`frames`, innermost first). The Thumb
+  bit of a code address is ignored.
+
 A serial port's `path` may also be a URL such as `socket://host:port`: a simulator's UART or
 an RTT server.
 
