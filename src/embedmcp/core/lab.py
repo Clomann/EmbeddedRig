@@ -185,6 +185,8 @@ class Lab:
     def describe_target(self, name: str) -> Result:
         """Capabilities with selected drivers, interfaces, operations, states, actions, signals."""
         t = self.targets.get(name)
+        # The lease first: the checks below can take a while, longer than an idle release.
+        lease = self._lease_info(t.name)
         caps = {kind: self._describe_capability(t, kind) for kind in t.profile.capabilities}
         ifaces = {n: self._describe_interface(t, n) for n in t.profile.interfaces}
         ops = []
@@ -224,7 +226,7 @@ class Lab:
             },
             "signals": t.profile.wiring,
             "gdb": gdb,
-            "lease": self._lease_info(t.name),
+            "lease": lease,
         }
         summary = (
             f"{t.name}: {n_caps}/{len(caps)} capabilities and {n_ifaces}/{len(ifaces)} interfaces "
