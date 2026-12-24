@@ -39,14 +39,22 @@ core and the MCP tools don't change.
   core) or Renode; `target_describe` tells it where they are and which ELF has the symbols,
   and `embedmcp hold` keeps our lease on the target while it runs.
 
+## Power switches
+
+One `power` capability (on, off, cycle) with one backend per kind of switch
+([decision 0004](design_decisions/0004-power-switches.md)): `command` for anything with a
+command line, such as a home-made relay board; `uhubctl` for a port of a managed USB hub;
+`renode` for the simulated machine. A bench names each outlet as a resource of type
+`power_switch` with the backend that switches it, so one lease covers one outlet; a target
+names its outlet and what else loses power with it, such as a probe and a USB-UART on the same
+USB cable, which EmbeddedMCP closes before the cut and waits for after it. Not checked on a
+real hub yet.
+
 ## Planned
 
 Dashed boxes, and what follows "planned:" in a box, are not built yet:
 
-- **Power switches**: one `power` capability (on, off, cycle) with one backend per kind of
-  switch: Renode's machine, a managed USB hub port, a smart plug, a relay board, or a shell
-  command for home-made ones. A bench names each outlet as a resource; a target names its
-  outlet and what else loses power with it, such as a probe on the same USB cable.
+- **Smart plugs**, such as a Hue plug, as one more power switch backend.
 - **Oscilloscope** over SCPI.
 - **Scenarios in Renode** (M8 stage 3): the integration scenarios move to the dummy firmware,
   and the Python simulator and the `dummy` backends go.

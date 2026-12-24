@@ -1,0 +1,113 @@
+# 0004: Power switches: one outlet per bench resource, one backend per kind of switch
+
+- Status: accepted
+- Date: 2026-12-24
+
+## Context
+
+Some tests need the power cut: an update that has to survive a power loss (MCUboot must recover),
+a board that hangs so that no reset reaches it, a cold boot. The `PowerSwitch` interface existed
+(`set`, `state`, `cycle`) and was mapped as the `power` capability, but nothing implemented or
+used it.
+
+The switches differ a lot. Renode's simulated machine, a port of a managed USB hub (one arrives
+for the home lab), a relay board with its own command line tool, a smart plug. Several targets
+can hang off one switch with several outlets, such as a hub with four ports. And on the
+bench, more than the target loses power: a Nucleo board's ST-LINK and its USB-UART get their
+power from the same USB cable as the MCU, so they disappear with it and enumerate again.
+
+## Decision
+
+**An outlet is a bench resource.** A bench names each outlet it can switch as a resource of type
+`power_switch`, with the backend that switches it and its address:
+
+```yaml
+# benches/home.yaml
+dut-power: { type: power_switch, backend: uhubctl, location: "1-1", port: 3 }
+relay-2:   { type: power_switch, backend: command, on: "relayctl 2 on", off: "relayctl 2 off" }
+```
+
+One resource per outlet means one lease per outlet, through the leases that already exist: two
+targets on two ports of one hub don't block each other, and no new lease mechanism is needed.
+
+**A target names its outlet and what loses power with it:**
+
+```yaml
+capabilities:
+  power: { resource: dut-power, powers: [probe, uart-con], powers_timeout: 20 }
+```
+
+`driver` and `prefer` work as for other capabilities. Without them a capability now uses the
+backend its bench resource names (here `uhubctl`), so the bench decides how an outlet is
+switched. `powers` lists other bench resources that lose power with the target. They become
+part of the target's lease. Before the power goes off, EmbeddedMCP closes the sessions on them.
+After it comes back, it waits until each is present again, as `bench_status` checks them (at
+most `powers_timeout` seconds), and reports when each one was. One that doesn't come back fails
+the operation, by name.
+
+**One operation and one tool surface.** `Lab.power(target, on|off|cycle, off_time)`, exposed as
+the MCP tool `power`, as `embedmcp power TARGET on|off|cycle [--off-time S]` and as
+`target.power(...)` in bench suites. It takes the target's lease and is journaled like other
+operations, and `journal_export` writes it as `target.power(...)`. The result has the outlet's
+state when the switch can tell (`None` otherwise), and warns when the switch reports something
+else than was asked for. Power switching is **not gated** as dangerous: cutting the power is a
+normal step on a bench, and a profile that wants it gated can still leave the capability out.
+
+**Backends**, each a class registered under `embedmcp.backends` with `PROVIDES` "power":
+
+| Backend | Switch | On / off / cycle | State |
+|---|---|---|---|
+| `command` | anything with a command line: home-made relay boards, a vendor's tool | shell commands from the resource (`on`, `off`) | optional `state` command: its output (on/off, 1/0, true/false) or its exit code (0/1) |
+| `uhubctl` | a port of a managed USB hub, through [uhubctl](https://github.com/mvp/uhubctl) | `-l LOCATION -p PORT -a on\|off`; `cycle` is uhubctl's own (`-a cycle -d OFF_TIME`) | parsed from uhubctl's port status lines: on when a half of the hub reports `power` |
+| `renode` | the simulated machine (`power: { via: flash }`) | off pauses the machine; on clears the board's RAM (`memory.ram`), resets the machine and starts it | what the session last did, else Renode's `machine IsPaused` |
+
+Later: smart plugs, such as a Hue plug through its bridge, as one more backend each, behind the
+same capability; nothing else changes. Until then a plug with a command line tool works
+through `command`.
+
+## Consequences
+
+- **A probe on the same USB cable goes with the target.** On a Nucleo board the ST-LINK and its
+  USB-UART lose power together with the MCU. With `powers: [probe, uart]` EmbeddedMCP closes the
+  console and any probe session before the cut and waits for both after power on, so the next
+  operation opens them again instead of failing on a stale handle. What EmbeddedMCP can't check
+  it doesn't wait for: a debug probe without a backend that probes it reports `unknown` and counts
+  as present. A long-running OpenOCD that owns that ST-LINK loses its adapter with the cut; it has
+  to reconnect on its own (or be restarted) before flash and reset work again. That is a matter
+  of the bench host's setup, not of EmbeddedMCP.
+- **The boot output of a powered port is partly lost.** When the console's USB-UART is in
+  `powers`, EmbeddedMCP opens it again only once it is back, after the MCU has started. A console
+  on its own adapter (or Renode's UART socket) stays open and catches the whole boot.
+- **The dummy device simulator gets no power control.** Faults come from outside it, as for the
+  other negative tests, and the simulator stays minimal. The integration scenario switches a
+  `command` outlet whose commands act outside the simulator: they write the outlet's state to a
+  file and remove the console's device node, then restore it a moment after power on, as a
+  USB-UART on the switched cable does.
+- **Renode keeps RAM across `machine Reset`** (checked on Renode 1.16.1: a word the firmware
+  doesn't use kept its value). A power cut on a board doesn't. So power on clears the RAM the
+  board profile declares (`sysbus ZeroRange`) before the reset; a reset still keeps it, as on a
+  board. Without `memory.ram` in the board profile, RAM survives a power cycle in Renode. Flash
+  stays as it was: an ELF image is loaded again on the reset, a HEX image (MCUboot and an
+  installed update) stays as written. That is what the power-cut tests of an update need.
+- **Some switches can't tell their state**, and some hubs report a port off while VBUS stays on
+  (uhubctl's README warns about it). The result says what the switch reports, nothing more.
+- **uhubctl on Linux needs access to the hub's USB device**: a udev rule or root. The home lab's
+  embedmcp image needs uhubctl and the hub's device (later, with the hub in place).
+- **A second lease per target**, the outlet's, is held with every lease on that target. That
+  is the intent: whoever holds a target can cut its power, and nobody else can.
+
+## Testing
+
+- `tests/integration/test_power.py`: the `command` outlet on the dummy bench through the Lab, the
+  MCP tool, the CLI and the fixture: on, off, cycle, state (known and unknown), the outlet's
+  lease (busy for another session; a target on another outlet stays free), the journal and its
+  export, the wait for a resource in `powers` that comes back, one that doesn't, the profile
+  checks, and a target without a power capability.
+- `tests/integration/test_uhubctl.py`: the `uhubctl` backend against `embedmcp.testing.fake_uhubctl`,
+  a fake executable with uhubctl's options and output format (from uhubctl's source): both halves
+  of a USB3 hub switched, a port the hub doesn't have, no hub at the location, uhubctl missing.
+- `tests/integration/test_renode.py` (marked `renode`): Zephyr's shell in Renode answers nothing
+  while off; after power on it boots (its uptime starts over), and RAM survives a reset but not a
+  power cycle.
+
+Not tested yet: a real hub. That waits for the hub and for uhubctl and USB access in the home lab.
