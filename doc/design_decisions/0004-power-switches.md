@@ -130,7 +130,9 @@ reporting per-port power switching. `embedmcp power` switched a free port off, o
 time, and the port's LED went out with uhubctl's off (seen on site). After the home lab deploy,
 `embedmcp power can-sniffer` switched port 2 of the hub's other chip, the port of the board's
 second cable, which looked like its power: uhubctl reported the port off for 5 s, but the
-board's network link and OpenOCD stayed up, so the board took no cut. Either it draws its 5 V
-from the ST-LINK's own USB port (the NUCLEO's default power jumper), or that chip reports a port
-off while VBUS stays on. To check on site: the port's LED and the board's power LED while the
-port is off, and the board's power jumper.
+board's network link and OpenOCD stayed up, so the board took no cut. Checked on site
+(2026-12-25): that cable feeds the board's peripherals; the board takes its supply over the
+ST-LINK's cable. uhubctl numbers that chip's ports the other way round from the hub's case (its
+port 4 is the hub's first), so the sniffer's outlet is port 4, with `powers: [probe, uart-con]`:
+the ST-LINK and its virtual COM port go with the board, and the home lab restarts its OpenOCD
+when the probe reconnects. A cut on that port is still to be tried.
