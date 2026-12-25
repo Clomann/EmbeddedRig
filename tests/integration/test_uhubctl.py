@@ -61,7 +61,13 @@ def _off(hub) -> dict[str, list[int]]:
 def test_power_through_a_managed_usb_hub(lab, hub, monkeypatch):
     power = lab.describe_target("hub-port").data["capabilities"]["power"]
     assert (power["selected"], power["source"]) == ("uhubctl", "resource")
-    assert lab.bench_status("dummy").data["benches"]["dummy"]["hub-port"]["status"] == "ok"
+    status = lab.bench_status("dummy").data["benches"]["dummy"]
+    assert status["hub-port"]["status"] == "ok"
+    assert status["hub-port-9"]["status"] == "unavailable" and "no port 9" in status["hub-port-9"]["detail"]
+    assert "No compatible devices detected at location 3-1" in status["gone-hub"]["detail"]
+    assert sorted(_calls(hub)) == [["-l", "1-1", "-p", "2"], ["-l", "1-1", "-p", "3"], ["-l", "1-1", "-p", "9"],
+                                   ["-l", "3-1", "-p", "1"]]  # the ports' status only, nothing switched
+    (hub / "calls.jsonl").unlink()
 
     off = lab.power("hub-port", "off")
     assert off.ok and off.data["state"] == "off", off.summary

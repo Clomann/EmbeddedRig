@@ -15,7 +15,8 @@ call, default 30 s), ``exe`` (the uhubctl to run, a name on ``PATH`` or a path; 
 ``uhubctl``: e.g. a wrapper that has the port switched on the host, where uhubctl can use sysfs).
 
 ``cycle`` is uhubctl's own (``-a cycle -d OFF_TIME``). The state comes from the port's status
-lines: the port is on when a half of the hub reports it with ``power``. On Linux uhubctl needs
+lines: the port is on when a half of the hub reports it with ``power``. Bench status asks for that
+status too (``check_present``), so it tells a hub or port that isn't there. On Linux uhubctl needs
 write access to the hub's USB device (a udev rule, see uhubctl's README) or root. Without
 sysfs (``-S``, or ``/sys`` read-only as in a container) the kernel may power a port with a device
 behind it back on within seconds; uhubctl with sysfs, as root, keeps it off.
@@ -29,7 +30,7 @@ from typing import Any
 
 from embedmcp.bench.backends.base import Backend
 from embedmcp.bench.capabilities.power import PowerSwitch
-from embedmcp.core.errors import ConfigError, OperationTimeout, ToolFailed
+from embedmcp.core.errors import ConfigError, EmbedMCPError, OperationTimeout, ToolFailed
 from embedmcp.core.host import HostContext
 
 EXE = "uhubctl"
@@ -85,6 +86,19 @@ class UhubctlBackend(Backend, PowerSwitch):
                 return f"executable '{exe}' not found, or not executable"
             return f"executable '{exe}' not found on PATH (or set 'exe' to its path)"
         return _missing(params)
+
+    @classmethod
+    def check_present(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
+        """Whether the hub and its port are there: uhubctl's status of the port, which switches
+        nothing (through a wrapper such as a host service, also whether that answers)."""
+        reason = cls.check_available(ctx, config)
+        if reason:
+            return reason
+        try:
+            cls(config, ctx).state()
+        except EmbedMCPError as exc:
+            return str(exc)
+        return None
 
     def set(self, on: bool) -> None:
         self._run("-a", "on" if on else "off")
