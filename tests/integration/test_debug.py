@@ -37,7 +37,7 @@ HANDLER = 0x080222C4  # z_arm_fault in the release ELF, where the core halted
 EXC_RETURN = 0xFFFFFFF9  # back to thread mode on MSP
 MSP = 0x2000FF80
 MARKER = 0x0803C343  # version_marker in the release ELF
-VERSION = b"DUMMYFW_VERSION=0.2.0\0"
+VERSION = b"DUMMYFW_VERSION=0.3.0\0"
 SCB = {0x00: 0x410FC241, 0x04: 0x00000803, 0x28: 0x00008200, 0x2C: 0x40000000, 0x34: 0x20030000, 0x38: 0x20030000}
 # r0-r3, r12, lr, pc, xpsr as the core stacked them: strcmp's load faulted, called from dummy_set_mode
 FRAME = (0x20030000, 0x0803A4C4, 0, 0, 0, 0x08020B0F, 0x08020704, 0x61000000)
@@ -84,7 +84,7 @@ def test_a_debug_session_through_mcp_the_fixture_and_the_cli(
     assert registers == {"pc": "0x080222c4", "sp": "0x2000ff80", "lr": "0xfffffff9"}
     memory = mcp("debug_read_memory", target=TARGET, address=hex(MARKER), size=len(VERSION))
     assert memory["ok"] and memory["data"]["hex"] == VERSION.hex(), memory
-    assert memory["data"]["text"] == "DUMMYFW_VERSION=0.2.0."
+    assert memory["data"]["text"] == "DUMMYFW_VERSION=0.3.0."
     fault = mcp("debug_fault", target=TARGET)
     assert fault["summary"] == f"{TARGET}: BusFault (PRECISERR) at 0x20030000, escalated to HardFault; PC 0x080222c4"
     assert [(f["fault"], f["bit"]) for f in fault["data"]["faults"]] == [("BusFault", "PRECISERR"), ("HardFault", "FORCED")]

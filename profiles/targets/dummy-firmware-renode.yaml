@@ -16,22 +16,17 @@ capabilities:
     resource: sim
     machine: dummy
     # The machine comes from the firmware's own release script (board, SysTick fix, UART socket
-    # terminals on 3457 and 3458, a workaround for Renode's MAC interrupt); Renode downloads it
-    # once and caches it. Pin it to the release the tests flash (test_dummy_firmware.py).
-    # DUMMY_FIRMWARE_RESC names another one (a Renode path), e.g. a local build's.
-    script: "${DUMMY_FIRMWARE_RESC:-@https://github.com/Clomann/EmbeddedMCP-Renode-Dummy-Firmware/releases/download/v0.2.0/dummy-firmware-0.2.0.resc}"
+    # terminals on 3457 and 3458, workarounds for Renode's MAC interrupt and for its DMA status
+    # across a reset); Renode downloads it once and caches it. Pin it to the release the tests
+    # flash (test_dummy_firmware.py). DUMMY_FIRMWARE_RESC names another one (a Renode path),
+    # e.g. a local build's.
+    script: "${DUMMY_FIRMWARE_RESC:-@https://github.com/Clomann/EmbeddedMCP-Renode-Dummy-Firmware/releases/download/v0.3.0/dummy-firmware-0.3.0.resc}"
     setup:                        # Ethernet depends on the bench: the host's tap0
       - machine StartGdbServer ${RENODE_FW_GDB_PORT:-3334}   # for the debugger; 3333 is zephyr-shell-renode's
       - emulation CreateSwitch "dummy_switch"
       - connector Connect sysbus.ethernet dummy_switch
       - emulation CreateTap "tap0" "dummy_tap"
       - connector Connect host.dummy_tap dummy_switch
-      # Renode 1.16.1's Ethernet MAC keeps its DMA status and interrupt line across a reset.
-      # Cut off while a received frame waited for the driver (a power cut during the upload),
-      # the MAC queues every later frame and the firmware never sees one again. When the
-      # driver resets the MAC's DMA (DMABMR's SR bit) the hook clears the status (DMASR, write
-      # 1 to clear), as the reset does on the chip.
-      - sysbus AddWatchpointHook 0x40029000 DoubleWord Write "(value & 1) and self.WriteDoubleWord(0x40029014, 0x1FFFF)"
   reset:   { via: flash }
   power:   { via: flash }         # off halts the machine's CPUs; on clears its RAM and boots it
   console: { driver: serial_console, resource: uart-con, eol: "\r\n" }

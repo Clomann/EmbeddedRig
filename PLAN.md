@@ -529,7 +529,7 @@ tests/
   (MCUboot and the application), kept across resets like a real flash; the target updates over
   REST like the simulator, and `test_dummy_firmware.py` runs the update scenario on both targets
   (a corrupted image, a refusal while measuring, A to B, B after a reset). The tests run on the
-  pinned release v0.2.0 (HEX image, Renode script and signed image); its update keeps the
+  pinned release v0.3.0 (HEX image, Renode script and signed image); its update keeps the
   version, and `DUMMY_FIRMWARE_UPDATE` names another build's image for A to B. Power cuts
   during the update (decision 0002 `2f30b4c`): cut during the upload, the old version boots with
   a clean update state `92daae5`; cut while MCUboot copies, the next boot copies again and the

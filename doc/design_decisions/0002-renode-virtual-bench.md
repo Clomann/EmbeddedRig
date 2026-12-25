@@ -229,8 +229,8 @@ keeps the image and its trailer until the copy is done, and only then are they e
   status set: the MAC queued every later frame, the interrupt controller, being reset, never saw
   the line rise again, and the firmware stayed off the network until its machine was created
   again. The target profile's setup adds a hook that clears the status when the driver resets
-  the DMA (12 of 12 cuts then). It belongs in the firmware's Renode script, next to the MACSR
-  hook, with its next release; worth reporting to Renode.
+  the DMA (12 of 12 cuts then). Since v0.3.0 the hook is in the firmware's Renode script, next to
+  the MACSR hook, and the profile no longer adds it; worth reporting to Renode.
 - Renode keeps the machines of one emulation in step. The monitor's `pause` and `start` act on
   all of them, and a machine paused on its own (`machine Pause`) holds the others' virtual time
   as well. In a Renode shared by several targets, a power cut on one stops them all until it is

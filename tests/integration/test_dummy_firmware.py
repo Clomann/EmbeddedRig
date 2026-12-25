@@ -68,13 +68,13 @@ pytestmark = pytest.mark.renode
 FIRMWARE = "dummy-firmware-renode"
 SIMULATOR = "dummy-device"
 VERSION_MARKER = rb"DUMMYFW_VERSION=([0-9A-Za-z.+-]+)"
-RELEASE = "0.2.0"  # a new release is a pin bump: version and SHA-256s from its SHA256SUMS,
+RELEASE = "0.3.0"  # a new release is a pin bump: version and SHA-256s from its SHA256SUMS,
 # and the Renode script's URL in the target profile
 RELEASE_URL = "https://github.com/Clomann/EmbeddedMCP-Renode-Dummy-Firmware/releases/download/v{version}/{name}"
 RELEASE_SHA256 = {
-    "hex": "d19c983f8447de0ba9f89b8c87a1bb0b50ca1e489e14d405d2e505118a3af77e",  # flash image
-    "signed.bin": "801e554f92d31ca744deadf278d39dedc925055f853c3671219ac7a8c10dab49",  # update image
-    "elf": "fb04d8f1351441ace16754462ab9be1e8e6dfbd181c9845e9feaa8b3d58e4895",  # the application's symbols
+    "hex": "5aebd77a02b2ec088ae8d0c8740e4003e5cc985d658529fe31d923e8c5f83a4b",  # flash image
+    "signed.bin": "8631eb05324fd0410aa5f712a8b98c2303550bdc8e796ff3d1cdae30fb104d20",  # update image
+    "elf": "737fa486454d23543076536624832ca18fd0f416c5a9b17de98a24eb6edd2423",  # the application's symbols
 }
 UPLOAD = PHASES.index("upload")  # its place in device_update's progress
 

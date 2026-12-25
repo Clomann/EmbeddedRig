@@ -1,5 +1,5 @@
 """ELF tools that need no target (M6): elf_symbolize, elf_size_report and fault_decode through
-the MCP tools, on the dummy firmware's published ELF (release v0.2.0, with DWARF).
+the MCP tools, on the dummy firmware's published ELF (release v0.3.0, with DWARF).
 
 Ground truth comes from outside the code under test: the ELF header's entry point (the reset
 handler), facts about the pinned release taken from GNU binutils (nm, size, addr2line, readelf
@@ -24,12 +24,12 @@ from helpers import REPO_PROFILES
 
 from embedmcp.frontends.cli.main import main
 
-RELEASE = "0.2.0"
+RELEASE = "0.3.0"
 RELEASE_URL = (
     "https://github.com/Clomann/EmbeddedMCP-Renode-Dummy-Firmware/releases/download/"
     f"v{RELEASE}/dummy-firmware-{RELEASE}.elf"
 )
-RELEASE_SHA256 = "fb04d8f1351441ace16754462ab9be1e8e6dfbd181c9845e9feaa8b3d58e4895"  # SHA256SUMS
+RELEASE_SHA256 = "737fa486454d23543076536624832ca18fd0f416c5a9b17de98a24eb6edd2423"  # SHA256SUMS
 SRC = "/home/runner/work/EmbeddedMCP-Renode-Dummy-Firmware/EmbeddedMCP-Renode-Dummy-Firmware"
 
 # A precise bus fault: dummy_set_mode (device.c:45) passes a pointer past the end of RAM to
