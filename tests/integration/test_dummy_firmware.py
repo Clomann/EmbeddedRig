@@ -479,7 +479,7 @@ def test_power_cut_while_mcuboot_copies(firmware_lab, update_image):
 
 def test_firmware_and_shell_module_share_one_renode(firmware_lab, shell_image, version):
     """Two targets, two machines in one Renode. Both lease the bench's Renode, so one target at
-    a time; each operation acts on its own target's machine."""
+    a time; each operation acts on its own target's machine, power included."""
     lab = firmware_lab
     assert lab.release(FIRMWARE).ok
     assert lab.flash(SHELL, image=str(shell_image)).ok
@@ -495,6 +495,18 @@ def test_firmware_and_shell_module_share_one_renode(firmware_lab, shell_image, v
     # and the shell's machine kept running through that reset
     _shell(lab, "kernel version", SHELL_VERSION)
     assert lab.reset(SHELL, "hard").ok
+    _shell(lab, "kernel version", SHELL_VERSION)
+
+    # the shell off: the firmware still runs, and its reset doesn't switch the shell on
+    assert lab.power(SHELL, "off").ok
+    assert lab.release(SHELL).ok
+    assert _call(lab, FIRMWARE, "get_version", via="rest") == {"fw": version, "hw": 1}
+    assert lab.reset(FIRMWARE, "hard").ok
+    assert lab.console_expect(FIRMWARE, r"dummy-device ready", 10).ok
+    assert lab.release(FIRMWARE).ok
+    assert lab.console_send(SHELL, "kernel version").ok
+    assert not lab.console_expect(SHELL, r"Zephyr version", 1.5).ok
+    assert lab.power(SHELL, "on").ok
     _shell(lab, "kernel version", SHELL_VERSION)
 
 

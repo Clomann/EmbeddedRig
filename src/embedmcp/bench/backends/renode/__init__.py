@@ -26,7 +26,7 @@ Profile parameters::
     # bench resource
     sim: { type: simulator, backend: renode, host: renode, port: 1234 }
 
-**Flash** pauses the emulation, sets ``$bin`` to the image, loads it, resets the machine and
+**Flash** pauses the machine, sets ``$bin`` to the image, loads it, resets the machine and
 starts it. Images are files that Renode reads at the same path (a shared volume, as for
 OpenOCD): an ELF file, or an Intel HEX file such as a bootloader merged with an application.
 An ELF file is loaded again on every later reset, including one the firmware requests itself
@@ -42,16 +42,24 @@ compares it with the image: so a flash the firmware changed itself (an update) d
 Segments in the board's RAM (``memory.ram``) are left out, as the firmware changes them.
 **Erase** writes the erased value 0xFF over the board's flash (``memory.flash``; Renode's flash
 reads 0 where nothing was written), forgets the ELF image a reset would load, and leaves the
-machine halted, as after a reset, until the next flash.
+machine's CPUs halted, as a halt reset does, until the next flash.
 
-**Reset**: ``hard`` and ``soft`` reset the machine and keep it running; ``halt`` leaves it
-paused until the next flash or reset. RAM keeps its content across a reset, as on a board.
+**Reset**: ``hard`` and ``soft`` reset the machine and keep it running; ``halt`` leaves its
+CPUs halted until the next flash or reset. RAM keeps its content across a reset, as on a board.
 
-**Power** (``power: { via: flash }``): off pauses the machine; on clears the RAM the board
+**Power** (``power: { via: flash }``): off halts the machine's CPUs; on clears the RAM the board
 profile declares (``memory.ram``; Renode itself keeps RAM across a reset), resets the machine,
-which reloads an ELF image and keeps a HEX image's flash, and starts it. On when it already
-runs does nothing. The state is what this session last did (flash and reset power the machine
-on, a halted one too), else whether Renode runs the machine.
+which reloads an ELF image and keeps a HEX image's flash, and lets its CPUs run. On when it
+already runs does nothing. The state is what this session last did (flash and reset power the
+machine on, a halted one too), else whether Renode runs the machine and its CPUs.
+
+Every command acts on the target's own machine, so targets can share one Renode: a machine
+that is off still runs, with its CPUs halted, because Renode keeps the machines of one emulation
+in step, and one that is paused (``pause`` stops them all, ``machine Pause`` holds the others'
+time) would stop the others too. Flash, power on and erase pause the machine for a moment only.
+A machine the session creates is off until it is flashed or powered on. While no CPU of the
+emulation runs, the emulation is paused (its virtual time would run ahead of the host's, and
+then stand still once a CPU runs again), and started again with the first one.
 
 The console is the ``serial_console`` backend on that UART socket terminal, reached as
 ``socket://host:port``.
@@ -163,13 +171,12 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
         if erase:
             self.erase()
         with self._monitor() as mon:
-            mon.run("pause")
+            mon.run("machine Pause")
             mon.run(f"$bin=@{image}")
             # every later reset reloads an ELF image; a HEX image stays in flash as written
             mon.run(f'macro reset "{"sysbus LoadELF $bin" if loader == "LoadELF" else ""}"')
             mon.run(f"sysbus {loader} $bin")
-            mon.run("machine Reset")
-            mon.run("start")
+            _restart(mon)
         self._powered = True
         size = image.stat().st_size if image.exists() else 0
         return FlashReport(image, size, False, time.monotonic() - started)
@@ -182,13 +189,13 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
             )
         base, size = self.flash_region
         with self._monitor() as mon:
-            mon.run("pause")
+            mon.run("machine Pause")
             mon.run('macro reset ""')  # a reset no longer loads the last ELF image
             mon.run(
                 'python "from System import Array, Byte; a = Array.CreateInstance(Byte, '
                 f'{size}); Array.Fill[Byte](a, Byte(255)); self.Machine.SystemBus.WriteBytes(a, {base:#x})"'
             )
-            mon.run("machine Reset")
+            _restart(mon, halted=True)
         self._powered = True  # halted, as a halt reset leaves it
 
     def matches(self, image: Path) -> bool | None:
@@ -212,12 +219,7 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
     # -- Resetter ----------------------------------------------------------------------
     def reset(self, kind: ResetKind = "hard") -> None:
         with self._monitor() as mon:
-            if kind == "halt":
-                mon.run("pause")
-                mon.run("machine Reset")
-            else:
-                mon.run("machine Reset")
-                mon.run("start")
+            _restart(mon, halted=kind == "halt")
         self._powered = True  # a halted machine is still powered
 
     # -- PowerSwitch -------------------------------------------------------------------
@@ -225,22 +227,50 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
         if on and self.state():
             return
         with self._monitor() as mon:
-            mon.run("pause")
             if on:
+                mon.run("machine Pause")
                 if self.ram is not None:  # before the reset, which may load RAM from an ELF
                     mon.run(f"sysbus ZeroRange {self.ram[0]:#x} {self.ram[1]:#x}")
-                mon.run("machine Reset")
-                mon.run("start")
+                _restart(mon)
+            else:
+                mon.run(_HALT.format(True))
+                _settle(mon)
         self._powered = on
 
     def state(self) -> bool | None:
         if self._powered is not None:
             return self._powered
         with self._monitor() as mon:
-            return mon.run("machine IsPaused").strip().lower() == "false"
+            paused = mon.run("machine IsPaused").strip().lower() == "true"
+            halted = mon.run('python "print all(c.IsHalted for c in self.Machine.SystemBus.GetCPUs())"') == "True"
+        return not paused and not halted
 
     def _monitor(self) -> _Monitor:
         return _Monitor(self.address, self.timeout, self.name, self.script, self.setup)
+
+
+_HALT = 'python "for c in self.Machine.SystemBus.GetCPUs(): c.IsHalted = {}"'  # Renode's reset keeps it
+
+
+def _restart(mon: _Monitor, *, halted: bool = False) -> None:
+    """Reset the machine and run it, with its CPUs halted or not."""
+    mon.run("machine Reset")
+    mon.run(_HALT.format(halted))
+    mon.run("machine Start")
+    _settle(mon)
+
+
+def _settle(mon: _Monitor) -> None:
+    """Run the emulation while a CPU in it runs, else pause it. No machine's time runs before the
+    emulation starts (a new Renode); and with every CPU halted, its virtual time runs ahead of the
+    host's (11 s in 3 s), to stand still after the next power on until the host has caught up."""
+    halted = 'python "print all(c.IsHalted for m in emulationManager.CurrentEmulation.Machines for c in m.SystemBus.GetCPUs())"'
+    idle = mon.run(halted) == "True"
+    started = mon.run('python "print emulationManager.CurrentEmulation.IsStarted"') == "True"
+    if idle and started:
+        mon.run("pause")
+    elif not idle and not started:
+        mon.run("start")
 
 
 def _region(config: dict[str, Any], name: str) -> tuple[int, int] | None:
@@ -550,6 +580,7 @@ class _Monitor:
                 f"'{self.machine}'",
                 hint="name the machine the setup creates (mach create \"...\") in the profile's 'machine'",
             )
+        self.run(_HALT.format(True))  # off until flashed or powered on, should another target start Renode
 
     def __exit__(self, *exc: object) -> None:
         try:
