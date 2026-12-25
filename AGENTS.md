@@ -48,7 +48,8 @@ submodules (embedded-debugger-mcp, a fork); nothing here imports them. Rules (en
 - Implementations are registered through entry points in `pyproject.toml`
   (`embedmcp.backends`, `.transports`, `.protocols`, `.api_providers`, `.updaters`) and declare
   their metadata as class attributes (`PROVIDES`, `HOSTS`, `REQUIRES_EXE`, ...), not via core
-  imports. Optional `check_available(ctx, config) -> str | None` returns a reason when unusable.
+  imports. Optional `check_available(ctx, config) -> str | None` returns a reason when unusable;
+  optional `check_present` the same for the instrument itself (bench status, decision 0007).
 - Front-end-facing operations return `core.results.Result`; failures raise subclasses of
   `core.errors.EmbedMCPError` with a stable `code`.
 - Front ends contain no logic; add behaviour to the core (`core/lab.py`) and expose it.

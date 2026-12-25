@@ -53,9 +53,9 @@ from embedmcp.core.journal_export import to_pytest
 from embedmcp.core.leases import LeaseManager, default_state_dir
 from embedmcp.core.progress import HEARTBEAT_S, Progress, heartbeat
 from embedmcp.core.progress import report as report_progress
-from embedmcp.core.resources import probe_resource, wait_until_present
+from embedmcp.core.resources import open_switch, probe_resource, wait_until_present
 from embedmcp.core.results import Artifact, Result
-from embedmcp.core.runtime import TargetRuntime
+from embedmcp.core.runtime import OnDemand, TargetRuntime
 from embedmcp.core.schema import check_result, coerce, validate_args
 from embedmcp.core.signals import (
     QUANTITIES,
@@ -109,6 +109,8 @@ def _target_op(fn: Callable[..., Result]) -> Callable[..., Result]:
         depth = getattr(self._local, "depth", 0)
         started = time.monotonic()
         self._local.depth = depth + 1
+        if depth == 0:
+            self._local.notes = []  # what an operation did on its own, e.g. switch an analyzer on
         try:
             with self._activity(name):
                 try:
@@ -117,6 +119,8 @@ def _target_op(fn: Callable[..., Result]) -> Callable[..., Result]:
                     result = Result.failure(err)
         finally:
             self._local.depth = depth
+        if depth == 0 and self._local.notes:
+            result.warnings = self._local.notes + result.warnings
         if depth == 0:
             bound = signature.bind(self, name, *args, **kwargs)
             bound.apply_defaults()
@@ -252,7 +256,9 @@ class Lab:
             if profile is None:
                 raise ConfigError(f"unknown bench '{b}'", available=sorted(self.profiles.benches))
             statuses = [
-                probe_resource(n, r, self.registry, self.ctx) for n, r in profile.resources.items()
+                probe_resource(n, r, self.registry, self.ctx,
+                               outlet=profile.resources.get(r.power.switch) if r.power else None)
+                for n, r in profile.resources.items()
             ]
             out[b] = {s.name: s.to_dict() for s in statuses}
             for s in statuses:
@@ -831,6 +837,8 @@ class Lab:
         base = rt.target.profile.capabilities.get(base_kind)
         if base is None or base.via:
             raise ConfigError(f"{rt.target.name}: capability '{kind}' has an invalid via '{spec.via}'")
+        if base.resource:
+            self._power_on_demand(rt, base.resource)
         sel = self._select_capability(rt.target, base_kind)
         if sel.implementation is None:
             raise NoDriverAvailable(base_kind, sel.rejections)
@@ -841,6 +849,43 @@ class Lab:
         capability = session.capability(kind)
         rt.opened[kind] = capability
         return capability
+
+    def _power_on_demand(self, rt: TargetRuntime, ref: str) -> None:
+        """Switch on the outlet of a bench resource powered on demand (decision 0007), unless this
+        runtime did already, and wait until the resource is present; it goes off again after its
+        ``idle_off`` without use, or when the lease ends."""
+        name, res = rt.target.resource(ref)
+        if res is None or res.power is None or name in rt.on_demand:
+            return
+        power = res.power
+        outlet = rt.target.bench.resources[power.switch]
+        session, switch = open_switch(power.switch, outlet, self.registry, self.ctx)
+        started = time.monotonic()
+        try:
+            was_on = switch.state() is True
+            if not was_on:
+                switch.set(True)
+            back = wait_until_present({name: res}, self.registry, self.ctx, power.timeout)[name]
+        except BaseException:
+            session.close()
+            raise
+        if back["after_s"] is None:
+            try:
+                if not was_on:
+                    switch.set(False)
+            finally:
+                session.close()
+            raise ResourceUnavailable(
+                f"{name}: switched on at {power.switch}, but not present within {power.timeout:g} s: {back['detail']}",
+                resource=name, outlet=power.switch,
+                hint="check the outlet and the instrument; bench_status shows what is missing",
+            )
+        rt.on_demand[name] = OnDemand(power.switch, session, switch, power.idle_off, time.monotonic())
+        if not was_on:
+            notes = getattr(self._local, "notes", None)
+            if notes is not None:
+                notes.append(f"{name}: switched on at {power.switch}, present after {time.monotonic() - started:.1f} s")
+        self._start_reaper()
 
     def _mark_console(self, rt: TargetRuntime) -> list[str]:
         """Remember where console output starts before an action that triggers output.
@@ -1545,25 +1590,39 @@ class Lab:
             with self._lock:
                 self._busy[name] -= 1
                 self._last_used[name] = time.monotonic()
+                if name in self._runtimes:
+                    self._runtimes[name].used_on_demand(self._last_used[name])
 
     def _start_reaper(self) -> None:
-        if self.lease_idle_s is None or self._reaper is not None:
-            return
-        self._reaper = threading.Thread(target=self._reap, daemon=True, name="lease-reaper")
-        self._reaper.start()
+        with self._lock:
+            powered = any(rt.on_demand for rt in self._runtimes.values())
+            if self._reaper is not None or (self.lease_idle_s is None and not powered):
+                return
+            self._reaper = threading.Thread(target=self._reap, daemon=True, name="lease-reaper")
+            self._reaper.start()
+
+    def _reap_interval(self) -> float:
+        waits = [self.lease_idle_s] if self.lease_idle_s is not None else []
+        waits += [e.idle_off for rt in self._runtimes.values() for e in rt.on_demand.values() if e.idle_off]
+        return max(0.05, min([1.0] + [w / 4 for w in waits]))
 
     def _reap(self) -> None:
-        """Release leases of targets that had no operation for ``lease_idle_s``; not of one in
-        direct debug mode, which another debugger uses without operations here."""
-        assert self.lease_idle_s is not None
-        while not self._closed.wait(min(1.0, self.lease_idle_s / 4)):
+        """Switch off what was powered on demand and not used for its ``idle_off``, and release
+        leases of targets that had no operation for ``lease_idle_s``; not of one in direct debug
+        mode, which another debugger uses without operations here."""
+        while not self._closed.wait(self._reap_interval()):
             now = time.monotonic()
             with self._lock:
                 for name in list(self._runtimes):
+                    rt = self._runtimes[name]
+                    if self._busy.get(name, 0):
+                        continue
+                    for resource in rt.idle_on_demand(now):
+                        rt.power_off(resource)
                     idle = now - self._last_used.get(name, now)
-                    if self._runtimes[name].debug_mode == "direct":
+                    if rt.debug_mode == "direct" or self.lease_idle_s is None:
                         continue  # another debugger works on it, outside EmbeddedMCP
-                    if self._busy.get(name, 0) == 0 and idle >= self.lease_idle_s:
+                    if idle >= self.lease_idle_s:
                         self._runtimes.pop(name).close()
 
     def _lease_info(self, name: str) -> dict[str, Any] | None:

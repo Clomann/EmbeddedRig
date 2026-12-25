@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Collection
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -14,14 +16,28 @@ from embedmcp.core.target import Target
 
 def lease_keys(target: Target) -> list[str]:
     """The target itself plus every bench resource its capabilities and interfaces use, those
-    that lose power with it, and those of its GDB servers."""
+    that lose power with it, those of its GDB servers, and the outlets of those powered on
+    demand."""
     refs = [c.resource for c in target.profile.capabilities.values() if c.resource]
     refs += [r for c in target.profile.capabilities.values() for r in c.powers]
     refs += [i.resource for i in target.profile.interfaces.values() if i.resource]
     gdb = target.profile.gdb
     refs += [s.resource for s in ([gdb] if isinstance(gdb, GdbSpec) else list((gdb or {}).values()))]
-    names = sorted({target.resource(r)[0] for r in refs})
+    names = {target.resource(r)[0] for r in refs}
+    names |= {res.power.switch for n in names if (res := target.resource(n)[1]) is not None and res.power}
+    names = sorted(names)
     return [f"target:{target.name}"] + [f"resource:{target.profile.bench}/{n}" for n in names]
+
+
+@dataclass
+class OnDemand:
+    """A bench resource this runtime switched on, or found on, and switches off (decision 0007)."""
+
+    outlet: str
+    session: Any  # the outlet's backend session
+    switch: Any  # its PowerSwitch
+    idle_off: float | None
+    last_used: float
 
 
 class TargetRuntime:
@@ -38,11 +54,38 @@ class TargetRuntime:
         self.event_end: dict[str, int] = {}  # interface -> cursor after the last device_events
         self.raw_end: dict[str, int] = {}  # interface -> cursor after the last iface_receive
         self.debug_mode = "managed"  # or "direct": the GDB servers are another debugger's (core.debug)
+        self.on_demand: dict[str, OnDemand] = {}  # bench resource -> its switched outlet
 
     def close(self) -> list[str]:
-        """Close every session, then release the lease; return close errors."""
-        errors = self.sessions.close_all()
+        """Switch off what this runtime switched on, close every session, then release the
+        lease; return close errors."""
+        errors = [e for name in list(self.on_demand) for e in self.power_off(name)]
+        errors += self.sessions.close_all()
         self.lease.release()
+        return errors
+
+    def used_on_demand(self, now: float | None = None) -> None:
+        """An operation used the target: its resources powered on demand count as used now."""
+        for entry in self.on_demand.values():
+            entry.last_used = time.monotonic() if now is None else now
+
+    def idle_on_demand(self, now: float) -> list[str]:
+        """The resources powered on demand that were not used for their ``idle_off``."""
+        return [n for n, e in self.on_demand.items() if e.idle_off is not None and now - e.last_used >= e.idle_off]
+
+    def power_off(self, name: str) -> list[str]:
+        """Close the sessions on a resource powered on demand and switch its outlet off;
+        return errors."""
+        entry = self.on_demand.pop(name)
+        errors = self.close_sessions_on({name})
+        try:
+            entry.switch.set(False)
+        except Exception as exc:  # noqa: BLE001 - reported, the other outlets still go off
+            errors.append(f"switching {name} off at {entry.outlet}: {exc}")
+        try:
+            entry.session.close()
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{entry.outlet}: {exc}")
         return errors
 
     def close_sessions_on(self, resources: Collection[str]) -> list[str]:
@@ -73,4 +116,7 @@ class TargetRuntime:
         return errors
 
     def info(self) -> dict[str, Any]:
-        return {**self.lease.info(), "held_here": True}
+        now = time.monotonic()
+        powered = {n: {"outlet": e.outlet, "idle_s": round(now - e.last_used, 1), "idle_off_s": e.idle_off}
+                   for n, e in self.on_demand.items()}
+        return {**self.lease.info(), "held_here": True, **({"powered_on_demand": powered} if powered else {})}

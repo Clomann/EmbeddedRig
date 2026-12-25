@@ -95,7 +95,7 @@ class SaleaeBackend(Backend, LogicAnalyzer):
     @classmethod
     def check_present(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
         """Whether the analyzer itself is there: the automation server lists it (``device_id``,
-        else any real one), not only answers."""
+        else any real one), not only answers: e.g. after its outlet is switched on (decision 0007)."""
         reason = cls.check_available(ctx, config)
         if reason:
             return reason

@@ -19,17 +19,46 @@ class _WithParams(BaseModel):
         return dict(self.model_extra or {})
 
 
+class OnDemandPower(BaseModel):
+    """An instrument the bench switches on only while it is used (decision 0007). ``switch``
+    names the ``power_switch`` resource of its outlet, on the same bench; ``idle_off`` how long,
+    in seconds, it stays on after it was last used (``None``: until the lease that switched it
+    on ends); ``timeout`` how long to wait, once it is switched on, until it is present."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    switch: str
+    idle_off: float | None = Field(default=300.0, gt=0)
+    timeout: float = Field(default=30.0, gt=0)
+
+
 class Resource(_WithParams):
-    """A physical thing on the bench (probe, serial port, instrument, network endpoint)."""
+    """A physical thing on the bench (probe, serial port, instrument, network endpoint);
+    ``power`` if the bench switches it on only while it is used."""
 
     type: str
     backend: str | None = None
+    power: OnDemandPower | None = None
 
 
 class BenchProfile(BaseModel):
     bench: str
     description: str = ""
     resources: dict[str, Resource] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check_outlets(self) -> BenchProfile:
+        for name, res in self.resources.items():
+            if res.power is None:
+                continue
+            outlet = self.resources.get(res.power.switch)
+            if outlet is None or outlet.type != "power_switch":
+                raise ValueError(
+                    f"resource '{name}': power.switch '{res.power.switch}' is not a power_switch resource of this bench"
+                )
+            if outlet.power is not None:
+                raise ValueError(f"resource '{name}': its outlet '{res.power.switch}' can't be powered on demand itself")
+        return self
 
 
 class BoardProfile(_WithParams):

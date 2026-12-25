@@ -9,10 +9,12 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from embedmcp.core.config.models import Resource
+from embedmcp.core.errors import ConfigError, EmbedMCPError, ResourceUnavailable
 from embedmcp.core.factory.registry import Registry
 from embedmcp.core.host import HostContext, serial_path_problem
 
 OK, UNAVAILABLE, UNRESOLVED, UNKNOWN = "ok", "unavailable", "unresolved", "unknown"
+OFF = "off"  # powered on demand (decision 0007) and switched off: it is switched on when used
 
 
 @dataclass(frozen=True)
@@ -26,9 +28,49 @@ class ResourceStatus:
         return asdict(self)
 
 
+def open_switch(name: str, outlet: Resource, registry: Registry, ctx: HostContext) -> tuple[Any, Any]:
+    """The backend session and the power switch of the ``power_switch`` resource ``name``; the
+    caller closes the session."""
+    impl = registry.get("backends", outlet.backend) if outlet.backend else None
+    if impl is None or "power" not in getattr(impl.cls, "PROVIDES", ()):
+        raise ConfigError(f"power switch '{name}': no installed backend '{outlet.backend}' that switches power")
+    config = {"resource": outlet.model_dump(), "board": None}
+    check = getattr(impl.cls, "check_available", None)
+    reason = check(ctx, config) if check else None
+    if reason:
+        raise ResourceUnavailable(f"power switch '{name}': {reason}", resource=name)
+    session = impl.cls(config, ctx)
+    return session, session.capability("power")
+
+
+def outlet_state(name: str, outlet: Resource, registry: Registry, ctx: HostContext) -> bool | None:
+    """Whether the outlet is on, ``None`` when its switch can't tell or can't be reached."""
+    try:
+        session, switch = open_switch(name, outlet, registry, ctx)
+    except EmbedMCPError:
+        return None
+    try:
+        return switch.state()
+    except EmbedMCPError:
+        return None
+    finally:
+        session.close()
+
+
 def probe_resource(
-    name: str, res: Resource, registry: Registry, ctx: HostContext, timeout: float = 0.3
+    name: str,
+    res: Resource,
+    registry: Registry,
+    ctx: HostContext,
+    timeout: float = 0.3,
+    *,
+    outlet: Resource | None = None,
 ) -> ResourceStatus:
+    """Whether the resource is present. ``outlet``: the power switch of a resource powered on
+    demand; while it is off, the resource is ``off`` and isn't checked. A backend's
+    ``check_present`` (the instrument itself, e.g. an analyzer its server lists) is used where it
+    has one, else its ``check_available``."""
+
     def status(s: str, detail: str = "") -> ResourceStatus:
         return ResourceStatus(name, res.type, s, detail)
 
@@ -36,6 +78,8 @@ def probe_resource(
     unresolved = sorted({v for v in _strings(params) if "${" in v})
     if unresolved:
         return status(UNRESOLVED, f"unset environment variable in {', '.join(unresolved)}")
+    if res.power is not None and outlet is not None and outlet_state(res.power.switch, outlet, registry, ctx) is False:
+        return status(OFF, f"its outlet {res.power.switch} is off; it is switched on when used")
 
     if res.type == "serial_port":
         if "path" in params:

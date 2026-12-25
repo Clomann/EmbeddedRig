@@ -4,7 +4,7 @@ import textwrap
 import pytest
 
 from embedmcp.core.config import load_profiles
-from embedmcp.core.config.models import CapabilitySpec, TargetProfile
+from embedmcp.core.config.models import BenchProfile, CapabilitySpec, TargetProfile
 from embedmcp.core.factory import Registry
 from embedmcp.device.api.providers.yaml_provider import YamlApiProvider
 
@@ -111,3 +111,19 @@ def test_via_cannot_be_combined_with_driver():
 def test_target_requires_board_and_bench():
     with pytest.raises(ValueError):
         TargetProfile.model_validate({"target": "t"})
+
+
+def test_an_instrument_powered_on_demand_names_a_power_switch_of_its_bench():
+    la = {"type": "logic_analyzer", "power": {"switch": "la-power"}}
+    switch = {"type": "power_switch", "backend": "command"}
+    bench = BenchProfile(bench="b", resources={"la": la, "la-power": switch})
+    assert bench.resources["la"].power.idle_off == 300.0
+    with pytest.raises(ValueError, match="is not a power_switch resource of this bench"):
+        BenchProfile(bench="b", resources={"la": la, "la-power": {"type": "serial_port"}})
+    with pytest.raises(ValueError, match="is not a power_switch resource"):
+        BenchProfile(bench="b", resources={"la": la})
+    with pytest.raises(ValueError, match="can't be powered on demand itself"):
+        BenchProfile(bench="b", resources={"la": la, "la-power": {**switch, "power": {"switch": "la"}}})
+    with pytest.raises(ValueError, match="greater than 0"):
+        BenchProfile(bench="b", resources={"la": {**la, "power": {"switch": "la-power", "idle_off": 0}},
+                                           "la-power": switch})
