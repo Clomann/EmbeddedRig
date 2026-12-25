@@ -16,6 +16,8 @@ import pytest
 import yaml
 from helpers import REPO_PROFILES
 
+from embedmcp.core.lab import Lab
+
 SIMULATED_LOGIC_8 = "F4243"
 
 
@@ -58,6 +60,22 @@ def profiles(request, tmp_path):
                 "device_id": SIMULATED_LOGIC_8, "export_dir": str(tmp_path / "exports")}))
         edit(root / "targets" / "dummy-device.yaml", lambda d: d["capabilities"]["logic"].update(driver="saleae"))
     return root
+
+
+def test_an_analyzer_logic_2_doesnt_list(saleae_port, env, tmp_path):
+    """Bench status checks the analyzer itself, not only the automation server: one that Logic 2
+    doesn't list (unplugged, or its hub port switched off) is unavailable."""
+    root = tmp_path / "profiles"
+    shutil.copytree(REPO_PROFILES, root)
+    edit(root / "benches" / "dummy.yaml", lambda d: d["resources"].update(
+        la={"type": "logic_analyzer", "backend": "saleae", "host": "127.0.0.1", "port": saleae_port,
+            "device_id": "0123456789ABCDEF"}))
+    lab = Lab(root, env=env, state_dir=tmp_path / "state")
+    try:
+        la = lab.bench_status("dummy").data["benches"]["dummy"]["la"]
+        assert la["status"] == "unavailable" and "0123456789ABCDEF is not connected to Logic 2" in la["detail"], la
+    finally:
+        lab.close()
 
 
 def edit(path: Path, change) -> None:

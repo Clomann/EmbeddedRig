@@ -61,7 +61,8 @@ def probe_resource(
         impl = registry.get("backends", res.backend)
         if impl is None:
             return status(UNKNOWN, f"backend '{res.backend}' not installed")
-        check = getattr(impl.cls, "check_available", None)
+        # the instrument itself where the backend can tell (check_present), else its tool or server
+        check = getattr(impl.cls, "check_present", None) or getattr(impl.cls, "check_available", None)
         reason = check(ctx, {"resource": res.model_dump()}) if check else None
         return status(UNAVAILABLE, reason) if reason else status(OK, f"backend '{res.backend}' available")
 

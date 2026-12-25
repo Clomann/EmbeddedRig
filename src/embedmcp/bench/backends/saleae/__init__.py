@@ -92,6 +92,32 @@ class SaleaeBackend(Backend, LogicAnalyzer):
         except OSError as exc:
             return _ui_open(config) or f"no Logic 2 automation server at {host}:{port}: {exc.strerror or exc}"
 
+    @classmethod
+    def check_present(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
+        """Whether the analyzer itself is there: the automation server lists it (``device_id``,
+        else any real one), not only answers."""
+        reason = cls.check_available(ctx, config)
+        if reason:
+            return reason
+        from saleae import automation as a
+
+        host, port = _address(config)
+        wanted = (config.get("resource") or {}).get("device_id")
+        try:
+            manager = a.Manager.connect(address=host, port=port, connect_timeout_seconds=3.0)
+        except Exception as exc:  # noqa: BLE001 - any failure means: not there yet
+            return f"no Logic 2 automation server at {host}:{port}: {exc}"
+        try:
+            devices = manager.get_devices(include_simulation_devices=bool(wanted))
+        except Exception as exc:  # noqa: BLE001
+            return f"Logic 2 at {host}:{port} lists no devices: {exc}"
+        finally:
+            manager.close()
+        ids = [d.device_id for d in devices if wanted or not d.is_simulation]
+        if wanted:
+            return None if str(wanted) in ids else f"analyzer {wanted} is not connected to Logic 2 at {host}:{port}"
+        return None if ids else f"no analyzer connected to Logic 2 at {host}:{port}"
+
     # -- LogicAnalyzer -----------------------------------------------------------------
     def capture(
         self,
