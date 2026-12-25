@@ -13,6 +13,9 @@ import pytest
 import yaml
 from helpers import REPO_PROFILES
 
+from embedmcp.simulators.dummy_device.fake_tools import ToolError
+from embedmcp.simulators.dummy_device.openocd_server import OpenOcdServer
+
 FLASHERS = {
     "dummy": {"driver": "dummy", "resource": "probe"},
     "probe-rs": {"driver": "probe-rs", "resource": "probe"},
@@ -30,8 +33,20 @@ def fake_tools(sim, tmp_path, monkeypatch):
     return bindir
 
 
+@pytest.fixture
+def ocd_without_target():
+    """A running OpenOCD whose probe doesn't reach the target, as after a power cut."""
+    def probe(cmd, **args):
+        raise ToolError("Fail reading CTRL/STAT register. Force reconnect")
+
+    server = OpenOcdServer(probe)
+    server.start()
+    yield server
+    server.close()
+
+
 @pytest.fixture(params=sorted(FLASHERS))
-def profiles(request, tmp_path, fake_tools):
+def profiles(request, tmp_path, fake_tools, ocd_without_target):
     """The repo profiles with the dummy target's flash capability set to one flasher."""
     root = tmp_path / "profiles"
     shutil.copytree(REPO_PROFILES, root)
@@ -42,6 +57,7 @@ def profiles(request, tmp_path, fake_tools):
     bench = root / "benches" / "dummy.yaml"
     data = yaml.safe_load(bench.read_text())
     data["resources"]["ocd"] = OCD_RESOURCE
+    data["resources"]["ocd-no-target"] = {**OCD_RESOURCE, "port": ocd_without_target.port}
     bench.write_text(yaml.safe_dump(data))
     return root
 
@@ -109,10 +125,15 @@ def test_tool_errors_and_missing_tools(mcp, profiles, fake_tools, monkeypatch):
 
 @pytest.mark.parametrize("profiles", ["openocd-server"], indirect=True)
 def test_running_openocd(mcp, profiles, sim, monkeypatch):
-    """A running OpenOCD needs no executable, keeps running, and refuses while GDB is attached."""
+    """A running OpenOCD needs no executable, keeps running, and refuses while GDB is attached;
+    bench status tells one that reaches the target from one whose probe doesn't."""
     monkeypatch.setenv("PATH", os.defpath)
     assert mcp("target_describe", target="dummy-device")["data"]["capabilities"]["flash"]["selected"] == "openocd"
-    assert mcp("bench_status", bench="dummy")["data"]["benches"]["dummy"]["ocd"]["status"] == "ok"
+    status = mcp("bench_status", bench="dummy")["data"]["benches"]["dummy"]
+    assert status["ocd"]["status"] == "ok"
+    assert status["ocd-no-target"]["status"] == "unavailable"
+    assert status["ocd-no-target"]["detail"].endswith(
+        "answers, but doesn't reach the target through its probe: Fail reading CTRL/STAT register. Force reconnect")
     assert mcp("ensure_state", target="dummy-device", state="app")["ok"]
     assert mcp("reset", target="dummy-device", kind="halt")["ok"]
     assert sim.device.info()["state"] == "halted"

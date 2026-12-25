@@ -28,6 +28,9 @@ Profile parameters::
 
 Reset kinds map to ``reset run`` (hard, soft) and ``reset halt``.
 
+Bench status asks a running OpenOCD to ``poll`` the target (``check_present``): its Tcl port
+keeps answering when the probe is gone, unplugged or with its power cut.
+
 A running OpenOCD is shared with debuggers. If its config keeps the global
 ``bench_gdb_attached`` at 1 while GDB is attached, every operation fails with ``target_busy``
 instead of disturbing the debug session::
@@ -47,7 +50,13 @@ from pathlib import Path
 from typing import Any, ClassVar, Self
 
 from embedmcp.bench.backends.cli_tool import CliToolBackend, Template, render
-from embedmcp.core.errors import NotSupported, OperationTimeout, ResourceUnavailable, TargetBusy
+from embedmcp.core.errors import (
+    EmbedMCPError,
+    NotSupported,
+    OperationTimeout,
+    ResourceUnavailable,
+    TargetBusy,
+)
 from embedmcp.core.host import HostContext
 
 TCL_PORT = 6666
@@ -114,6 +123,25 @@ class OpenOcdBackend(CliToolBackend):
                 return None
         except OSError as exc:
             return f"OpenOCD not reachable at {address[0]}:{address[1]} ({exc.strerror or exc})"
+
+    @classmethod
+    def check_present(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
+        """For a running OpenOCD, whether it reaches the target through its probe: its Tcl port
+        answers even when the probe is gone (unplugged, its power cut). ``poll`` reads the
+        target's debug status and fails then ("Fail reading CTRL/STAT register")."""
+        reason = cls.check_available(ctx, config)
+        address = tcl_address(config)
+        if reason or address is None:
+            return reason
+        try:
+            with _TclClient(address, timeout=5) as ocd:
+                ok, text = ocd.run("poll")
+        except EmbedMCPError as exc:
+            return str(exc)
+        if ok:
+            return None
+        first = next((line for line in text.splitlines() if line.strip()), "poll failed")
+        return f"OpenOCD at {address[0]}:{address[1]} answers, but doesn't reach the target through its probe: {first}"
 
     @classmethod
     def _variables(cls, config: dict[str, Any]) -> dict[str, Any]:

@@ -197,6 +197,7 @@ class FakeOpenOcd:
             "halt": lambda w: (self._need_init(), self.probe("halt")),
             "resume": lambda w: (self._need_init(), self.probe("resume")),
             "flash": self._flash,
+            "poll": self._poll,
         }
 
     def run(self, words: list[str]) -> None:
@@ -256,6 +257,13 @@ class FakeOpenOcd:
         if mode not in kinds:
             raise ToolError(f"reset: unknown mode '{mode}'")
         self.probe("reset", kind=kinds[mode])
+
+    def _poll(self, words: list[str]) -> None:
+        if words:  # poll on|off: background polling
+            return
+        self._need_init()
+        self.probe("info")  # fails like OpenOCD's poll when the probe doesn't reach the target
+        self.log("background polling: on")
 
     def _flash(self, words: list[str]) -> None:
         self._need_init()
