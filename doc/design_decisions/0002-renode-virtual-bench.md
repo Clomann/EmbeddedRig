@@ -323,13 +323,19 @@ passed in all 36 runs (23 on the Mac, 13 on Linux). Seen on the way:
   `test_firmware_and_shell_module_share_one_renode` cuts the shell's power while the firmware
   answers REST and resets. The Renode tests (now 9) took 126–128 s, 115–129 s on the commit
   before, the power cuts during the update included.
+- **The first REST request** (`ebd40d9`, `b573d20`). On about 1 of 12 fresh machines the
+  update's first request timed out (reported as `prepare`). The firmware prints its banner when
+  it tells Zephyr's HTTP server to start, not once the server listens, and the REST interface
+  has no retries on purpose, as one after the 3 s timeout could miss a restart. `device_wait`
+  repeats a call until the device answers; the target's `app` state and the tests' fixture
+  wait for `get_status` over REST after the banner. On the Mac it answered at the first try,
+  0.03–0.08 s after the banner (3 of 3), and the firmware's tests passed (7 of 7). Better still
+  in the firmware: the banner once the server listens.
 - **Still open.** A B release of the firmware: A to B in Renode runs on a local build only
-  (`DUMMY_FIRMWARE_UPDATE`). The first REST request on a new machine still times out at times
-  (about 1 of 12 fresh machines, in `prepare`): the REST interface has no retries on purpose, as
-  one after the 3 s timeout could miss a restart, so it needs a readiness wait in the core. A
-  serial reply in pieces: `iface_receive` returns with what has arrived, and reading up to a
-  pattern would change every front end. On a Renode that had run `test_renode.py` before, its
-  GDB check read bytes left from the last GDB connection; on a fresh Renode it passes.
+  (`DUMMY_FIRMWARE_UPDATE`). A serial reply in pieces: `iface_receive` returns with what has
+  arrived, and reading up to a pattern would change every front end. On a Renode that had run
+  `test_renode.py` before, its GDB check read bytes left from the last GDB connection; on a fresh
+  Renode it passes.
 
 ## Next step
 

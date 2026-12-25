@@ -534,16 +534,17 @@ tests/
   during the update (decision 0002 `2f30b4c`): cut during the upload, the old version boots with
   a clean update state `92daae5`; cut while MCUboot copies, the next boot copies again and the
   new version comes up `8093d40`. Stage 3 gate measured on the Mac and the Linux bench (decision
-  0002 `09d363b`): boots, resets and REST calls are fast enough (under 1 s, 10–34 ms), updates
-  are not (7–15 s against 0.5 s); moving every scenario would take the suite from about 2 to 4–9
+  0002 `09d363b`): boots, resets and REST calls are fast enough (under 1 s, 10–34 ms), updates are
+  not (7–15 s against 0.5 s); moving every scenario would take the suite from about 2 to 4–9
   minutes. Since then (decision 0002): one monitor connection per Renode, a describe in 2 ms
   instead of 1 s on Linux `3dc6abe`; `matches` and `erase` in the `renode` backend `672d876`; the
   updater sees a restart quicker than its poll, so an image MCUboot rejects fails in seconds, not
   120 s `90095f6`, with a warning when an update can't be told from a rejected image `e1fcf5f`; a
-  power cut on one target in a shared Renode leaves the others running `80a5fd4`. The decision is
-  open; before it: a B release. On the way: the simulator stops 1.5 s faster per test `0902b34`,
-  a lease read in `describe_target` that lost the race against an idle release on Linux
-  `497987e`.
+  power cut on one target in a shared Renode leaves the others running `80a5fd4`; the first REST
+  request waits until the firmware's HTTP server answers `b573d20`, through `device_wait`
+  `ebd40d9`. The decision is open; before it: a B release. On the way: the simulator stops 1.5 s
+  faster per test `0902b34`, a lease read in `describe_target` that lost the race against an idle
+  release on Linux `497987e`.
 - Beyond the milestones: shared operation journal `946bfc9` (export in M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.
