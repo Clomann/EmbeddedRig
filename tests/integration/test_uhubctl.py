@@ -40,7 +40,8 @@ def profiles(tmp_path, hub):
     wrapper.chmod(0o755)
     bench_path = root / "benches" / "dummy.yaml"
     bench = yaml.safe_load(bench_path.read_text())
-    outlets = {**OUTLETS, "host-hub-port": {"location": "1-1", "port": 2, "exe": str(wrapper)}}
+    outlets = {**OUTLETS, "host-hub-port": {"location": "1-1", "port": 2, "exe": str(wrapper)},
+               "no-host": {"location": "1-1", "port": 2, "exe": str(wrapper.parent / "missing")}}
     for name, address in outlets.items():
         bench["resources"][name] = {"type": "power_switch", "backend": "uhubctl", **address}
         doc = {"target": name, "board": "dummy-board", "bench": "dummy", "capabilities": {"power": {"resource": name}}}
@@ -86,5 +87,6 @@ def test_power_through_a_managed_usb_hub(lab, hub, monkeypatch):
     assert power["selected"] is None and "executable 'uhubctl' not found" in power["rejected"][0]["reason"]
     status = lab.bench_status("dummy").data["benches"]["dummy"]
     assert (status["hub-port"]["status"], status["host-hub-port"]["status"]) == ("unavailable", "ok")
+    assert status["no-host"]["detail"].endswith("missing' not found, or not executable")
     on_host = lab.power("host-hub-port", "off")
     assert on_host.ok and on_host.data["state"] == "off" and _off(hub) == {"1-1": [2], "2-1": [2]}

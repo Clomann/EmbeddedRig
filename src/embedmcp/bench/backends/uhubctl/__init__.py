@@ -81,6 +81,8 @@ class UhubctlBackend(Backend, PowerSwitch):
         params = _params(config)
         exe = str(params.get("exe") or EXE)
         if ctx.which(exe) is None:
+            if "/" in exe:
+                return f"executable '{exe}' not found, or not executable"
             return f"executable '{exe}' not found on PATH (or set 'exe' to its path)"
         return _missing(params)
 
