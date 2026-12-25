@@ -33,7 +33,7 @@ capabilities:
       # 1 to clear), as the reset does on the chip.
       - sysbus AddWatchpointHook 0x40029000 DoubleWord Write "(value & 1) and self.WriteDoubleWord(0x40029014, 0x1FFFF)"
   reset:   { via: flash }
-  power:   { via: flash }         # off pauses the machine; on clears its RAM and boots it
+  power:   { via: flash }         # off halts the machine's CPUs; on clears its RAM and boots it
   console: { driver: serial_console, resource: uart-con, eol: "\r\n" }
   debug:   { driver: embedded-debugger-mcp }
   update:                         # IAP over REST as on dummy-device; the image is MCUboot's

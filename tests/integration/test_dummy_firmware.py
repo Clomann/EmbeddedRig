@@ -416,8 +416,8 @@ def test_power_cut_during_the_upload(firmware_lab, update_image, version):
     upload, the old version boots with a clean update state, and the next update succeeds.
 
     Firmware only: the Python simulator has no power control, by design (faults come from
-    outside it). The cut is the target's own ``power`` (Renode pauses the machine; on, it boots
-    from its flash with the RAM cleared), once the device reports part of the image received.
+    outside it). The cut is the target's own ``power`` (Renode halts the machine's CPUs; on, it
+    boots from its flash with the RAM cleared), once the device reports part of the image received.
     """
     lab = firmware_lab
     assert lab.console_expect(FIRMWARE, r"dummy-device ready", 20).ok

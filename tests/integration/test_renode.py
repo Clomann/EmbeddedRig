@@ -128,7 +128,7 @@ def _ram(command: str) -> str:
 
 
 def test_power_off_and_on_over_renode(renode_lab, image):
-    """Off pauses the machine; on boots it again from its flash, without what was in RAM."""
+    """Off halts the machine's CPUs; on boots it again from its flash, without what was in RAM."""
     lab = renode_lab
     assert lab.flash(TARGET, image=str(image)).ok
     assert lab.describe_target(TARGET).data["capabilities"]["power"]["selected"] == "renode"

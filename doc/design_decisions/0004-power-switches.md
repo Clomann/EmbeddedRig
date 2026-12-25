@@ -59,7 +59,7 @@ normal step on a bench, and a profile that wants it gated can still leave the ca
 |---|---|---|---|
 | `command` | anything with a command line: home-made relay boards, a vendor's tool | shell commands from the resource (`on`, `off`) | optional `state` command: its output (on/off, 1/0, true/false) or its exit code (0/1) |
 | `uhubctl` | a port of a managed USB hub, through [uhubctl](https://github.com/mvp/uhubctl) | `-l LOCATION -p PORT -a on\|off`; `cycle` is uhubctl's own (`-a cycle -d OFF_TIME`) | parsed from uhubctl's port status lines: on when a half of the hub reports `power` |
-| `renode` | the simulated machine (`power: { via: flash }`) | off pauses the machine; on clears the board's RAM (`memory.ram`), resets the machine and starts it | what the session last did, else Renode's `machine IsPaused` |
+| `renode` | the simulated machine (`power: { via: flash }`) | off halts the machine's CPUs; on clears the board's RAM (`memory.ram`), resets the machine and lets its CPUs run | what the session last did, else whether Renode runs the machine and its CPUs |
 
 Later: smart plugs, such as a Hue plug through its bridge, as one more backend each, behind the
 same capability; nothing else changes. Until then a plug with a command line tool works
@@ -103,9 +103,10 @@ through `command`.
   operation's, so `power` goes through while `device_update` runs in another thread (an MCP
   client can do the same; tools run in worker threads). The journal records an operation when
   it ends, so its export lists the cut before the update it cut short.
-- **In a Renode shared by several targets, a cut stops them all** (decision 0002): Renode keeps
-  its machines in step, and a paused machine holds the others. Halting the machine's CPU instead
-  of pausing it could keep them running; not done.
+- **In a Renode shared by several targets, a cut leaves the others running** (decision 0002,
+  `80a5fd4`): Renode keeps its machines in step, and a paused machine would hold the others, so
+  off halts the machine's CPUs instead. While no CPU of the emulation runs, the emulation is
+  paused, else its virtual time runs ahead and a machine powered on later boots slowly.
 
 ## Testing
 
