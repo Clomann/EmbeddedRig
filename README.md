@@ -255,6 +255,27 @@ Decoding runs in EmbeddedRig on the samples, so it is the same with every analyz
 ([decision 0005](doc/design_decisions/0005-protocol-decoders-in-the-core.md)). The dummy
 device's PWM in `measure` mode (1 kHz, 50 %) reads as 'U' after 'U' at 2000 baud.
 
+A CAN bus is a bench resource with `backend: python-can` (`pip install 'embeddedrig[can]'`). `interface`,
+`channel` and any further key are [python-can's](https://python-can.readthedocs.io/en/stable/interfaces.html):
+
+```yaml
+# bench
+can0: { type: can_interface, backend: python-can, interface: socketcan, channel: can0 }
+# target, under capabilities
+can: { resource: can0 }
+```
+
+Frames are written as for `cansend`: `123#DEADBEEF`, `18DB33F1#0201` (29-bit identifier), `123#R` (remote),
+`123##1AABB` (CAN FD with bit rate switch). The bus listens from the first operation to the end of the
+lease, so `can_read` and `can_expect` see every frame
+([decision 0011](doc/design_decisions/0011-can-bus.md)). It hasn't been tried with a real adapter yet.
+
+```sh
+embeddedrig can TARGET send 7DF#020902 --expect '7E8#10??4902*'       # ?: any digit, *: any further data
+embeddedrig can TARGET send 100#01 101#02 --count 500 --interval 10   # one frame every 10 ms
+embeddedrig can TARGET read --duration 2 --match 7E8
+```
+
 ## Connect an MCP client
 
 `embeddedrig serve` is an MCP server on stdio and works with any MCP client. Most clients take a

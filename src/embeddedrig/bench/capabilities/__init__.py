@@ -4,6 +4,7 @@
 """
 
 from embeddedrig.bench.capabilities.build import BuildSystem
+from embeddedrig.bench.capabilities.can import CanBus
 from embeddedrig.bench.capabilities.console import Console
 from embeddedrig.bench.capabilities.debug import Debugger
 from embeddedrig.bench.capabilities.flash import Flasher
@@ -19,6 +20,7 @@ CAPABILITY_INTERFACES: dict[str, type] = {
     "reset": Resetter,
     "debug": Debugger,
     "console": Console,
+    "can": CanBus,
     "logic": LogicAnalyzer,
     "scope": Oscilloscope,
     "power": PowerSwitch,
@@ -29,6 +31,7 @@ CAPABILITY_INTERFACES: dict[str, type] = {
 __all__ = [
     "CAPABILITY_INTERFACES",
     "BuildSystem",
+    "CanBus",
     "Console",
     "Debugger",
     "Flasher",

@@ -35,7 +35,7 @@ installation next to our dependencies. Step 1 below was the first time we ran it
 | Oscilloscope | `PyVISADriver` opens the instrument; the commands per model stay ours | use it for the planned scope |
 | OpenOCD | `OpenOCDDriver` starts an OpenOCD per operation, with its GDB, telnet and Tcl ports off. It can't use one that is already running. | our driver, offered upstream |
 | Logic analyzer | sigrok, not Saleae's Logic 2 | our driver, offered upstream |
-| CAN | nothing | new driver on python-can, offered upstream |
+| CAN | nothing | ~~new driver on python-can, offered upstream~~ our own backend on python-can ([0011](0011-can-bus.md)) |
 | Debugger, Renode, build | nothing | stays ours |
 | Device API, updates, measurements | nothing | stays ours |
 
@@ -54,7 +54,7 @@ Source: [architecture-labgrid.drawio](../images/architecture-labgrid.drawio). Th
 - The serial console and network power switches use labgrid's drivers.
 - The planned oscilloscope and smart plug use labgrid's drivers from the start.
 - OpenOCD (a running server) and Saleae Logic 2 become labgrid drivers that we write from our
-  existing backends. CAN is a new one. All three live here first and are offered upstream.
+  existing backends. They live here first and are offered upstream.
 
 **What stays ours**
 
@@ -131,7 +131,7 @@ run on the old and the new one, and the old one is deleted only after the step h
 | **2. Power** | Network power switches through `NetworkPowerDriver` (planned was `ExternalPowerDriver`, see the results) | A scenario against a fake smart plug; a real plug once there is one |
 | **3. OpenOCD** | Our driver for a running OpenOCD; discussed upstream first | Flash scenarios pass; the real board is flashed through it |
 | **4. Saleae** | Our driver for Logic 2 | The A/B test of dummy and Saleae passes; a real capture |
-| **5. New drivers** | CAN; scope and smart plug once they are on the bench | A scenario per driver |
+| **5. New drivers** | CAN (built without labgrid, [0011](0011-can-bus.md)); scope and smart plug once they are on the bench | A scenario per driver |
 
 After step 1 we decide whether to go on (see [Stop or revisit when](#stop-or-revisit-when)).
 

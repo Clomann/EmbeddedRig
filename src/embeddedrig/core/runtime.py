@@ -50,6 +50,9 @@ class TargetRuntime:
         self.console_mark = 0  # output after the last action that triggers output
         self.expect_end = 0  # end of the last console_expect match
         self.read_end: int | None = None  # end of the last console_read
+        self.can_mark = 0  # CAN frames after the last action that may trigger some
+        self.can_expect_end = 0  # end of the last can_expect match
+        self.can_read_end: int | None = None  # end of the last can_read
         self.state: str | None = None  # state reached by ensure_state, until the next action
         self.event_end: dict[str, int] = {}  # interface -> cursor after the last device_events
         self.raw_end: dict[str, int] = {}  # interface -> cursor after the last iface_receive
@@ -110,6 +113,8 @@ class TargetRuntime:
             self.opened.pop(kind, None)
         if "console" in kinds:
             self.console_mark, self.expect_end, self.read_end = 0, 0, None
+        if "can" in kinds:
+            self.can_mark, self.can_expect_end, self.can_read_end = 0, 0, None
         for iface in ifaces:
             self.event_end.pop(iface, None)
             self.raw_end.pop(iface, None)

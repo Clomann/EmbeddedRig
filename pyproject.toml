@@ -23,12 +23,14 @@ http = ["httpx>=0.27", "zeroconf>=0.130"]
 saleae = ["logic2-automation>=2.4.51"]  # with the headless automation server
 scpi = ["pyvisa>=1.13", "pyvisa-py>=0.7"]
 labgrid = ["labgrid==26.1"]  # bench drivers from labgrid (decision 0008); updated on purpose
+can = ["python-can>=4.5"]
 panel = ["textual>=8.0"]
 pytest = ["pytest>=8.0"]  # bench suites through the plugin and test_run
 elf = ["pyelftools>=0.30"]  # ELF tools: symbols, source lines, memory use
 dev = [
     "pytest>=8.0", "pytest-xdist>=3.6", "import-linter>=2.0", "ruff>=0.5", "pyserial>=3.5", "textual>=8.0",
     "logic2-automation>=2.4.51", "pyelftools>=0.30", "labgrid==26.1",
+    "python-can>=4.5",
 ]
 
 [project.scripts]
@@ -51,6 +53,7 @@ probe-rs = "embeddedrig.bench.backends.probe_rs:ProbeRsBackend"
 openocd = "embeddedrig.bench.backends.openocd:OpenOcdBackend"
 saleae = "embeddedrig.bench.backends.saleae:SaleaeBackend"
 renode = "embeddedrig.bench.backends.renode:RenodeBackend"
+python-can = "embeddedrig.bench.backends.python_can:PythonCanBackend"
 labgrid = "embeddedrig.bench.backends.labgrid:LabgridBackend"
 uhubctl = "embeddedrig.bench.backends.uhubctl:UhubctlBackend"
 embedded-debugger-mcp = "embeddedrig.bench.backends.embedded_debugger_mcp:EmbeddedDebuggerMcpBackend"

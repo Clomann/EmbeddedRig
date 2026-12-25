@@ -62,6 +62,12 @@ managed hub, on a free port; the board's own port waits for the home lab deploy.
 smart plugs and power strips on the network with labgrid's drivers
 ([decision 0008](design_decisions/0008-labgrid-for-bench-drivers.md)); no real plug has been tried.
 
+## CAN
+
+A CAN bus is a capability like the console: `python-can` opens the adapter, a thread buffers every
+frame, and tools read with cursors
+([decision 0011](design_decisions/0011-can-bus.md)). No real adapter has been tried.
+
 ## Planned
 
 Dashed boxes, and what follows "planned:" in a box, are not built yet:
@@ -75,8 +81,7 @@ Dashed boxes, and what follows "planned:" in a box, are not built yet:
 [labgrid](https://github.com/labgrid-project/labgrid) becomes a library inside our process, below
 the capability interfaces ([decision 0008](design_decisions/0008-labgrid-for-bench-drivers.md)).
 Its drivers offer a serial console and network power switches (built), and later the oscilloscope.
-Our OpenOCD and Saleae backends become labgrid drivers if upstream wants them, and CAN is a new
-one. The front ends, the core with its leases, the device interfaces and the profiles don't
+Our OpenOCD and Saleae backends become labgrid drivers if upstream wants them. The front ends, the core with its leases, the device interfaces and the profiles don't
 change. This is the target, not what is built today:
 
 ![Target architecture with labgrid](images/architecture-labgrid.png)

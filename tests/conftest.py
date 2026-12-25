@@ -9,7 +9,7 @@ _OPTIONAL = {"hardware": "needs the real bench", "renode": "needs a running Reno
 # The fast gate (decision 0008): scenarios that go through the bench layer from the MCP tools, the
 # CLI or Lab down, so they stay the same while the backends below them change.
 _GATE = {
-    "test_build_flash_console", "test_cli_flow", "test_console", "test_debug", "test_ensure_state",
+    "test_build_flash_console", "test_can", "test_cli_flow", "test_console", "test_debug", "test_ensure_state",
     "test_flashers", "test_hold", "test_lease_idle", "test_leases", "test_logic_analyzers", "test_power",
     "test_power_on_demand", "test_pytest_plugin", "test_safety", "test_serial_url", "test_uhubctl",
 }

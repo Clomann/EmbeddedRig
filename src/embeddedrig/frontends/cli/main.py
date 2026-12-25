@@ -170,6 +170,22 @@ def _parser() -> argparse.ArgumentParser:
     expect.add_argument("--timeout", type=float, default=5.0)
     read = actions.add_parser("read", help="print what the console sends during a while")
     read.add_argument("--duration", type=float, default=1.0)
+
+    can = sub.add_parser("can", help="send, read or wait for frames on the target's CAN bus")
+    can.add_argument("target")
+    actions = can.add_subparsers(dest="action", required=True)
+    send = actions.add_parser("send", help="send frames, optionally wait for one")
+    send.add_argument("frames", nargs="+", metavar="FRAME", help="as for cansend: 123#DEADBEEF")
+    send.add_argument("--count", type=int, default=1, help="send them this many times")
+    send.add_argument("--interval", type=float, default=0.0, metavar="MS", help="time from one frame to the next")
+    send.add_argument("--expect", metavar="PATTERN", help="then wait for a frame, e.g. 7E8#0162*")
+    send.add_argument("--timeout", type=float, default=5.0)
+    expect = actions.add_parser("expect", help="wait for a frame")
+    expect.add_argument("pattern", help="7E8, 7E8#0162?? or 7E8#0162*")
+    expect.add_argument("--timeout", type=float, default=5.0)
+    read = actions.add_parser("read", help="print the frames received during a while")
+    read.add_argument("--duration", type=float, default=1.0)
+    read.add_argument("--match", action="append", metavar="PATTERN", help="only frames like this (repeatable)")
     return p
 
 
@@ -304,6 +320,8 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _then_expect(lab, args, lab.reset(args.target, args.kind))
     if args.command == "power":
         return _then_expect(lab, args, lab.power(args.target, args.switch, args.off_time))
+    if args.command == "can":
+        return _can(lab, args)
     if args.action == "send":
         return _then_expect(lab, args, lab.console_send(args.target, args.data, args.newline))
     if args.action == "expect":
@@ -317,6 +335,26 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
     if out or not result.ok:
         return _print(result, out)
     print(str(first.data["text"]) + str(result.data["text"]), end="")
+    return 0
+
+
+def _can(lab: Lab, args: argparse.Namespace) -> int:
+    if args.action == "send":
+        result = lab.can_send(args.target, args.frames, args.count, args.interval)
+        if not result.ok or args.expect is None:
+            return _print(result, args.json)
+        return _print(lab.can_expect(args.target, args.expect, args.timeout), args.json)
+    first = lab.can_read(args.target)  # open the bus; frames from now on count
+    if not first.ok:
+        return _print(first, args.json)
+    if args.action == "expect":
+        return _print(lab.can_expect(args.target, args.pattern, args.timeout), args.json)
+    time.sleep(args.duration)
+    result = lab.can_read(args.target, first.data["start"], args.match, max_frames=sys.maxsize)
+    if args.json or not result.ok:
+        return _print(result, args.json)
+    for frame in result.data["frames"]:
+        print(f"({frame['t']:.6f}) {frame['frame']}")
     return 0
 
 

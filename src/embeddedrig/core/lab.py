@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import zlib
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from embeddedrig.bench.capabilities import CAPABILITY_INTERFACES
+from embeddedrig.bench.capabilities.can import FrameFilter, parse_frame
 from embeddedrig.bench.capabilities.debug import GdbServer
 from embeddedrig.bench.capabilities.logic import Capture, Trigger
 from embeddedrig.core import debug
@@ -86,6 +88,7 @@ _LOG_TAIL_LINES = 30
 _MAX_CAPTURE_S = 60.0
 _POWER_ACTIONS = ("on", "off", "cycle")
 _MAX_OFF_S = 600.0
+_MAX_CAN_S = 600.0
 
 
 def _guarded(fn: Callable[..., Result]) -> Callable[..., Result]:
@@ -424,7 +427,7 @@ class Lab:
         path = self._resolve_image(rt, image)
         rt.state = None
         flasher = self._capability(rt, "flash")
-        warnings = self._mark_console(rt)
+        warnings = self._mark_outputs(rt)
         with heartbeat(progress, f"{name}: flashing {path.name}", interval=self.progress_interval):
             report = flasher.flash(path, erase=erase, verify=verify)
         data = {
@@ -446,7 +449,7 @@ class Lab:
         debug.check_free(rt, "reset")
         rt.state = None
         resetter = self._capability(rt, "reset")
-        warnings = self._mark_console(rt)
+        warnings = self._mark_outputs(rt)
         resetter.reset(kind)
         return Result.success(
             f"{name}: {kind} reset", {"kind": kind, "console_cursor": rt.console_mark}, warnings=warnings
@@ -478,7 +481,7 @@ class Lab:
         if action != "on":
             warnings += [f"close: {e}" for e in rt.close_sessions_on(powered)]
         if action != "off" and not console_powered:
-            warnings += self._mark_console(rt)  # catches the boot output
+            warnings += self._mark_outputs(rt)  # catches the boot output
         started = time.monotonic()
         back: dict[str, Any] = {}
         with heartbeat(progress, f"{name}: power {action}", interval=self.progress_interval):
@@ -497,7 +500,7 @@ class Lab:
                 hint="check the cable and the device; bench_status shows what is missing",
             )
         if action != "off" and console_powered:
-            warnings += self._mark_console(rt)  # open again now that its port is back
+            warnings += self._mark_outputs(rt)  # open again now that its port is back
         state = switch.state()
         if state is not None and state != (action != "off"):
             warnings.append(f"the switch reports the outlet {'on' if state else 'off'} after '{action}'")
@@ -704,7 +707,7 @@ class Lab:
         console = self._capability(rt, "console")
         eol = str(rt.target.profile.capabilities["console"].params.get("eol", "\r"))
         rt.state = None
-        self._mark_console(rt)
+        self._mark_outputs(rt)
         console.send(data + (eol if newline else ""))
         return Result.success(f"{name}: sent {len(data)} character(s)", {"console_cursor": rt.console_mark})
 
@@ -748,6 +751,83 @@ class Lab:
         return Result.success(
             f"{name}: matched {m.text.strip()[:80]!r}", {"match": m.text, "groups": m.groups, "end": m.end}
         )
+
+    # -- CAN ---------------------------------------------------------------------------
+    @_target_op
+    def can_send(
+        self,
+        name: str,
+        frames: list[str],
+        count: int = 1,
+        interval_ms: float = 0.0,
+        *,
+        progress: Progress | None = None,
+    ) -> Result:
+        """Send the frames (as text, see ``parse_frame``) ``count`` times, one every
+        ``interval_ms`` (0: as fast as the bus takes them)."""
+        parsed = [parse_frame(f) for f in frames]
+        total = len(parsed) * count
+        if total < 1 or interval_ms < 0:
+            raise InvalidArgument("can_send needs at least one frame, a count above 0 and no negative interval")
+        if total * interval_ms / 1000 > _MAX_CAN_S:
+            raise InvalidArgument(f"this would send for more than {_MAX_CAN_S:g} s; send in several calls")
+        rt = self._runtime(name)
+        bus = self._capability(rt, "can")
+        rt.state = None
+        self._mark_outputs(rt)
+        start = time.monotonic()
+        with heartbeat(progress, f"{name}: sending {total} CAN frame(s)", interval=self.progress_interval):
+            for i in range(total):
+                if interval_ms and (left := start + i * interval_ms / 1000 - time.monotonic()) > 0:
+                    time.sleep(left)
+                bus.send(parsed[i % len(parsed)])
+        duration = time.monotonic() - start
+        data = {"sent": total, "duration_s": round(duration, 4), "can_cursor": rt.can_mark}
+        return Result.success(f"{name}: sent {total} CAN frame(s) in {duration:.3g} s", data)
+
+    @_target_op
+    def can_read(
+        self, name: str, since: int | None = None, match: list[str] | None = None, max_frames: int = 100
+    ) -> Result:
+        """Frames received after cursor ``since`` (default: since the previous read), those that
+        match one of the patterns ``match``: how many per identifier, and the last ``max_frames``."""
+        wanted = [FrameFilter(m) for m in match or []]
+        rt = self._runtime(name)
+        chunk = self._capability(rt, "can").read(since if since is not None else rt.can_read_end)
+        rt.can_read_end = chunk.end
+        found = [f for f in chunk.frames if not wanted or any(w.matches(f) for w in wanted)]
+        shown = found[-max_frames:] if max_frames > 0 else []
+        data = {
+            "frames": [{"t": round(f.t, 6), "frame": str(f)} for f in shown],
+            "counts": dict(sorted(Counter(f.id_text for f in found).items())),
+            "truncated": len(found) - len(shown),
+            "start": chunk.start,
+            "end": chunk.end,
+            "dropped": chunk.dropped,
+            "error_frames": chunk.errors,
+        }
+        warnings = [f"{chunk.dropped} frame(s) were lost to the buffer limit"] if chunk.dropped else []
+        return Result.success(f"{name}: {len(found)} CAN frame(s)", data, warnings=warnings)
+
+    @_target_op
+    def can_expect(
+        self,
+        name: str,
+        frame: str,
+        timeout: float = 5.0,
+        since: int | None = None,
+        *,
+        progress: Progress | None = None,
+    ) -> Result:
+        """Wait for a frame that matches the pattern ``frame``. Without ``since`` the search
+        starts after the last send, reset, flash or match, whichever is latest."""
+        wanted = FrameFilter(frame)
+        rt = self._runtime(name)
+        bus = self._capability(rt, "can")
+        with heartbeat(progress, f"{name}: waiting for CAN frame {frame}", interval=self.progress_interval):
+            found, end = bus.expect(wanted, timeout, max(rt.can_mark, rt.can_expect_end) if since is None else since)
+        rt.can_expect_end = end
+        return Result.success(f"{name}: received {found}", {"frame": str(found), "t": round(found.t, 6), "end": end})
 
     # -- states ------------------------------------------------------------------------
     @_target_op
@@ -888,18 +968,23 @@ class Lab:
                 notes.append(f"{name}: switched on at {power.switch}, present after {time.monotonic() - started:.1f} s")
         self._start_reaper()
 
-    def _mark_console(self, rt: TargetRuntime) -> list[str]:
-        """Remember where console output starts before an action that triggers output.
+    def _mark_outputs(self, rt: TargetRuntime) -> list[str]:
+        """Remember where console output and CAN frames start before an action that triggers some.
 
-        Opens the console if the target has one, so output of the action is not lost.
+        Opens the console and the CAN bus if the target has them, so nothing of it is lost.
         """
-        if "console" not in rt.target.profile.capabilities:
-            return []
-        try:
-            rt.console_mark = self._capability(rt, "console").cursor
-        except EmbeddedRigError as err:
-            return [f"console not captured: {err}"]
-        return []
+        warnings = []
+        if "console" in rt.target.profile.capabilities:
+            try:
+                rt.console_mark = self._capability(rt, "console").cursor
+            except EmbeddedRigError as err:
+                warnings.append(f"console not captured: {err}")
+        if "can" in rt.target.profile.capabilities:
+            try:
+                rt.can_mark = self._capability(rt, "can").cursor
+            except EmbeddedRigError as err:
+                warnings.append(f"CAN not captured: {err}")
+        return warnings
 
     def _resolve_image(self, rt: TargetRuntime, image: str | None, kind: str = "flash") -> Path:
         declared: dict[str, Path] = {}
@@ -1010,7 +1095,7 @@ class Lab:
         updater, iface = self._updater(rt)
         content = path.read_bytes()
         rt.state = None
-        warnings = self._mark_console(rt)
+        warnings = self._mark_outputs(rt)
         last = -1.0
 
         def on_progress(phase: str, fraction: float, message: str) -> None:
