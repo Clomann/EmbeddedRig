@@ -30,12 +30,18 @@ def hub(tmp_path, monkeypatch):
 
 @pytest.fixture
 def profiles(tmp_path, hub):
-    """The repo profiles plus a target per outlet on the dummy bench."""
+    """The repo profiles plus a target per outlet on the dummy bench; ``host-hub-port`` runs
+    its uhubctl through a wrapper off ``PATH``, as one that switches on the host would."""
     root = tmp_path / "profiles"
     shutil.copytree(REPO_PROFILES, root)
+    wrapper = tmp_path / "host" / "uhubctl-on-host"
+    wrapper.parent.mkdir()
+    wrapper.write_text(f'#!/bin/sh\nexec "{hub / "uhubctl"}" "$@"\n')
+    wrapper.chmod(0o755)
     bench_path = root / "benches" / "dummy.yaml"
     bench = yaml.safe_load(bench_path.read_text())
-    for name, address in OUTLETS.items():
+    outlets = {**OUTLETS, "host-hub-port": {"location": "1-1", "port": 2, "exe": str(wrapper)}}
+    for name, address in outlets.items():
         bench["resources"][name] = {"type": "power_switch", "backend": "uhubctl", **address}
         doc = {"target": name, "board": "dummy-board", "bench": "dummy", "capabilities": {"power": {"resource": name}}}
         (root / "targets" / f"{name}.yaml").write_text(yaml.safe_dump(doc))
@@ -78,4 +84,7 @@ def test_power_through_a_managed_usb_hub(lab, hub, monkeypatch):
     monkeypatch.setenv("PATH", os.defpath)
     power = lab.describe_target("hub-port").data["capabilities"]["power"]
     assert power["selected"] is None and "executable 'uhubctl' not found" in power["rejected"][0]["reason"]
-    assert lab.bench_status("dummy").data["benches"]["dummy"]["hub-port"]["status"] == "unavailable"
+    status = lab.bench_status("dummy").data["benches"]["dummy"]
+    assert (status["hub-port"]["status"], status["host-hub-port"]["status"]) == ("unavailable", "ok")
+    on_host = lab.power("host-hub-port", "off")
+    assert on_host.ok and on_host.data["state"] == "off" and _off(hub) == {"1-1": [2], "2-1": [2]}

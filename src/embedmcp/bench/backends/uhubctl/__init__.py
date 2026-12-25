@@ -11,11 +11,14 @@ location; by default uhubctl switches the port on both halves of a USB3 hub, the
 USB3 one, which most need for the power to go), ``repeat`` (``-r``: repeat the power off, for
 devices that power themselves back on), ``args`` (more uhubctl options as a list, e.g. ``[-f]``
 for a hub uhubctl doesn't know, ``[-N]`` for a device that doesn't answer), ``timeout`` (per
-call, default 30 s).
+call, default 30 s), ``exe`` (the uhubctl to run, a name on ``PATH`` or a path; default
+``uhubctl``: e.g. a wrapper that has the port switched on the host, where uhubctl can use sysfs).
 
 ``cycle`` is uhubctl's own (``-a cycle -d OFF_TIME``). The state comes from the port's status
 lines: the port is on when a half of the hub reports it with ``power``. On Linux uhubctl needs
-write access to the hub's USB device (a udev rule, see uhubctl's README) or root.
+write access to the hub's USB device (a udev rule, see uhubctl's README) or root. Without
+sysfs (``-S``, or ``/sys`` read-only as in a container) the kernel may power a port with a device
+behind it back on within seconds; uhubctl with sysfs, as root, keeps it off.
 """
 
 from __future__ import annotations
@@ -54,7 +57,6 @@ def port_state(output: str, port: int) -> bool | None:
 
 class UhubctlBackend(Backend, PowerSwitch):
     PROVIDES = frozenset({"power"})
-    REQUIRES_EXE = (EXE,)
     RESOURCE_TYPES = frozenset({"power_switch"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
@@ -64,7 +66,8 @@ class UhubctlBackend(Backend, PowerSwitch):
         if reason:
             raise ConfigError(f"uhubctl backend {reason}")
         self.location, self.port = str(params["location"]), int(params["port"])
-        self.exe = ctx.which(EXE) or EXE
+        name = str(params.get("exe") or EXE)
+        self.exe = ctx.which(name) or name
         self.options = ["-l", self.location, "-p", str(self.port)]
         if params.get("exact"):
             self.options.append("-e")
@@ -75,9 +78,11 @@ class UhubctlBackend(Backend, PowerSwitch):
 
     @classmethod
     def check_available(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
-        if ctx.which(EXE) is None:  # also for bench_status, which skips REQUIRES_EXE
-            return f"executable '{EXE}' not found on PATH"
-        return _missing(_params(config))
+        params = _params(config)
+        exe = str(params.get("exe") or EXE)
+        if ctx.which(exe) is None:
+            return f"executable '{exe}' not found on PATH (or set 'exe' to its path)"
+        return _missing(params)
 
     def set(self, on: bool) -> None:
         self._run("-a", "on" if on else "off")

@@ -96,6 +96,9 @@ through `command`.
   a container it also needs all of `/dev/bus/usb`: uhubctl 2.5.0 crashes when it finds devices
   whose nodes are missing. `/sys` is read-only there, so uhubctl falls back to switching over
   libusb; `args: [-S, -N]` skips the sysfs attempt and doesn't open the devices behind the ports.
+  Over libusb, though, the kernel powers a port with a device behind it back on within seconds;
+  only sysfs keeps it off. So the backend's `exe` can name a wrapper that has the port switched
+  by uhubctl on the host, as root and with sysfs.
   The home lab sets this up (bench-host `5677efb`).
 - **A second lease per target**, the outlet's, is held with every lease on that target. That
   is the intent: whoever holds a target can cut its power, and nobody else can.
