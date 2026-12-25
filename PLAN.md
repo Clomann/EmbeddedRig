@@ -508,9 +508,14 @@ tests/
   a probe and a USB-UART on one cable) is closed before the cut and waited for after it
   `7681b81`. Backends: `command`, `uhubctl` for a managed USB hub's port (tested against a fake
   uhubctl) `6911995`, `renode` (pauses; boots with the RAM cleared) `24cef1b`. A real hub: a free
-  port switched by `embedmcp power` (uhubctl in a container on the Linux bench). Open: the CAN
-  sniffer's power cut on the ST-LINK's port, which supplies the board (decision 0004: the port
-  first switched feeds its peripherals); smart plugs.
+  port switched by `embedmcp power` (uhubctl in a container on the Linux bench); the CAN
+  sniffer's cut on the ST-LINK's port, which supplies the board, boots it afresh, but the kernel
+  powers the port back on within 1.5 s (decision 0004). Instruments powered on demand (decision
+  0007): an instrument with `power` is switched on at its outlet when a target uses it, and off
+  after `idle_off` or when the lease ends `ff2788d`; bench status tells an instrument that is
+  off from one that is missing, and whether the Saleae itself is connected, not only Logic 2
+  `6177621`. Open: a longer cut on the real hub (through sysfs, which the container can't
+  write); a target that captures with the Saleae; smart plugs.
 - **M8** stage 1 done: serial ports and the serial transport open URLs such as
   `socket://host:port` `4bf396a` (checked in `bench_status` `8056a82`); `renode` backend (flash,
   reset over Renode's monitor) with the `zephyr-shell-renode` target and the `renode` test marker

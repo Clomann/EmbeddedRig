@@ -135,4 +135,11 @@ board's network link and OpenOCD stayed up, so the board took no cut. Checked on
 ST-LINK's cable. uhubctl numbers that chip's ports the other way round from the hub's case (its
 port 4 is the hub's first), so the sniffer's outlet is port 4, with `powers: [probe, uart-con]`:
 the ST-LINK and its virtual COM port go with the board, and the home lab restarts its OpenOCD
-when the probe reconnects. A cut on that port is still to be tried.
+when the probe reconnects. Tried the same day, with the user on site: uhubctl's off on port 4
+cut the board, which booted afresh (REST answered again 8–9 s later), and the ST-LINK came
+back. But the port stayed off for only 0.5–1.5 s: the Linux kernel powers a port with a device
+behind it back on. Through the port's `disable` file in sysfs, which uhubctl uses where it can,
+the port stayed off as long as wanted (5.7 s tried). The container can't write `/sys`
+(Docker's AppArmor profile, and it runs as a user), hence `-S -N`. The analyzer's port (3 by
+uhubctl) stayed off until switched on again. Open: a longer cut, by switching on the host (a
+small service as root) or from a container without AppArmor confinement.
