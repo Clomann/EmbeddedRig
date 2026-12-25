@@ -5,6 +5,7 @@ the bus while its port is off."""
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shlex
 import shutil
@@ -46,8 +47,7 @@ class SwitchedLink:
                 self.server = socket.create_server(("127.0.0.1", self.port))
                 threading.Thread(target=self._accept, args=(self.server,), daemon=True).start()
             elif not self._on() and self.server is not None:
-                self.server.close()
-                self.server = None
+                self._close_server()
 
     def _accept(self, server: socket.socket) -> None:
         while True:
@@ -62,7 +62,13 @@ class SwitchedLink:
     def close(self) -> None:
         self._stop.set()
         if self.server is not None:
-            self.server.close()
+            self._close_server()
+
+    def _close_server(self) -> None:
+        with contextlib.suppress(OSError):  # macOS: not connected
+            self.server.shutdown(socket.SHUT_RDWR)  # on Linux the waiting accept() keeps the port open else
+        self.server.close()
+        self.server = None
 
 
 @pytest.fixture
