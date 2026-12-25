@@ -21,6 +21,20 @@ def register(server: MCPServer, lab: Lab) -> None:
         anything is sent; a result that doesn't fit the schema is an error (result_invalid)."""
         return lab.device_call(target, op, args, via).to_dict()
 
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    def device_wait(
+        target: str,
+        op: str,
+        args: dict[str, Any] | None = None,
+        via: str | None = None,
+        timeout: float = 20.0,
+        interval: float = 0.5,
+    ) -> dict[str, Any]:
+        """Repeat a device API operation every ``interval`` seconds until the device answers it,
+        at most ``timeout`` seconds (code timeout after that): e.g. after a reset or a power cycle,
+        before the first call. A bad operation or argument fails at once."""
+        return lab.device_wait(target, op, args, via, timeout, interval).to_dict()
+
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     def device_events(
         target: str, op: str | None = None, via: str | None = None, since: int | None = None

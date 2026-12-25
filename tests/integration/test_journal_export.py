@@ -34,6 +34,7 @@ def test_session_becomes_a_replayable_test(mcp, lab, sim, env, state_dir, tmp_pa
     assert mcp("device_call", target=TARGET, op="get_version", via="rest")["ok"]
     assert mcp("device_call", target=TARGET, op="set_mode", args={"mode": "measure"}, via="test_api")["ok"]
     assert mcp("device_call", target=TARGET, op="get_status")["ok"]
+    assert mcp("device_wait", target=TARGET, op="get_status", via="rest", timeout=5)["ok"]
     assert not mcp("device_call", target=TARGET, op="fly")["ok"]  # a bad call, left out
     assert mcp("device_call", target=TARGET, op="set_mode", args={"mode": "idle"})["ok"]
     assert mcp("console_send", target=TARGET, data="version")["ok"]
@@ -45,12 +46,13 @@ def test_session_becomes_a_replayable_test(mcp, lab, sim, env, state_dir, tmp_pa
     exported = mcp("journal_export", target=TARGET, since=start)
     assert exported["ok"], exported["summary"]
     data = exported["data"]
-    assert data["steps"] == 8
+    assert data["steps"] == 9
     assert [(s["op"], s["reason"].split(" (")[0]) for s in data["skipped"]] == [
         ("device_call", "failed on the bench or the call")
     ]
     code = data["code"]
     assert 'target.call("set_mode", via="test_api", mode="measure")' in code
+    assert 'target.wait_for("get_status", via="rest", timeout=5.0)' in code
     assert 'target.run("console_expect", pattern=r"fw=0\\.9\\.0 hw=1")' in code
     assert code.count("pytest.raises(OperationFailed)") == 2
 

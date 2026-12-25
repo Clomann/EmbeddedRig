@@ -167,6 +167,10 @@ def _call(op: str, args: dict[str, Any]) -> str:
         api_args = a.pop("args", None) or {}
         head = [_literal(a.pop("op"))]
         return f"target.call({_join(head, a, api_args)})"
+    if op == "device_wait":
+        api_args = a.pop("args", None) or {}
+        head = [_literal(a.pop("op"))]
+        return f"target.wait_for({_join(head, a, api_args)})"
     if op == "flash" and not a.get("erase"):
         a.pop("erase", None)
         return f"target.flash({_join(_positional(a, 'image'), a)})"

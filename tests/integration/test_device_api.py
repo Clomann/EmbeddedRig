@@ -4,6 +4,7 @@ against the operation schemas from the API profile."""
 from __future__ import annotations
 
 import shutil
+import threading
 import time
 
 import yaml
@@ -47,6 +48,26 @@ def test_rejected_arguments_device_errors_and_a_down_device(mcp):
     down = mcp("device_call", target="dummy-device", op="get_version")
     assert down["error"]["code"] == "resource_unavailable" and "not reachable" in down["summary"]
     assert mcp("device_interfaces", target="dummy-device")["data"]["interfaces"]["rest"]["reachable"] is False
+
+
+def test_wait_until_the_device_answers(mcp, sim):
+    """A device that boots answers again once it runs: device_wait repeats the call until then.
+    One that stays down fails with timeout; a bad call fails at once."""
+    mcp("reset", target="dummy-device", kind="halt")
+    threading.Timer(0.6, sim.device.reset, args=("hard",)).start()  # someone resets it later
+    back = mcp("device_wait", target="dummy-device", op="get_version", via="rest", timeout=5, interval=0.2)
+    assert back["ok"], back
+    assert back["data"]["result"] == {"fw": "0.9.0", "hw": 1} and back["data"]["attempts"] > 1
+
+    mcp("reset", target="dummy-device", kind="halt")
+    started = time.monotonic()
+    down = mcp("device_wait", target="dummy-device", op="get_version", via="rest", timeout=0.6, interval=0.2)
+    assert down["error"]["code"] == "timeout", down
+    assert down["error"]["details"]["last_error"] == "resource_unavailable"
+    assert time.monotonic() - started < 2
+    bad = mcp("device_wait", target="dummy-device", op="set_mode", args={"mode": "turbo"}, timeout=5)
+    assert bad["error"]["code"] == "invalid_argument"
+    assert time.monotonic() - started < 3  # not retried
 
 
 def test_busy_device_on_reads(sim, env, tmp_path):

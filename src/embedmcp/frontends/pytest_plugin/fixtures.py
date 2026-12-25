@@ -9,7 +9,6 @@ hint. Tests check expected failures with ``pytest.raises(OperationFailed)``.
 from __future__ import annotations
 
 import os
-import time
 from pathlib import Path
 from typing import Any, Self
 
@@ -44,16 +43,12 @@ class BenchTarget:
         """Run a device API operation; its result."""
         return _data(self.lab.device_call(self.name, op, args or None, via, timeout))["result"]
 
-    def wait_for(self, op: str, timeout: float = 60.0, interval: float = 1.0, **args: Any) -> Any:
-        """Repeat ``call(op)`` until it succeeds (e.g. after a reset); its result."""
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                return self.call(op, **args)
-            except OperationFailed:
-                if time.monotonic() + interval > deadline:
-                    raise
-                time.sleep(interval)
+    def wait_for(
+        self, op: str, timeout: float = 20.0, interval: float = 0.5, *, via: str | None = None, **args: Any
+    ) -> Any:
+        """Repeat ``call(op)`` until the device answers it (e.g. after a reset); its result.
+        Fails with code ``timeout``."""
+        return _data(self.lab.device_wait(self.name, op, args or None, via, timeout, interval))["result"]
 
     def flash(self, image: str | Path | None = None, verify: bool = True) -> dict[str, Any]:
         """Flash ``image`` (default: the last build's)."""

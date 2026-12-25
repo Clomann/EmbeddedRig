@@ -32,10 +32,12 @@ from embedmcp.core.elf import memory_map, open_elf, parse_address, where
 from embedmcp.core.errors import (
     BuildFailed,
     ConfigError,
+    DeviceError,
     EmbedMCPError,
     InvalidArgument,
     NoDriverAvailable,
     NotSupported,
+    OperationTimeout,
     ResourceUnavailable,
     SafetyRefused,
     TargetBusy,
@@ -800,6 +802,14 @@ class Lab:
         if step == "console.expect":
             pattern = args if isinstance(args, str) else str(opts.get("pattern", ""))
             return self.console_expect(name, pattern, float(opts.get("timeout", 5.0)))
+        if step == "device.wait":
+            op = args if isinstance(args, str) else opts.get("op")
+            if not op:
+                raise ConfigError(f"{name}: state step device.wait needs an op")
+            return self.device_wait(
+                name, str(op), opts.get("args"), opts.get("via"), float(opts.get("timeout", 20.0)),
+                float(opts.get("interval", 0.5)),
+            )
         raise ConfigError(f"unknown state step '{step}'")
 
     @_guarded
@@ -890,6 +900,44 @@ class Lab:
         preview = json.dumps(result, default=str)
         preview = preview if len(preview) <= 120 else preview[:117] + "..."
         return Result.success(f"{name}: {op} via {iface}: {preview}", {"op": op, "via": iface, "result": result})
+
+    @_target_op
+    def device_wait(
+        self,
+        name: str,
+        op: str,
+        args: dict[str, Any] | None = None,
+        via: str | None = None,
+        timeout: float = 20.0,
+        interval: float = 0.5,
+    ) -> Result:
+        """Repeat a device API read or command every ``interval`` seconds until the device
+        answers it, for at most ``timeout`` seconds: after a boot, say, when the console reports
+        ready before the network is up. Retried are a device that isn't reachable, doesn't
+        answer in time or reports an error; a bad operation or argument fails at once. The last
+        request can run over ``timeout`` by the interface's own timeout. Fails with ``timeout``."""
+        if timeout <= 0 or interval <= 0:
+            raise InvalidArgument("timeout and interval must be more than 0")
+        rt = self._runtime(name)
+        started = time.monotonic()
+        attempts = 0
+        while True:
+            attempts += 1
+            try:
+                iface, result = self._call_operation(rt, op, args, via)
+                break
+            except (ResourceUnavailable, OperationTimeout, DeviceError) as err:
+                if time.monotonic() - started + interval > timeout:
+                    raise OperationTimeout(
+                        f"{name}: {op} not answered within {timeout:g} s ({attempts} attempts): {err}",
+                        op=op, attempts=attempts, last_error=err.code,
+                    ) from None
+                time.sleep(interval)
+        waited = round(time.monotonic() - started, 3)
+        return Result.success(
+            f"{name}: {op} via {iface} answered after {waited:g} s ({attempts} attempt{'s' * (attempts > 1)})",
+            {"op": op, "via": iface, "result": result, "attempts": attempts, "waited_s": waited},
+        )
 
     def _call_operation(
         self, rt: TargetRuntime, op: str, args: dict[str, Any] | None, via: str | None, timeout: float | None = None

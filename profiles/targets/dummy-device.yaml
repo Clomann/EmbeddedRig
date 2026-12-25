@@ -57,6 +57,7 @@ states:
     - flash.ensure_image
     - reset.hard
     - console.expect: { pattern: 'dummy-device ready', timeout: 5 }
+    - device.wait: { op: get_status, via: rest, timeout: 5 }
 
 safety:
   allow: []

@@ -16,6 +16,7 @@ def test_app_state_runs_skips_and_recovers(mcp, tmp_path):
         "flash.ensure_image": False,
         "reset.hard": False,
         "console.expect": False,
+        "device.wait": False,
     }
 
     # nothing happened since: nothing runs

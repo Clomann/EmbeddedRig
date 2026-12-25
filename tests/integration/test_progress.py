@@ -25,9 +25,9 @@ def test_ensure_state_reports_steps_and_heartbeats(lab):
 
     values = [v for v, _, _ in reports]
     assert values == sorted(values) and len(set(values)) == len(values)  # strictly increasing
-    assert {t for _, t, _ in reports} == {4}
+    assert {t for _, t, _ in reports} == {5}
     messages = [m for _, _, m in reports]
-    for i, step in enumerate(["build", "flash.ensure_image", "reset.hard", "console.expect"], 1):
-        assert f"dummy-device: app step {i}/4: {step}" in messages
-    assert any(m.startswith("dummy-device: app step 1/4: build (") for m in messages)  # heartbeat
-    assert messages[-1] == "dummy-device: in state 'app'" and values[-1] == 4
+    for i, step in enumerate(["build", "flash.ensure_image", "reset.hard", "console.expect", "device.wait"], 1):
+        assert f"dummy-device: app step {i}/5: {step}" in messages
+    assert any(m.startswith("dummy-device: app step 1/5: build (") for m in messages)  # heartbeat
+    assert messages[-1] == "dummy-device: in state 'app'" and values[-1] == 5
