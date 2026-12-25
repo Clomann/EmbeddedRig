@@ -18,13 +18,16 @@ or not.
 
 **A bench resource names its outlet.** The outlet is a `power_switch` resource of the same bench
 (decision 0004). `idle_off` is how long the resource stays on after its last use, in seconds
-(`null`: until the lease ends). `timeout` is how long to wait for it after switching it on.
+(`null`: until the lease ends). `settle` is how long to wait after switching it on before it
+counts as present (default 0), for an instrument that comes up in stages; `timeout` is how long
+to wait for it after that.
 
 ```yaml
 # benches/lab-host.yaml
 la:       { type: logic_analyzer, backend: saleae, host: logic2, port: 10430,
-            power: { switch: la-power, idle_off: 300, timeout: 45 } }
-la-power: { type: power_switch, backend: uhubctl, location: "1-1", port: 3 }
+            power: { switch: la-power, idle_off: 300, settle: 15, timeout: 60 } }
+la-power: { type: power_switch, backend: uhubctl, exe: /opt/bench/bin/uhubctl-host,
+            location: "1-1", port: 3 }
 ```
 
 **When it's switched.**
@@ -64,7 +67,12 @@ cut what it does in the background.
 ## Consequences
 
 - **The first capture after an idle period takes longer:** the analyzer enumerates, and in the
-  home lab Logic 2 restarts when it reconnects. `timeout` has to cover that.
+  home lab Logic 2 restarts when it reconnects. Tried on the home lab (2026-12-25): Logic 2 listed
+  the Saleae 0.7 s after its port came on, but the capture then failed with
+  `LIBUSB_ERROR_NO_DEVICE`. The analyzer shows up without firmware, Logic 2 loads it, the
+  analyzer reconnects under a new address, and the home lab restarts Logic 2 twice (4 and 9 s
+  after the port came on); it is stable after about 11 s. Hence `settle`; `timeout` covers the
+  rest. Switching off after `idle_off` worked as planned.
 - **A CLI command switches the analyzer on and off again for each run,** since its lease ends when
   it exits. A long session belongs in the MCP server or under `embedmcp hold`.
 - **Linux can switch a hub port back on by itself.** This happened with the ST-LINK on the home
@@ -82,6 +90,8 @@ cut what it does in the background.
   - Off after `idle_off`, on again at the next capture, off when the Lab closes.
   - An analyzer that doesn't come back: `resource_unavailable` within `timeout`, and the outlet
     switched off again.
+  - An analyzer that comes up in stages (there, gone, back): with `settle` it counts as present
+    only when it is back.
 - `tests/integration/test_logic_analyzers.py`: bench status against the headless Logic 2 server
   reports its simulated Logic 8 as present, and an analyzer it doesn't list as unavailable.
 - `tests/unit/core/test_config_loader.py`: the outlet must be a `power_switch` of the same bench,

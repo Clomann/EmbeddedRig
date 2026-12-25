@@ -5,6 +5,7 @@ the bus while its port is off."""
 
 from __future__ import annotations
 
+import re
 import shlex
 import shutil
 import socket
@@ -78,19 +79,21 @@ def link(sim, outlet):
     link.close()
 
 
-def _profiles(root, outlet, link_port: int, timeout: float = 3.0):
+def _profiles(root, outlet, link_port: int, timeout: float = 3.0, *, then: str = "", settle: float = 0.0):
+    """``then``: shell commands run in the background after the outlet's on, e.g. to take the
+    link away and back as an instrument that comes up in stages."""
     shutil.copytree(REPO_PROFILES, root)
     path = root / "benches" / "dummy.yaml"
     bench = yaml.safe_load(path.read_text())
     state, log = shlex.quote(str(outlet["state"])), shlex.quote(str(outlet["log"]))
     bench["resources"]["la-power"] = {
         "type": "power_switch", "backend": "command",
-        "on": f"echo on > {state}; echo la-on >> {log}",
+        "on": f"echo on > {state}; echo la-on >> {log}" + (f"; ({then}) >/dev/null 2>&1 &" if then else ""),
         "off": f"echo off > {state}; echo la-off >> {log}",
         "state": f"cat {state}",
     }
     bench["resources"]["la"]["port"] = link_port
-    bench["resources"]["la"]["power"] = {"switch": "la-power", "idle_off": 0.6, "timeout": timeout}
+    bench["resources"]["la"]["power"] = {"switch": "la-power", "idle_off": 0.6, "timeout": timeout, "settle": settle}
     path.write_text(yaml.safe_dump(bench))
     return root
 
@@ -140,3 +143,18 @@ def test_an_analyzer_that_doesnt_come_back(env, state_dir, tmp_path, outlet):
     finally:
         lab.close()
     assert _log(outlet) == ["la-on", "la-off"]
+
+
+def test_an_analyzer_that_comes_up_in_stages(env, state_dir, tmp_path, outlet, link):
+    """Like a Saleae that shows up, loads its firmware and reconnects: there at once, gone 0.5 s
+    after the outlet's on, back at 2.3 s. ``settle`` waits past the first appearance."""
+    state = shlex.quote(str(outlet["state"]))
+    stages = f"sleep 0.5; echo off > {state}; sleep 1.8; echo on > {state}"
+    lab = Lab(_profiles(tmp_path / "profiles", outlet, link.port, then=stages, settle=1.2), env=env, state_dir=state_dir)
+    try:
+        capture = lab.signal_capture(TARGET, ["PWM_OUT"])
+        assert capture.ok, capture.summary
+        note = next(w for w in capture.warnings if w.startswith("la: switched on at la-power"))
+        assert float(re.search(r"present after ([0-9.]+) s", note).group(1)) >= 2.0, note
+    finally:
+        lab.close()

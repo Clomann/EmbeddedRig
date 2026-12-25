@@ -865,6 +865,7 @@ class Lab:
             was_on = switch.state() is True
             if not was_on:
                 switch.set(True)
+                time.sleep(power.settle)
             back = wait_until_present({name: res}, self.registry, self.ctx, power.timeout)[name]
         except BaseException:
             session.close()

@@ -23,12 +23,15 @@ class OnDemandPower(BaseModel):
     """An instrument the bench switches on only while it is used (decision 0007). ``switch``
     names the ``power_switch`` resource of its outlet, on the same bench; ``idle_off`` how long,
     in seconds, it stays on after it was last used (``None``: until the lease that switched it
-    on ends); ``timeout`` how long to wait, once it is switched on, until it is present."""
+    on ends); ``settle`` how long to wait after switching it on before it counts as present, for
+    an instrument that comes up in stages (a Saleae shows up, loads its firmware and reconnects);
+    ``timeout`` how long to wait after that until it is present."""
 
     model_config = ConfigDict(extra="forbid")
 
     switch: str
     idle_off: float | None = Field(default=300.0, gt=0)
+    settle: float = Field(default=0.0, ge=0)
     timeout: float = Field(default=30.0, gt=0)
 
 
