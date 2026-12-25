@@ -514,8 +514,11 @@ tests/
   0007): an instrument with `power` is switched on at its outlet when a target uses it, and off
   after `idle_off` or when the lease ends `ff2788d`; bench status tells an instrument that is
   off from one that is missing, and whether the Saleae itself is connected, not only Logic 2
-  `6177621`. Open: a longer cut on the real hub (through sysfs, which the container can't
-  write); a target that captures with the Saleae; smart plugs.
+  `6177621`. A longer cut on the real hub: the home lab switches its ports through a small root
+  service on the host, uhubctl with sysfs, reached through the outlet's `exe` `46178d3`
+  `5f86ff6`; tried for 8.6 and 21 s. During a cut OpenOCD still answers, so bench status asks it
+  to poll the target `2825136`. Open: the service deployed on the lab; a target that captures
+  with the Saleae (after its rewiring); smart plugs.
 - **M8** stage 1 done: serial ports and the serial transport open URLs such as
   `socket://host:port` `4bf396a` (checked in `bench_status` `8056a82`); `renode` backend (flash,
   reset over Renode's monitor) with the `zephyr-shell-renode` target and the `renode` test marker

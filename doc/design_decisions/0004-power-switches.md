@@ -144,5 +144,10 @@ back. But the port stayed off for only 0.5–1.5 s: the Linux kernel powers a po
 behind it back on. Through the port's `disable` file in sysfs, which uhubctl uses where it can,
 the port stayed off as long as wanted (5.7 s tried). The container can't write `/sys`
 (Docker's AppArmor profile, and it runs as a user), hence `-S -N`. The analyzer's port (3 by
-uhubctl) stayed off until switched on again. Open: a longer cut, by switching on the host (a
-small service as root) or from a container without AppArmor confinement.
+uhubctl) stayed off until switched on again. The home lab chose a small service as root on the
+host over a container without AppArmor confinement: it runs uhubctl with sysfs for a list of
+allowed ports only, and the outlets reach it through a client named by the backend's `exe`.
+Through it the port stayed off for the whole 8.6 s and 21 s tried (in test containers on the
+bench, with every capability dropped); the board booted afresh about 7.5 s after the power came
+back. During the cut OpenOCD's Tcl port kept answering, but its `poll` failed ("Fail reading
+CTRL/STAT register"), so bench status now asks for that (`check_present`).
