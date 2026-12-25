@@ -555,7 +555,12 @@ tests/
   `ebd40d9`. The decision is open; before it: a B release. On the way: the simulator stops 1.5 s
   faster per test `0902b34`, a lease read in `describe_target` that lost the race against an idle
   release on Linux `497987e`.
-- **M9** not started: design, migration steps and the fast gate are in decision 0008.
+- **M9** in progress (results in decision 0008). Step 0: a killed lease holder `4aacffd`, fast gate and
+  smoke test for real boards `37f6f5e` (run on the simulator and in Renode, not on a real board yet).
+  Step 1: the console on labgrid's serial driver `f6bf362`. Step 2: smart plugs and network power
+  strips through labgrid `3adb4b7`; no real plug tried. Step 5: CAN as our own backend on python-can
+  `d1aedd7` (decision 0011); no real adapter tried. Open: whether steps 3 and 4 (OpenOCD and Saleae as
+  labgrid drivers) are worth it; the recommendation is only if labgrid wants them.
 - Beyond the milestones: shared operation journal `946bfc9` (export in M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embeddedrig-panel` `c96b992`.
