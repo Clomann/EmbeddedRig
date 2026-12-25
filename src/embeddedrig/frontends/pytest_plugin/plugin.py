@@ -26,16 +26,8 @@ import os
 
 import pytest
 
-from embeddedrig.frontends.pytest_plugin.fixtures import (  # noqa: F401  (fixtures)
-    LAB_KEY,
-    OperationFailed,
-    baseline_image,
-    embeddedrig_lab,
-    image,
-    session_lab,
-    target,
-    via,
-)
+from embeddedrig.frontends.pytest_plugin import fixtures
+from embeddedrig.frontends.pytest_plugin.fixtures import LAB_KEY, session_lab
 
 OPTIONS = (
     ("target", "EMBEDDEDRIG_TARGET", "the target under test"),
@@ -49,6 +41,20 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("embeddedrig", "EmbeddedRig bench tests")
     for name, env, help in OPTIONS:
         group.addoption(f"--embeddedrig-{name}", default=os.environ.get(env) or None, help=f"{help} [${env}]")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_cmdline_main(config: pytest.Config) -> None:
+    """Register the fixtures, and keep labgrid's own pytest plugin out. pytest loads it wherever
+    labgrid is installed for its drivers, and it has a ``target`` fixture too; the one registered
+    last wins, so ours are registered here, after all plugins are loaded. A run that uses
+    labgrid's environment (``--lg-env`` or ``LG_ENV``) and names no target of ours is labgrid's."""
+    if getattr(config.option, "lg_env", None) or os.environ.get("LG_ENV"):
+        if not config.getoption("--embeddedrig-target"):
+            return
+    else:
+        config.pluginmanager.set_blocked("labgrid")
+    config.pluginmanager.register(fixtures, "embeddedrig-fixtures")
 
 
 def pytest_configure(config: pytest.Config) -> None:

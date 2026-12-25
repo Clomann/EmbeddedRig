@@ -18,6 +18,7 @@ _GATE = {
 def pytest_addoption(parser):
     parser.addoption("--run-hardware", action="store_true", help="run tests that need the real bench")
     parser.addoption("--run-renode", action="store_true", help="run tests that need a running Renode (RENODE_HOST)")
+    parser.addoption("--console-driver", help="the dummy target's console backend, to run any scenario on another one")
     parser.addoption("--gate", action="store_true", help="only the fast gate: scenarios through the bench layer")
 
 

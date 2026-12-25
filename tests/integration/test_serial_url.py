@@ -14,6 +14,8 @@ from helpers import REPO_PROFILES
 
 from embeddedrig.core.lab import Lab
 
+LABGRID = {"DUMMY_DEVICE_CONSOLE_DRIVER": "labgrid"}
+
 
 class PtyOverTcp:
     """Serves one pty on a local TCP port, like Renode's UART socket terminal."""
@@ -73,15 +75,16 @@ def _scenario(lab: Lab) -> dict:
 
 
 def test_console_and_test_api_over_a_socket_url(env, socket_env, state_dir):
-    """A/B over the port kind: the same scenario through the pty and through socket://."""
+    """A/B over the port kind and the console's backend: the same scenario through the pty and
+    through socket://, on our own backend and on labgrid's."""
     results = []
-    for variant in (env, socket_env):
+    for variant in (env, socket_env, {**env, **LABGRID}, {**socket_env, **LABGRID}):
         lab = Lab(REPO_PROFILES, env=variant, state_dir=state_dir, holder="test-lab")
         try:
             results.append(_scenario(lab))
         finally:
             lab.close()
-    assert results[0] == results[1] == {"banner": {"1": "0.9.0"}, "version": {"fw": "0.9.0", "hw": 1}}
+    assert results == 4 * [{"banner": {"1": "0.9.0"}, "version": {"fw": "0.9.0", "hw": 1}}]
 
     # bench_status checks a socket:// port by connecting to it
     lab = Lab(REPO_PROFILES, env={**socket_env, "DUMMY_DEVICE_API_PTY": "socket://127.0.0.1:1"},

@@ -40,6 +40,21 @@ def test_bench_suite_runs_against_the_target(env, state_dir, tmp_path):
     assert "5 skipped" in run.stdout and "no target under test" in run.stdout
 
 
+def test_labgrids_own_pytest_plugin_stays_out(tmp_path):
+    """labgrid registers a pytest plugin with a ``target`` fixture too: a bench suite gets ours,
+    unless the run asks for labgrid's environment."""
+    suite = tmp_path / "test_plugins.py"
+    suite.write_text(
+        "def test_plugins(pytestconfig):\n"
+        "    assert not pytestconfig.pluginmanager.hasplugin('labgrid')\n"
+        "def test_target(request):\n"
+        "    used = request._fixturemanager.getfixturedefs('target', request.node)[-1]\n"
+        "    assert used.func.__module__.startswith('embeddedrig.')\n"
+    )
+    run = run_suite({}, suite=suite)
+    assert run.returncode == 0 and "2 passed" in run.stdout, run.stdout[-3000:]
+
+
 def test_board_smoke_test_runs_on_the_dummy_target(env, state_dir, tmp_path):
     """The smoke test for real boards (tests/hardware) works: here on the simulator, which has
     no power switch, so that step skips."""

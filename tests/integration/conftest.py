@@ -18,9 +18,12 @@ from embeddedrig.simulators.dummy_device import DummyDeviceSimulator
 
 
 @pytest.fixture
-def sim():
+def sim(request):
     """A running simulator whose app has booted."""
     with DummyDeviceSimulator() as s:
+        if driver := request.config.getoption("--console-driver"):
+            env = s.env()
+            s.env = lambda: {**env, "DUMMY_DEVICE_CONSOLE_DRIVER": driver}
         deadline = time.monotonic() + 3
         while not s.device.running and time.monotonic() < deadline:
             time.sleep(0.01)

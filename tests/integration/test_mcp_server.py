@@ -11,7 +11,7 @@ def test_discovery_tools_are_read_only(mcp):
     assert tools["target_list"].annotations.read_only_hint is True
 
 
-def test_describe_dummy_target(mcp):
+def test_describe_dummy_target(mcp, pytestconfig):
     listing = mcp("target_list")
     assert listing["ok"] and [t["name"] for t in listing["data"]["targets"]] == ["dummy-device", "dummy-firmware-renode", "zephyr-shell-renode"]
 
@@ -22,7 +22,7 @@ def test_describe_dummy_target(mcp):
     assert caps["flash"]["selected"] == "dummy"
     assert caps["reset"]["via"] == "flash" and caps["reset"]["selected"] == "dummy"
     assert caps["build"]["selected"] == "command"
-    assert caps["console"]["selected"] == "serial_console"
+    assert caps["console"]["selected"] == (pytestconfig.getoption("--console-driver") or "serial_console")
     assert caps["update"]["selected"] == "step-updater"
     assert d["interfaces"]["rest"]["usable"] and d["interfaces"]["test_api"]["usable"]
     assert {o["name"] for o in d["operations"]} == {"get_version", "get_status", "set_mode", "measurement"}
