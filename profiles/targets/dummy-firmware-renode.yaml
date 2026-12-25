@@ -76,3 +76,5 @@ states:
   app:
     - reset.hard
     - console.expect: { pattern: 'dummy-device ready', timeout: 20 }   # MCUboot boots first
+    # The banner comes when Zephyr's HTTP server is told to start, not when it listens
+    - device.wait: { op: get_status, via: rest, timeout: 20 }

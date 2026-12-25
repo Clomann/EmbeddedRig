@@ -148,6 +148,9 @@ def firmware_lab(state_dir, firmware_image):
     lab = Lab(REPO_PROFILES, env=env, state_dir=state_dir / "fw", holder="test-dummy-firmware")
     flashed = lab.flash(FIRMWARE, image=str(firmware_image))
     assert flashed.ok and not flashed.warnings, flashed
+    # the console's banner can come before the HTTP server listens: wait until REST answers
+    ready = lab.device_wait(FIRMWARE, "get_status", via="rest", timeout=30)
+    assert ready.ok, ready.summary
     yield lab
     lab.close()
 
