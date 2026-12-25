@@ -446,6 +446,7 @@ tests/
 | **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding. No debug tools of our own ([decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md)): they come from a debugger MCP server such as embedded-debugger-mcp, and M6 keeps: `embedmcp hold TARGET -- COMMAND`, GDB address and ELF in `target_describe`, the RTT console through OpenOCD's RTT server (`socket://`), ELF tools that need no target. Since [decision 0006](doc/design_decisions/0006-embedded-debugger-mcp-as-the-debug-backend.md) the debugger is also the backend of the debug capability: debug operations in the core for all front ends, with a mode switch that hands the GDB port to another debugger | Agent can diagnose a HardFault to a source line |
 | **M7** | PSU/DMM/power switch (enables power-fail update tests), safety gating with elicitation, BLE/CAN/USB transports, more updater backends, MCP over HTTP for remote use | Full bench automation, remote-capable |
 | **M8** | Virtual bench ([decision 0002](doc/design_decisions/0002-renode-virtual-bench.md)), in stages: (1) serial ports open URLs (`socket://host:port`), `renode` backend (flash, reset, power, debug, console over Renode's monitor), `renode` test marker, checked against Zephyr's public `shell_module`; (2) Zephyr dummy firmware with REST and the update, in Renode on Linux and the Mac; (3) integration scenarios move to it, the Python simulator and `dummy` backends go | The integration suite runs against the dummy firmware in Renode, through the real backends and transports |
+| **M9** | labgrid as a library for bench drivers ([decision 0008](doc/design_decisions/0008-labgrid-for-bench-drivers.md)), one backend at a time next to the old one: (0) a test that a crashed process frees its lease, a smoke test on the real board, one command for the fast gate; (1) `labgrid` backend with the serial console, then go or stop; (2) power; (3) OpenOCD and (4) Saleae as labgrid drivers of ours, offered upstream; (5) CAN, scope, smart plug | Every scenario passes through labgrid's drivers on the simulator, in Renode and on the real board, and the replaced backends are gone |
 
 ### Status
 
@@ -553,6 +554,7 @@ tests/
   `ebd40d9`. The decision is open; before it: a B release. On the way: the simulator stops 1.5 s
   faster per test `0902b34`, a lease read in `describe_target` that lost the race against an idle
   release on Linux `497987e`.
+- **M9** not started: design, migration steps and the fast gate are in decision 0008.
 - Beyond the milestones: shared operation journal `946bfc9` (export in M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.
@@ -571,8 +573,11 @@ run the same tools and tests against it.
   [decision 0002](doc/design_decisions/0002-renode-virtual-bench.md), still proposed): stages 1
   and 2 are built; whether the integration scenarios move to it (stage 3) is open, see M8.
 
-Settled: own bench layer, no Jumpstarter or labgrid for now
-([decision 0001](doc/design_decisions/0001-no-jumpstarter-for-now.md)). Power cuts come first from
+Settled: labgrid becomes a library for bench drivers, under our own capability interfaces, leases and
+profiles ([decision 0008](doc/design_decisions/0008-labgrid-for-bench-drivers.md)). Jumpstarter is
+postponed until boards are shared or a project needs automotive diagnostics
+([decision 0009](doc/design_decisions/0009-jumpstarter-postponed.md)); LAVA isn't adopted
+([decision 0010](doc/design_decisions/0010-lava-not-adopted.md)). Power cuts come first from
 Renode (the simulated board is switched off during an update, and MCUboot has to recover), later
 from a managed USB hub on the real bench; both behind the same PowerSwitch capability. No debug
 tools of our own: live debugging is embedded-debugger-mcp's (decision 0003), which EmbeddedMCP

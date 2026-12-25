@@ -64,10 +64,24 @@ managed hub, on a free port; the board's own port waits for the home lab deploy.
 
 Dashed boxes, and what follows "planned:" in a box, are not built yet:
 
-- **Smart plugs**, such as a Hue plug, as one more power switch backend.
-- **Oscilloscope** over SCPI.
+- **Smart plugs** as one more kind of power switch, through labgrid's drivers where it has one
+  (Shelly, Tapo, TP-Link, ...). It has none for a Hue plug; that one would go through a command.
+- **Oscilloscope** over SCPI, through labgrid's VISA driver.
 - **Scenarios in Renode** (M8 stage 3): the integration scenarios move to the dummy firmware,
   and the Python simulator and the `dummy` backends go.
+
+### labgrid for the bench drivers
+
+[labgrid](https://github.com/labgrid-project/labgrid) becomes a library inside our process, below the
+capability interfaces ([decision 0008](design_decisions/0008-labgrid-for-bench-drivers.md)). Its drivers
+take over the serial console and the power switches. Our OpenOCD and Saleae backends become labgrid
+drivers, which we offer upstream, and CAN is a new one. The front ends, the core with its leases, the
+device interfaces and the profiles don't change. This is the target, not what is built today:
+
+![Target architecture with labgrid](images/architecture-labgrid.png)
+
+Source: [images/architecture-labgrid.drawio](images/architecture-labgrid.drawio), exported like the
+architecture diagram. It replaces that diagram when the migration (M9) is done.
 
 ## Deployment
 
