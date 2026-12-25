@@ -31,9 +31,17 @@ every feature is tested against it end to end.
   validation, parsers).
 
 ```sh
-pytest tests/integration    # end to end against the dummy device simulator
-pytest --run-hardware       # also the tests that need the real bench
+pytest -n 4 --dist loadfile          # everything, in four processes (about a minute)
+pytest -n 4 --dist loadfile --gate   # the fast gate: only the scenarios through the bench layer
 RENODE_HOST=... RENODE_SHARED_DIR=... pytest --run-renode   # and those that need a running Renode
+```
+
+The smoke test in `tests/hardware` checks a real board through its target profile: bench, device
+API, flashing, console and a power cut. It flashes the board and switches its power;
+`-k "bench or answers"` only reads:
+
+```sh
+pytest tests/hardware --run-hardware --embeddedrig-profiles DIR --embeddedrig-target NAME --embeddedrig-image IMAGE
 ```
 
 ## Use

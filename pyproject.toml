@@ -26,7 +26,7 @@ panel = ["textual>=8.0"]
 pytest = ["pytest>=8.0"]  # bench suites through the plugin and test_run
 elf = ["pyelftools>=0.30"]  # ELF tools: symbols, source lines, memory use
 dev = [
-    "pytest>=8.0", "import-linter>=2.0", "ruff>=0.5", "pyserial>=3.5", "textual>=8.0",
+    "pytest>=8.0", "pytest-xdist>=3.6", "import-linter>=2.0", "ruff>=0.5", "pyserial>=3.5", "textual>=8.0",
     "logic2-automation>=2.4.51", "pyelftools>=0.30",
 ]
 

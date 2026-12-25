@@ -19,7 +19,8 @@ driven by three thin front ends: an MCP server, a pytest plugin and a CLI.
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # setup
 git submodule update --init        # third_party/: external projects (decision 0003)
 .venv/bin/pip install -e .          # re-run after changing entry points in pyproject.toml
-.venv/bin/pytest -q                 # tests (hardware and Renode tests skipped; --run-hardware, --run-renode)
+.venv/bin/pytest -q -n 4 --dist loadfile   # tests (hardware and Renode tests skipped; --run-hardware, --run-renode)
+.venv/bin/pytest -q -n 4 --dist loadfile --gate   # fast gate while working on the bench layer (decision 0008)
 .venv/bin/lint-imports              # layering rules
 .venv/bin/ruff check src tests      # lint
 ```
@@ -69,7 +70,8 @@ them all.
   before/after an update).
 - `tests/unit/` only for logic that is hard to reach end to end (factory selection, config
   validation, parsers); use the mocks in `embeddedrig.testing`. Don't mirror every module.
-- `tests/hardware/` is marked `hardware` and skipped by default. Tests that need a running Renode
+- `tests/hardware/` is marked `hardware` and skipped by default: a smoke test for a real board, any
+  target profile. It flashes and cuts the power, so ask before running it on a board. Tests that need a running Renode
   are marked `renode` (`RENODE_HOST`, `RENODE_SHARED_DIR`) and skipped by default too;
   `test_dummy_firmware.py` downloads the dummy firmware's pinned release, or takes a local
   build (`DUMMY_FIRMWARE_HEX` with `DUMMY_FIRMWARE_RESC`; `DUMMY_FIRMWARE_UPDATE` for an update

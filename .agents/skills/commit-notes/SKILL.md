@@ -32,7 +32,7 @@ For each group, in order:
    REPO=$(pwd); WT=$(mktemp -d)/wt
    git worktree add --detach "$WT" HEAD
    git diff --cached --binary | (cd "$WT" && git apply --index)
-   (cd "$WT" && export PYTHONPATH="$WT/src" && "$REPO"/.venv/bin/pytest -q &&
+   (cd "$WT" && export PYTHONPATH="$WT/src" && "$REPO"/.venv/bin/pytest -q -n 4 --dist loadfile &&
      "$REPO"/.venv/bin/lint-imports && "$REPO"/.venv/bin/ruff check src tests)
    git worktree remove --force "$WT"
    ```
