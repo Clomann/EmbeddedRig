@@ -100,3 +100,16 @@ def test_console_and_test_api_over_a_socket_url(env, socket_env, state_dir):
         assert not result.ok and result.error["code"] == "resource_unavailable", result
     finally:
         lab.close()
+
+
+def test_a_directory_is_no_serial_port(env, state_dir, tmp_path):
+    """A port's path that names a directory, as a by-id folder does when the variable for the
+    port's name is empty, is unavailable, and the console says why instead of failing to open."""
+    lab = Lab(REPO_PROFILES, env={**env, "DUMMY_DEVICE_CONSOLE_PTY": str(tmp_path)}, state_dir=state_dir)
+    try:
+        uart = lab.bench_status("dummy").data["benches"]["dummy"]["uart-con"]
+        assert uart["status"] == "unavailable" and "is a directory" in uart["detail"], uart
+        read = lab.console_read("dummy-device")
+        assert not read.ok and "is a directory" in read.summary, read.summary
+    finally:
+        lab.close()

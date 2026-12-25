@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import socket
 import time
 from collections.abc import Mapping
@@ -11,7 +10,7 @@ from typing import Any
 
 from embedmcp.core.config.models import Resource
 from embedmcp.core.factory.registry import Registry
-from embedmcp.core.host import HostContext
+from embedmcp.core.host import HostContext, serial_path_problem
 
 OK, UNAVAILABLE, UNRESOLVED, UNKNOWN = "ok", "unavailable", "unresolved", "unknown"
 
@@ -46,7 +45,8 @@ def probe_resource(
                 return _probe_tcp(status, host, port, timeout)
             if "://" in path:
                 return status(UNKNOWN, f"{path}: checked when it is opened")
-            return status(OK, path) if os.path.exists(path) else status(UNAVAILABLE, f"{path} does not exist")
+            problem = serial_path_problem(path)
+            return status(UNAVAILABLE, problem) if problem else status(OK, path)
         if "match" in params:
             return _probe_usb_serial(status, params["match"])
         return status(UNKNOWN, "neither 'path' nor 'match' given")

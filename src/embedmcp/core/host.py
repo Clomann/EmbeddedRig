@@ -42,7 +42,8 @@ def find_serial_port(resource: dict[str, Any]) -> tuple[str | None, str | None]:
             return None, f"unset environment variable in {path}"
         if "://" in str(path):
             return str(path), None
-        return (str(path), None) if os.path.exists(str(path)) else (None, f"{path} does not exist")
+        problem = serial_path_problem(str(path))
+        return (None, problem) if problem else (str(path), None)
     if match:
         from serial.tools import list_ports
 
@@ -52,6 +53,16 @@ def find_serial_port(resource: dict[str, Any]) -> tuple[str | None, str | None]:
                 return port.device, None
         return None, f"no USB serial port matching {match}"
     return None, "serial_port resource needs 'path' or 'match'"
+
+
+def serial_path_problem(path: str) -> str | None:
+    """Why the device path can't be a serial port, ``None`` if it can: a directory is none, e.g.
+    a by-id folder whose variable for the port's name is empty."""
+    if not os.path.exists(path):
+        return f"{path} does not exist"
+    if os.path.isdir(path):
+        return f"{path} is a directory, not a serial port (is the variable for its name empty?)"
+    return None
 
 
 def open_serial_port(path: str, baudrate: int, timeout: float) -> Any:
