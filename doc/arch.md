@@ -58,25 +58,26 @@ command line, such as a home-made relay board; `uhubctl` for a port of a managed
 `power_switch` with the backend that switches it, so one lease covers one outlet; a target
 names its outlet and what else loses power with it, such as a probe and a USB-UART on the same
 USB cable, which EmbeddedRig closes before the cut and waits for after it. Checked on a real
-managed hub, on a free port; the board's own port waits for the home lab deploy.
+managed hub, on a free port; the board's own port waits for the home lab deploy. `labgrid` switches
+smart plugs and power strips on the network with labgrid's drivers
+([decision 0008](design_decisions/0008-labgrid-for-bench-drivers.md)); no real plug has been tried.
 
 ## Planned
 
 Dashed boxes, and what follows "planned:" in a box, are not built yet:
 
-- **Smart plugs** as one more kind of power switch, through labgrid's drivers where it has one
-  (Shelly, Tapo, TP-Link, ...). It has none for a Hue plug; that one would go through a command.
 - **Oscilloscope** over SCPI, through labgrid's VISA driver.
 - **Scenarios in Renode** (M8 stage 3): the integration scenarios move to the dummy firmware,
   and the Python simulator and the `dummy` backends go.
 
 ### labgrid for the bench drivers
 
-[labgrid](https://github.com/labgrid-project/labgrid) becomes a library inside our process, below the
-capability interfaces ([decision 0008](design_decisions/0008-labgrid-for-bench-drivers.md)). Its drivers
-take over the serial console and the power switches. Our OpenOCD and Saleae backends become labgrid
-drivers, which we offer upstream, and CAN is a new one. The front ends, the core with its leases, the
-device interfaces and the profiles don't change. This is the target, not what is built today:
+[labgrid](https://github.com/labgrid-project/labgrid) becomes a library inside our process, below
+the capability interfaces ([decision 0008](design_decisions/0008-labgrid-for-bench-drivers.md)).
+Its drivers offer a serial console and network power switches (built), and later the oscilloscope.
+Our OpenOCD and Saleae backends become labgrid drivers if upstream wants them, and CAN is a new
+one. The front ends, the core with its leases, the device interfaces and the profiles don't
+change. This is the target, not what is built today:
 
 ![Target architecture with labgrid](images/architecture-labgrid.png)
 

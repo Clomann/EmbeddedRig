@@ -6,8 +6,12 @@ cable disappears and enumerates again."""
 
 from __future__ import annotations
 
+import json
 import shlex
 import shutil
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import yaml
@@ -195,3 +199,75 @@ def test_power_through_mcp_the_cli_and_the_fixture(mcp, lab, profiles, env, stat
     code = mcp("journal_export", target=TARGET, since=start)["data"]["code"]
     steps = [line.strip() for line in code.splitlines() if line.strip().startswith("target.power")]
     assert steps == ['target.power("cycle", off_time=0.1)', 'target.power("off")', 'target.power("on")']
+
+
+class SmartPlug(BaseHTTPRequestHandler):
+    """A Shelly plug's RPC (Gen 2): Switch.Set and Switch.GetStatus. ``hang`` makes it accept
+    requests and never answer, like a plug that lost its Wi-Fi."""
+
+    on, hang, broken = False, False, False
+
+    def do_POST(self) -> None:
+        plug = type(self)
+        if plug.hang:
+            time.sleep(10)
+            return
+        if plug.broken:
+            self.send_error(500)
+            return
+        call = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert self.path == "/rpc" and call["params"]["id"] == "0", call  # labgrid sends the index as text
+        if call["method"] == "Switch.Set":
+            plug.on = call["params"]["on"]
+        body = json.dumps({"id": call["id"], "result": {"output": plug.on}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+def test_smart_plug_through_labgrid(tmp_path, sim, state_dir):
+    """An outlet on the network, switched by labgrid's driver for it (decision 0008)."""
+    plug = type("Plug", (SmartPlug,), {})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), plug)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    root = tmp_path / "plug-profiles"
+    shutil.copytree(REPO_PROFILES, root)
+    outlet = {"type": "power_switch", "backend": "labgrid", "model": "shelly_gen2",
+              "host": f"http://admin:secret@127.0.0.1:{server.server_port}", "timeout": 5}
+    (root / "benches" / "plugs.yaml").write_text(yaml.safe_dump(
+        {"bench": "plugs", "resources": {"plug": outlet, "typo": {**outlet, "model": "shelly"}}}))
+    (root / "targets" / "plugged.yaml").write_text(yaml.safe_dump(
+        {"target": "plugged", "board": "dummy-board", "bench": "plugs", "capabilities": {"power": {"resource": "plug"}}}))
+    lab = Lab(root, env=sim.env(), state_dir=state_dir, holder="test-lab")
+    try:
+        status = lab.bench_status("plugs").data["benches"]["plugs"]
+        assert status["plug"]["status"] == "ok", status
+        assert status["typo"]["status"] == "unavailable" and "shelly_gen2" in status["typo"]["detail"]
+
+        on = lab.power("plugged", "on")
+        assert on.ok and on.data["state"] == "on" and plug.on, on.summary
+        off = lab.power("plugged", "off")
+        assert off.ok and off.data["state"] == "off" and not plug.on, off.summary
+
+        plug.broken = True  # requests names the whole URL here
+        broken = lab.power("plugged", "on")
+        assert broken.error["code"] == "tool_failed" and "500 Server Error" in broken.summary, broken
+        assert "secret" not in json.dumps(broken.to_dict()), broken
+
+        plug.hang = True
+        hung = lab.power("plugged", "on")
+        assert hung.error["code"] == "timeout" and "after 5 s" in hung.summary, hung
+        assert "secret" not in json.dumps(hung.to_dict()), hung
+
+        server.shutdown()
+        server.server_close()
+        gone = lab.power("plugged", "on")
+        assert gone.error["code"] == "tool_failed" and "refused" in gone.summary, gone
+        assert "secret" not in gone.summary
+    finally:
+        lab.close()

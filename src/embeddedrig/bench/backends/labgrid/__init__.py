@@ -3,6 +3,8 @@ library (decision 0008). No labgrid environment file, coordinator or exporter: t
 objects are made from the bench profile.
 
 - **console** on a ``serial_port`` resource: see ``console``.
+- **power** on a ``power_switch`` resource, for network power switches and smart plugs: see
+  ``power``.
 """
 
 from __future__ import annotations
@@ -11,12 +13,12 @@ import importlib.util
 from typing import Any
 
 from embeddedrig.bench.backends.base import Backend
-from embeddedrig.bench.backends.labgrid import console
+from embeddedrig.bench.backends.labgrid import console, power
 from embeddedrig.core.errors import NotSupported
 from embeddedrig.core.host import HostContext
 
-_PARTS = {"serial_port": console.LabgridConsole}
-_KINDS = {"console": console.LabgridConsole}
+_PARTS = {"serial_port": console.LabgridConsole, "power_switch": power.LabgridPowerSwitch}
+_KINDS = {"console": console.LabgridConsole, "power": power.LabgridPowerSwitch}
 
 
 def _part(config: dict[str, Any]) -> Any:
@@ -24,7 +26,7 @@ def _part(config: dict[str, Any]) -> Any:
 
 
 class LabgridBackend(Backend):
-    PROVIDES = frozenset({"console"})
+    PROVIDES = frozenset({"console", "power"})
     RESOURCE_TYPES = frozenset(_PARTS)
     HOSTS = frozenset({"linux", "darwin"})  # labgrid needs fcntl
     PRIORITY = 110  # ``auto`` prefers serial_console until the migration is done

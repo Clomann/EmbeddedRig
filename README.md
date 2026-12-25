@@ -109,6 +109,8 @@ that lose power with it, such as a probe and a USB-UART on the same USB cable:
 dut-power: { type: power_switch, backend: uhubctl, location: "1-1", port: 3 }
 # or a relay board's command line tool (state: optional; on/off or exit code 0/1)
 relay-2:   { type: power_switch, backend: command, on: "relayctl 2 on", off: "relayctl 2 off", state: "relayctl 2 get" }
+# or a smart plug, through one of labgrid's drivers for network power switches
+plug:      { type: power_switch, backend: labgrid, model: shelly_gen2, host: "http://192.0.2.7", index: 0 }
 # target
 capabilities:
   power: { resource: dut-power, powers: [probe, uart-con], powers_timeout: 20 }
@@ -128,7 +130,16 @@ The `uhubctl` backend switches a port of a managed USB hub with
 are its `-l` and `-p`; `exact: true` (`-e`) switches only that half of a USB3 hub, `repeat`
 is `-r`, and `args` passes any other option. On Linux uhubctl needs a udev rule for the hub
 (or root). `embeddedrig.testing.fake_uhubctl` is a fake `uhubctl` with uhubctl's command line
-and output, for tests without a hub. A Renode target switches its simulated machine with
+and output, for tests without a hub.
+
+The `labgrid` backend (`pip install 'embeddedrig[labgrid]'`) switches smart plugs and network power
+strips: `model` is one of [labgrid's power drivers](https://labgrid.readthedocs.io/en/latest/configuration.html#networkpowerport),
+such as `shelly_gen1`, `shelly_gen2`, `tapo`, `tplink`, `netio` or `rest`. A model may need another
+package (`tapo` and `tplink`: `python-kasa`) or its login in environment variables. The same backend
+offers a console on labgrid's serial driver (`console: { driver: labgrid, ... }`), which also opens
+`rfc2217://host:port`.
+
+A Renode target switches its simulated machine with
 `power: { via: flash }`: off pauses it, on clears the board profile's RAM (`memory.ram`) and
 boots it from its flash, as `zephyr-shell-renode` does.
 
