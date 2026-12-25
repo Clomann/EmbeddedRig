@@ -1,7 +1,7 @@
 import json
 import pathlib
 
-from embedmcp.frontends.cli.main import main
+from embeddedrig.frontends.cli.main import main
 
 PROFILES = str(pathlib.Path(__file__).resolve().parents[2] / "profiles")
 

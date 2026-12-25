@@ -4,8 +4,8 @@ import textwrap
 
 import pytest
 
-from embedmcp.core.host import HostContext
-from embedmcp.core.lab import Lab
+from embeddedrig.core.host import HostContext
+from embeddedrig.core.lab import Lab
 
 REPO_PROFILES = pathlib.Path(__file__).resolve().parents[3] / "profiles"
 CTX = HostContext(os="darwin", which=lambda exe: None)

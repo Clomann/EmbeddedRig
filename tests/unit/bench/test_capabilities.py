@@ -1,9 +1,9 @@
 import pytest
 
-from embedmcp.bench.backends.base import Backend
-from embedmcp.bench.capabilities import CAPABILITY_INTERFACES, Flasher
-from embedmcp.core.errors import NotSupported
-from embedmcp.core.host import HostContext
+from embeddedrig.bench.backends.base import Backend
+from embeddedrig.bench.capabilities import CAPABILITY_INTERFACES, Flasher
+from embeddedrig.core.errors import NotSupported
+from embeddedrig.core.host import HostContext
 
 
 def test_every_kind_maps_to_an_abstract_interface():

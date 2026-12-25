@@ -1,9 +1,9 @@
 ---
 name: commit-notes
-description: Commit rules for this repo (EmbeddedMCP) - Conventional Commits with the repo's scopes, smallest semantically coherent commits that each pass the checks, and how to check them. Use whenever preparing, staging, checking or writing a commit here; together with any personal commit skill, where these rules win for this repo.
+description: Commit rules for this repo (EmbeddedRig) - Conventional Commits with the repo's scopes, smallest semantically coherent commits that each pass the checks, and how to check them. Use whenever preparing, staging, checking or writing a commit here; together with any personal commit skill, where these rules win for this repo.
 ---
 
-# Commit notes for EmbeddedMCP
+# Commit notes for EmbeddedRig
 
 Agents may commit in this repo without asking first, once a unit of work is finished and the
 checks pass. Where a personal or global commit skill says otherwise (e.g. "stage only"), this

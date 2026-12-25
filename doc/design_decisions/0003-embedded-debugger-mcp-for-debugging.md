@@ -2,7 +2,7 @@
 
 - Status: accepted (2026-12-23): no debug tools of our own; the debugger is embedded-debugger-mcp,
   with a plain-GDB backend in our fork (spike below). Amended by
-  [0006](0006-embedded-debugger-mcp-as-the-debug-backend.md): EmbeddedMCP calls it as the backend
+  [0006](0006-embedded-debugger-mcp-as-the-debug-backend.md): EmbeddedRig calls it as the backend
   of its debug capability instead of only standing next to it.
 - Date: 2026-12-22
 
@@ -20,7 +20,7 @@ since 2025) already offers most of this as an MCP server:
 - flash and RTT (with defmt decoding)
 - safety switches: no memory writes and no flash erase unless enabled
 
-The proposal: use it **next to** EmbeddedMCP, as a second MCP server, and drop our own debug
+The proposal: use it **next to** EmbeddedRig, as a second MCP server, and drop our own debug
 tools from M6.
 
 ## How it would reach the board
@@ -43,16 +43,16 @@ through it: flashing (we have it) and RTT (see below).
 | Where | Change | Size |
 |---|---|---|
 | **OpenOCD config** (home lab) | It needs `gdb_memory_map disable`, or it rejects the connection. That also affects the IDE's GDB: without the memory map GDB doesn't know where flash is and sets software breakpoints there, which fail. `gdb_breakpoint_override hard` makes OpenOCD use hardware breakpoints instead; whether Cortex-Debug still works the same needs checking. | 2 lines, but it changes your own debugging |
-| **embedmcp image** (home lab) | Build the binary in a Rust stage of the Dockerfile; there are no prebuilt releases. Pin a version. | Dockerfile stage |
-| **Where it runs** | It speaks MCP over stdio only. The agent starts it through SSH in the embedmcp container: `ssh lab-host docker exec -i embedmcp embedded-debugger-mcp serve`. It reaches `openocd:3333` on the compose network; no new ports. | agent config |
+| **embeddedrig image** (home lab) | Build the binary in a Rust stage of the Dockerfile; there are no prebuilt releases. Pin a version. | Dockerfile stage |
+| **Where it runs** | It speaks MCP over stdio only. The agent starts it through SSH in the embeddedrig container: `ssh lab-host docker exec -i embeddedrig embedded-debugger-mcp serve`. It reaches `openocd:3333` on the compose network; no new ports. | agent config |
 | **Arbitration, debugger → us** | Nothing to do. The OpenOCD config already raises `target_busy` for our operations while any GDB is attached, and this tool is a GDB client. | — |
-| **Arbitration, us → debugger** | It doesn't know our leases, so it can attach in the middle of an update and halt the core (our attach event halts it). New CLI command `embedmcp hold TARGET -- COMMAND`: takes the lease for the life of the command, using the shared lease state as `test_run` does. The agent config starts it through that. | ~60 lines, CLI + core |
+| **Arbitration, us → debugger** | It doesn't know our leases, so it can attach in the middle of an update and halt the core (our attach event halts it). New CLI command `embeddedrig hold TARGET -- COMMAND`: takes the lease for the life of the command, using the shared lease state as `test_run` does. The agent config starts it through that. | ~60 lines, CLI + core |
 | **IDE's GDB vs. it** | OpenOCD allows one GDB connection per core, so they exclude each other. Nothing to do. | — |
 | **`target_describe`** | Also report the GDB address and the ELF from the target profile, so the agent can pass them to `connect` and `unwind_exception`. | small, core |
 | **RTT console** (stays ours) | OpenOCD's own RTT server (`rtt setup`, `rtt server start`) offers channels on a TCP port. Our serial backend reaches it as `socket://openocd:PORT` once it opens ports with `serial_for_url` (shared with [0002](0002-renode-virtual-bench.md)). | profile + ~4 lines |
 | **M6 in PLAN.md** | Drop: halt/resume, memory, registers, backtrace, breakpoints, fault decoding on the target. Keep: RTT console, and the ELF tools that need no target (`symbolize`, `size_report`, decoding a fault from a log), if still wanted. | plan |
 
-No change to the layering or the MCP tools of EmbeddedMCP.
+No change to the layering or the MCP tools of EmbeddedRig.
 
 ## Safety
 
@@ -169,12 +169,12 @@ A spike on the bench, with the user's OK since attaching halts the core:
 dummy device has no GDB server, so it can't stand in here; Renode could, once 0002 runs. Then
 decide: accepted or not.
 
-The maintainer has decided that EmbeddedMCP gets no debug tools of its own, whatever the spike
+The maintainer has decided that EmbeddedRig gets no debug tools of its own, whatever the spike
 shows. If embedded-debugger-mcp fails it, we look for another debugger MCP server. The spike
 against Renode is done, and so is the plain-GDB backend, tested on Renode and on the real
 board's CM7 and CM4, reset included (above). The patch lives on the branch `feat/gdb-backend`
 of the user's fork (github.com/Clomann/embedded-debugger-mcp), a submodule at
-`third_party/embedded-debugger-mcp`; the home lab builds it into the embedmcp image with memory
+`third_party/embedded-debugger-mcp`; the home lab builds it into the embeddedrig image with memory
 writes and flash erase off. The fork also has the two upstream PR branches: `pr/gdb-backend`
 and, stacked on it, `pr/memory-write-off`. Still open:
 - the ELF matching the board's image, for symbols: the Release ELF is a later build

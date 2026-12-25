@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "embedmcp"
+name = "embeddedrig"
 version = "0.0.1"
 description = "Generic MCP server and test library for embedded integration tests"
 readme = "README.md"
@@ -31,44 +31,44 @@ dev = [
 ]
 
 [project.scripts]
-embedmcp = "embedmcp.frontends.cli.main:main"
-embedmcp-dummy-device = "embedmcp.simulators.dummy_device.cli:main"
-embedmcp-panel = "embedmcp_panel.app:main"
+embeddedrig = "embeddedrig.frontends.cli.main:main"
+embeddedrig-dummy-device = "embeddedrig.simulators.dummy_device.cli:main"
+embeddedrig-panel = "embeddedrig_panel.app:main"
 
 [project.entry-points.pytest11]
-embedmcp = "embedmcp.frontends.pytest_plugin.plugin"
+embeddedrig = "embeddedrig.frontends.pytest_plugin.plugin"
 
 # Built-in implementations register in the same entry point groups as external
-# plugins: embedmcp.backends, embedmcp.transports, embedmcp.protocols,
-# embedmcp.api_providers, embedmcp.updaters. Re-run `pip install -e .` after changes.
+# plugins: embeddedrig.backends, embeddedrig.transports, embeddedrig.protocols,
+# embeddedrig.api_providers, embeddedrig.updaters. Re-run `pip install -e .` after changes.
 
-[project.entry-points."embedmcp.backends"]
-dummy = "embedmcp.bench.backends.dummy:DummyBackend"
-command = "embedmcp.bench.backends.command:CommandBackend"
-serial_console = "embedmcp.bench.backends.serial_console:SerialConsoleBackend"
-probe-rs = "embedmcp.bench.backends.probe_rs:ProbeRsBackend"
-openocd = "embedmcp.bench.backends.openocd:OpenOcdBackend"
-saleae = "embedmcp.bench.backends.saleae:SaleaeBackend"
-renode = "embedmcp.bench.backends.renode:RenodeBackend"
-uhubctl = "embedmcp.bench.backends.uhubctl:UhubctlBackend"
-embedded-debugger-mcp = "embedmcp.bench.backends.embedded_debugger_mcp:EmbeddedDebuggerMcpBackend"
+[project.entry-points."embeddedrig.backends"]
+dummy = "embeddedrig.bench.backends.dummy:DummyBackend"
+command = "embeddedrig.bench.backends.command:CommandBackend"
+serial_console = "embeddedrig.bench.backends.serial_console:SerialConsoleBackend"
+probe-rs = "embeddedrig.bench.backends.probe_rs:ProbeRsBackend"
+openocd = "embeddedrig.bench.backends.openocd:OpenOcdBackend"
+saleae = "embeddedrig.bench.backends.saleae:SaleaeBackend"
+renode = "embeddedrig.bench.backends.renode:RenodeBackend"
+uhubctl = "embeddedrig.bench.backends.uhubctl:UhubctlBackend"
+embedded-debugger-mcp = "embeddedrig.bench.backends.embedded_debugger_mcp:EmbeddedDebuggerMcpBackend"
 
-[project.entry-points."embedmcp.transports"]
-http = "embedmcp.device.transports.http:HttpTransport"
-serial = "embedmcp.device.transports.serial:SerialTransport"
+[project.entry-points."embeddedrig.transports"]
+http = "embeddedrig.device.transports.http:HttpTransport"
+serial = "embeddedrig.device.transports.serial:SerialTransport"
 
-[project.entry-points."embedmcp.protocols"]
-rest-json = "embedmcp.device.protocols.rest_json:RestJsonProtocol"
-text-commands = "embedmcp.device.protocols.text_commands:TextCommandsProtocol"
+[project.entry-points."embeddedrig.protocols"]
+rest-json = "embeddedrig.device.protocols.rest_json:RestJsonProtocol"
+text-commands = "embeddedrig.device.protocols.text_commands:TextCommandsProtocol"
 
-[project.entry-points."embedmcp.api_providers"]
-yaml = "embedmcp.device.api.providers.yaml_provider:YamlApiProvider"
+[project.entry-points."embeddedrig.api_providers"]
+yaml = "embeddedrig.device.api.providers.yaml_provider:YamlApiProvider"
 
-[project.entry-points."embedmcp.updaters"]
-step-updater = "embedmcp.device.updaters.step_updater:StepUpdater"
+[project.entry-points."embeddedrig.updaters"]
+step-updater = "embeddedrig.device.updaters.step_updater:StepUpdater"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/embedmcp", "src/embedmcp_panel"]
+packages = ["src/embeddedrig", "src/embeddedrig_panel"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -83,41 +83,41 @@ src = ["src"]
 
 # Layering rules, checked with `lint-imports`. See doc/arch.md.
 [tool.importlinter]
-root_packages = ["embedmcp", "embedmcp_panel"]
+root_packages = ["embeddedrig", "embeddedrig_panel"]
 
 [[tool.importlinter.contracts]]
 name = "Layers: frontends -> core -> bench/device"
 type = "layers"
 layers = [
-    "embedmcp.frontends",
-    "embedmcp.core",
-    "embedmcp.bench | embedmcp.device",
+    "embeddedrig.frontends",
+    "embeddedrig.core",
+    "embeddedrig.bench | embeddedrig.device",
 ]
 # Implementations may use the core's result, error and host-context types.
 # (No such imports exist yet in the skeleton, so unmatched ignores are not an error.)
 unmatched_ignored_imports_alerting = "none"
 ignored_imports = [
-    "embedmcp.bench.** -> embedmcp.core.results",
-    "embedmcp.bench.** -> embedmcp.core.errors",
-    "embedmcp.bench.** -> embedmcp.core.host",
-    "embedmcp.device.** -> embedmcp.core.results",
-    "embedmcp.device.** -> embedmcp.core.errors",
-    "embedmcp.device.** -> embedmcp.core.host",
+    "embeddedrig.bench.** -> embeddedrig.core.results",
+    "embeddedrig.bench.** -> embeddedrig.core.errors",
+    "embeddedrig.bench.** -> embeddedrig.core.host",
+    "embeddedrig.device.** -> embeddedrig.core.results",
+    "embeddedrig.device.** -> embeddedrig.core.errors",
+    "embeddedrig.device.** -> embeddedrig.core.host",
 ]
 
 [[tool.importlinter.contracts]]
 name = "Simulators speak wire protocols only"
 type = "forbidden"
-source_modules = ["embedmcp.simulators"]
+source_modules = ["embeddedrig.simulators"]
 forbidden_modules = [
-    "embedmcp.frontends",
-    "embedmcp.core",
-    "embedmcp.bench",
-    "embedmcp.device",
-    "embedmcp.testing",
+    "embeddedrig.frontends",
+    "embeddedrig.core",
+    "embeddedrig.bench",
+    "embeddedrig.device",
+    "embeddedrig.testing",
 ]
 
 [[tool.importlinter.contracts]]
 name = "The panel is an MCP client: it and the library never import each other"
 type = "independence"
-modules = ["embedmcp", "embedmcp_panel"]
+modules = ["embeddedrig", "embeddedrig_panel"]

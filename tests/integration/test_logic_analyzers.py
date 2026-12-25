@@ -16,7 +16,7 @@ import pytest
 import yaml
 from helpers import REPO_PROFILES
 
-from embedmcp.core.lab import Lab
+from embeddedrig.core.lab import Lab
 
 SIMULATED_LOGIC_8 = "F4243"
 

@@ -16,7 +16,7 @@ named by the target's wiring (`SPI_MOSI`, not `ch3`). Two places can decode:
 
 ## Decision
 
-Decode in the core (`embedmcp.core.decoders`), on the samples. Analyzer software doesn't decode
+Decode in the core (`embeddedrig.core.decoders`), on the samples. Analyzer software doesn't decode
 for us for now.
 
 - The same decoders work with every analyzer backend (the dummy, Saleae, later sigrok or a

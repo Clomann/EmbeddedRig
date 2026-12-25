@@ -1,6 +1,6 @@
 # Architecture
 
-![EmbeddedMCP architecture](images/architecture.png)
+![EmbeddedRig architecture](images/architecture.png)
 
 The source of the diagram is [images/architecture.drawio](images/architecture.drawio). Edit it in draw.io and re-export the PNG:
 
@@ -10,11 +10,11 @@ drawio -x -f png -s 2 -b 10 -o doc/images/architecture.png doc/images/architectu
 
 ## Layers
 
-Folders mirror the layers; paths are under `src/embedmcp/` unless they say otherwise.
+Folders mirror the layers; paths are under `src/embeddedrig/` unless they say otherwise.
 
 | Layer | Folder | Role |
 |---|---|---|
-| **Front ends** | `frontends/` (`mcp_server`, `pytest_plugin`, `cli`); the control panel in `src/embedmcp_panel/` | MCP server, pytest plugin and CLI. They contain no logic of their own and call the same core library, so an agent session can be replayed as a test. Clients of the MCP server, such as the control panel (`embedmcp_panel`), sit above them and reach the core only over MCP. |
+| **Front ends** | `frontends/` (`mcp_server`, `pytest_plugin`, `cli`); the control panel in `src/embeddedrig_panel/` | MCP server, pytest plugin and CLI. They contain no logic of their own and call the same core library, so an agent session can be replayed as a test. Clients of the MCP server, such as the control panel (`embeddedrig_panel`), sit above them and reach the core only over MCP. |
 | **Core library** | `core/` | Targets and states, leases, resource sessions, config loading, journal, actions and safety gating, result and error types, test runs (a target's bench suite in its own pytest process), ELF reading (symbols, source lines, memory use, Cortex-M fault dumps), signal measurements and protocol decoders on captured samples ([decision 0005](design_decisions/0005-protocol-decoders-in-the-core.md)), plus the factories that pick concrete implementations. |
 | **Bench capabilities** | `bench/` (`capabilities/` the interfaces, `backends/` below them) | How we reach the board: flashing, reset, debug, console, build and instruments. Generic interfaces sit on top; tool-specific backends sit below. |
 | **Device interfaces** | `device/` (`api/`, `updaters/`, `protocols/`, `transports/`) | What the product itself offers: device API operations and the updater, on top of protocols (REST/JSON, text commands), on top of transports (HTTP, serial). |
@@ -46,7 +46,7 @@ core and the MCP tools don't change.
   server over stdio and keeps all knowledge of its tools and result texts; its bottom side is
   the profile's `gdb` block and the GDB servers of the bench (OpenOCD's, one per core, or
   Renode's). A mode switch (`managed`, `direct`) hands the GDB ports to a debugger outside
-  EmbeddedMCP, such as the IDE's. What needs only the ELF stays ours and needs no target:
+  EmbeddedRig, such as the IDE's. What needs only the ELF stays ours and needs no target:
   `elf_symbolize`, `elf_size_report` and `fault_decode` (a Cortex-M fault dump from a log).
 
 ## Power switches
@@ -57,7 +57,7 @@ command line, such as a home-made relay board; `uhubctl` for a port of a managed
 `renode` for the simulated machine. A bench names each outlet as a resource of type
 `power_switch` with the backend that switches it, so one lease covers one outlet; a target
 names its outlet and what else loses power with it, such as a probe and a USB-UART on the same
-USB cable, which EmbeddedMCP closes before the cut and waits for after it. Checked on a real
+USB cable, which EmbeddedRig closes before the cut and waits for after it. Checked on a real
 managed hub, on a free port; the board's own port waits for the home lab deploy.
 
 ## Planned
@@ -85,7 +85,7 @@ architecture diagram. It replaces that diagram when the migration (M9) is done.
 
 ## Deployment
 
-![EmbeddedMCP deployment](images/deployment.png)
+![EmbeddedRig deployment](images/deployment.png)
 
 Source: [images/deployment.drawio](images/deployment.drawio), exported like the architecture
 diagram.
@@ -93,27 +93,27 @@ diagram.
 On the home lab the bench hangs off a Linux host, because Docker on macOS can't hand a USB
 probe to a container. The host runs Docker Compose services on one network:
 
-- **openocd** is one long-running OpenOCD that owns the probe. EmbeddedMCP sends flash, verify,
+- **openocd** is one long-running OpenOCD that owns the probe. EmbeddedRig sends flash, verify,
   erase and reset to its Tcl port (the `openocd` backend with a resource of `backend: openocd`
   and a `host`); debuggers connect to its GDB ports, one per core. While GDB is attached,
-  EmbeddedMCP's operations fail with `target_busy` instead of disturbing the session.
-- **embedmcp** runs `embedmcp serve` over streamable HTTP, published on the host's loopback
+  EmbeddedRig's operations fail with `target_busy` instead of disturbing the session.
+- **embeddedrig** runs `embeddedrig serve` over streamable HTTP, published on the host's loopback
   only; an agent on the dev machine reaches it through an SSH tunnel. It reads the serial ports
   itself (the host's `/dev` is mounted at `/host/dev`) and owns the leases and the journal, so
   all access to the bench goes through this one process. The image also holds
   embedded-debugger-mcp, which the debug capability starts for each session, with its safety
   switches from the target profile.
 - **logic2** runs Saleae's headless Logic 2 automation server and owns the logic analyzer.
-  EmbeddedMCP's `saleae` backend talks gRPC to it; the server writes exports to a volume that
+  EmbeddedRig's `saleae` backend talks gRPC to it; the server writes exports to a volume that
   both containers mount at the same path (`export_dir`).
-- **renode** runs Renode with simulated MCUs (decision 0002). EmbeddedMCP's `renode` backend
+- **renode** runs Renode with simulated MCUs (decision 0002). EmbeddedRig's `renode` backend
   drives it through the monitor port, and the console reaches a simulated UART as
   `socket://renode:PORT`. It reads images from `/workspace` like OpenOCD.
 - **dev** is the IDE with the toolchain.
 
 Images and sources live in `/workspace`, at the same path in every container, so a path in a
 command needs no translation. The dev machine deploys with Ansible from the bench-host project,
-which builds EmbeddedMCP into a wheel from a checkout; the lab host needs no checkout. What
+which builds EmbeddedRig into a wheel from a checkout; the lab host needs no checkout. What
 differs between hosts (probe serial, console port, analyzer ID) comes from the bench-host `.env`,
 not from edited profiles. The oscilloscope (SCPI over the LAN) comes later.
 

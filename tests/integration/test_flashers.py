@@ -13,8 +13,8 @@ import pytest
 import yaml
 from helpers import REPO_PROFILES
 
-from embedmcp.simulators.dummy_device.fake_tools import ToolError
-from embedmcp.simulators.dummy_device.openocd_server import OpenOcdServer
+from embeddedrig.simulators.dummy_device.fake_tools import ToolError
+from embeddedrig.simulators.dummy_device.openocd_server import OpenOcdServer
 
 FLASHERS = {
     "dummy": {"driver": "dummy", "resource": "probe"},

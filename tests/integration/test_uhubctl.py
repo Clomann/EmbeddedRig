@@ -12,7 +12,7 @@ import pytest
 import yaml
 from helpers import REPO_PROFILES
 
-from embedmcp.testing.fake_uhubctl import install_fake_uhubctl
+from embeddedrig.testing.fake_uhubctl import install_fake_uhubctl
 
 OUTLETS = {
     "hub-port": {"location": "1-1", "port": 3},

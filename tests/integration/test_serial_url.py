@@ -12,7 +12,7 @@ import tty
 import pytest
 from helpers import REPO_PROFILES
 
-from embedmcp.core.lab import Lab
+from embeddedrig.core.lab import Lab
 
 
 class PtyOverTcp:

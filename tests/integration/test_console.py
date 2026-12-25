@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from embedmcp.core.errors import ExpectMismatch, InvalidArgument
+from embeddedrig.core.errors import ExpectMismatch, InvalidArgument
 
 
 @pytest.fixture

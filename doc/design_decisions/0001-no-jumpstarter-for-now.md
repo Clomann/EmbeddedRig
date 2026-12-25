@@ -10,7 +10,7 @@
 
 ## Context
 
-EmbeddedMCP reaches bench tools (debug probe, UART, logic analyzer, later a scope and power
+EmbeddedRig reaches bench tools (debug probe, UART, logic analyzer, later a scope and power
 switches) through capability interfaces, factories and backends of its own. Its own leases keep
 operations on one target from colliding. Several open-source projects already cover much of
 this bench layer, so we checked whether to build on one of them instead.
@@ -31,7 +31,7 @@ this bench layer, so we checked whether to build on one of them instead.
 | [embedded-debugger-mcp](https://github.com/adancurusul/embedded-debugger-mcp) | MIT | Debugging over MCP (memory, breakpoints, RTT, fault diagnosis) via probe-rs or OpenOCD | partial: debugging, which we haven't built (M6) |
 | embedded-mcp (two projects), jlink-mcp, serial MCPs | mostly MIT | Build, flash and serial, or J-Link debugging, over MCP. One of the embedded-mcp repositories is gone, the other inactive. | partial: single tools |
 
-None of them covers what most of EmbeddedMCP is about:
+None of them covers what most of EmbeddedRig is about:
 
 - a typed device API per project (REST/JSON and text commands described in profiles)
 - software updates over the device's own path (IAP phases, version check from the image)
@@ -48,7 +48,7 @@ The other frameworks were not adopted either. labgrid, LAVA and tbot are built a
 Linux boards. OpenHTF and Robot Framework bring their own test runner, where we use pytest.
 pytest-embedded is centred on Espressif's tool chain and has no device API, updates, leases or
 MCP. Renode and embedded-debugger-mcp don't compete with this decision; they can be used next
-to EmbeddedMCP (see [Ideas to take over](#ideas-to-take-over)).
+to EmbeddedRig (see [Ideas to take over](#ideas-to-take-over)).
 
 ## The option we rejected
 
@@ -76,7 +76,7 @@ How the architecture would look on top of Jumpstarter. Source:
   (143) and the resource sessions plus part of the leases (~100): about 300 of 7,700 lines.
   OpenOCD (203) and Saleae Logic 2 (237) have no upstream driver, so we would rewrite them as
   Jumpstarter drivers rather than drop them.
-- **We already solved remote access.** EmbeddedMCP runs next to the bench in the home lab and is
+- **We already solved remote access.** EmbeddedRig runs next to the bench in the home lab and is
   reached over an SSH tunnel; one process owns the leases.
 - **Its main strengths aren't needed yet.** Sharing boards between people and hosts, access
   policies and a large driver catalogue matter for shared labs, not for one bench and one
@@ -119,4 +119,4 @@ capability interfaces; the core and the MCP tools would not change.
 
 - several bench hosts, or other people sharing the boards
 - needing several standard drivers we don't have (power relays, SD muxes, CAN, UDS)
-- running EmbeddedMCP away from the bench (e.g. CI in the cloud)
+- running EmbeddedRig away from the bench (e.g. CI in the cloud)

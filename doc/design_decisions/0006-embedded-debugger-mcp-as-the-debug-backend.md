@@ -2,13 +2,13 @@
 
 - Status: accepted (2026-12-24); steps 1 and 2 built
 - Amends [0003](0003-embedded-debugger-mcp-for-debugging.md): we still write no debugger of our
-  own, but EmbeddedMCP now calls embedded-debugger-mcp itself instead of only standing next to it.
+  own, but EmbeddedRig now calls embedded-debugger-mcp itself instead of only standing next to it.
 
 ## Context
 
-Under 0003, embedded-debugger-mcp runs next to EmbeddedMCP as a second MCP server, and only an
-agent talks to it. EmbeddedMCP never calls it. The two are linked in three places: `target_describe`
-names each core's GDB address and ELF, `embedmcp hold` keeps the target's lease while the debugger
+Under 0003, embedded-debugger-mcp runs next to EmbeddedRig as a second MCP server, and only an
+agent talks to it. EmbeddedRig never calls it. The two are linked in three places: `target_describe`
+names each core's GDB address and ELF, `embeddedrig hold` keeps the target's lease while the debugger
 runs, and the bench OpenOCD's `bench_gdb_attached` makes our flashing wait. That leaves gaps:
 
 - **Only agents can debug.** A bench suite in pytest or a script through the CLI can't halt a core,
@@ -34,7 +34,7 @@ imports it. What calls it follows the layers and their folders:
 
 | Layer | Folder | Part |
 |---|---|---|
-| Front ends | `frontends/mcp_server/tools/debug.py`, `frontends/cli/`, `frontends/pytest_plugin/` | MCP tools `debug_*`, `embedmcp debug`, `target.debug()` |
+| Front ends | `frontends/mcp_server/tools/debug.py`, `frontends/cli/`, `frontends/pytest_plugin/` | MCP tools `debug_*`, `embeddedrig debug`, `target.debug()` |
 | Core | `core/debug.py`, called from `core/lab.py` | debug sessions and modes, operations, leases, journal, safety |
 | Bench capabilities | `bench/capabilities/debug.py` | the `Debugger` interface, session-based |
 | Backend (top of the submodule) | `bench/backends/embedded_debugger_mcp/` | starts the binary, calls its MCP tools, parses their results; entry point `embedded-debugger-mcp` |
@@ -91,26 +91,26 @@ source of truth.
 - **Front ends:**
   - MCP: tools `debug_*`, with the session kept across calls.
   - pytest: `target.debug(core=...)`, a context manager with the same operations.
-  - CLI: `embedmcp debug TARGET [--core C] STEP ...`, which runs its steps in one session, for
+  - CLI: `embeddedrig debug TARGET [--core C] STEP ...`, which runs its steps in one session, for
     example `status regs fault`. A CLI process ends after each command, and a detach resumes the
-    core. For the same reason `embedmcp debug-mode TARGET direct` holds direct mode while a
+    core. For the same reason `embeddedrig debug-mode TARGET direct` holds direct mode while a
     command runs (`-- COMMAND`) or until Ctrl-C.
 
 ### Mode switch
 
 A target's debug access is in one of two modes, switched at run time: `debug_mode` (MCP),
-`embedmcp debug-mode` (CLI). `target_describe` shows the current mode.
+`embeddedrig debug-mode` (CLI). `target_describe` shows the current mode.
 
-- **`managed`** (the default): EmbeddedMCP's own debug operations, through the backend, journaled
+- **`managed`** (the default): EmbeddedRig's own debug operations, through the backend, journaled
   and gated.
-- **`direct`**: for a debugger outside EmbeddedMCP, such as the IDE's GDB. EmbeddedMCP drops its
+- **`direct`**: for a debugger outside EmbeddedRig, such as the IDE's GDB. EmbeddedRig drops its
   session and keeps the target's lease for whoever switched, so the core's GDB port is free.
-  EmbeddedMCP's debug operations, flashing, reset and power stay refused until the holder
+  EmbeddedRig's debug operations, flashing, reset and power stay refused until the holder
   switches back or the lease ends; the idle timeout doesn't end it, as nothing runs through
-  EmbeddedMCP meanwhile. Agents don't need it: they debug through the layers.
+  EmbeddedRig meanwhile. Agents don't need it: they debug through the layers.
 
 OpenOCD allows one GDB connection per core, so the modes exclude each other anyway. Logic 2's
-`logic2-mode server|ui` in the home lab works the same way. `embedmcp hold TARGET -- COMMAND`
+`logic2-mode server|ui` in the home lab works the same way. `embeddedrig hold TARGET -- COMMAND`
 stays for tools that aren't MCP clients.
 
 ## Testing
@@ -135,7 +135,7 @@ From every access point:
 
 ## Consequences
 
-- 0003's "no change to the layering or the MCP tools of EmbeddedMCP" no longer holds. The
+- 0003's "no change to the layering or the MCP tools of EmbeddedRig" no longer holds. The
   `Debugger` interface becomes session-based, and the `dummy` backend's stub goes with M8.
 - **Its result texts become a contract.** Its tools answer in text for humans, which the backend
   parses, pinned to the submodule's version. The fake and the `renode` test catch a change.

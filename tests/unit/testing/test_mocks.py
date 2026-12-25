@@ -1,10 +1,10 @@
 from pathlib import Path
 
-from embedmcp.core.factory import Factory
-from embedmcp.core.host import HostContext
-from embedmcp.device.transports.base import Response
-from embedmcp.device.updaters.base import ImageInfo
-from embedmcp.testing import (
+from embeddedrig.core.factory import Factory
+from embeddedrig.core.host import HostContext
+from embeddedrig.device.transports.base import Response
+from embeddedrig.device.updaters.base import ImageInfo
+from embeddedrig.testing import (
     MockRequestTransport,
     MockStreamTransport,
     MockUpdater,

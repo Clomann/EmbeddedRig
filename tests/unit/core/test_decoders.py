@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import pytest
 
-from embedmcp.core.decoders import Line, build
-from embedmcp.core.decoders.can import crc15
-from embedmcp.core.errors import InvalidArgument
+from embeddedrig.core.decoders import Line, build
+from embeddedrig.core.decoders.can import crc15
+from embeddedrig.core.errors import InvalidArgument
 
 
 def line(levels: list[tuple[float, int]], end: float) -> Line:

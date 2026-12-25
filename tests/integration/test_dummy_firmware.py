@@ -58,10 +58,10 @@ from test_renode import TARGET as SHELL
 from test_renode import VERSION as SHELL_VERSION
 from test_renode import _shell, shell_module_image
 
-from embedmcp.core.lab import Lab
-from embedmcp.device.updaters.base import PHASES
-from embedmcp.simulators.dummy_device import DummyDeviceSimulator
-from embedmcp.simulators.dummy_device.image import build_image
+from embeddedrig.core.lab import Lab
+from embeddedrig.device.updaters.base import PHASES
+from embeddedrig.simulators.dummy_device import DummyDeviceSimulator
+from embeddedrig.simulators.dummy_device.image import build_image
 
 pytestmark = pytest.mark.renode
 

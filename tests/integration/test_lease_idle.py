@@ -7,7 +7,7 @@ import time
 
 from helpers import REPO_PROFILES
 
-from embedmcp.core.lab import Lab
+from embeddedrig.core.lab import Lab
 
 
 def test_idle_lease_is_released_but_not_during_an_operation(env, state_dir):

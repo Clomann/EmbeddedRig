@@ -3,10 +3,10 @@ import pathlib
 import pytest
 import yaml
 
-from embedmcp.core.errors import ConfigError, NotSupported
-from embedmcp.device.api.bindings import resolve_binding
-from embedmcp.device.api.operations import Operation, OperationKind
-from embedmcp.device.api.providers.yaml_provider import YamlApiProvider
+from embeddedrig.core.errors import ConfigError, NotSupported
+from embeddedrig.device.api.bindings import resolve_binding
+from embeddedrig.device.api.operations import Operation, OperationKind
+from embeddedrig.device.api.providers.yaml_provider import YamlApiProvider
 
 DUMMY_API = pathlib.Path(__file__).resolve().parents[3] / "profiles/apis/dummy-device.yaml"
 

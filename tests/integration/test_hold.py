@@ -1,4 +1,4 @@
-"""`embedmcp hold`: another tool (e.g. a debugger's MCP server over stdio) runs while the CLI
+"""`embeddedrig hold`: another tool (e.g. a debugger's MCP server over stdio) runs while the CLI
 holds the target's lease; everyone else gets target_busy until it exits."""
 
 from __future__ import annotations
@@ -11,17 +11,17 @@ from pathlib import Path
 
 from helpers import REPO_PROFILES
 
-from embedmcp.core.lab import Lab
+from embeddedrig.core.lab import Lab
 
 # reads one line and answers it, like a stdio server, then exits with its own code
 _TOOL = "import sys; sys.stdout.write(sys.stdin.readline().upper()); sys.stdout.flush(); sys.exit(3)"
 
 
-def _embedmcp(env, state_dir, *args: str) -> subprocess.Popen:
-    exe = Path(sys.executable).parent / "embedmcp"
+def _embeddedrig(env, state_dir, *args: str) -> subprocess.Popen:
+    exe = Path(sys.executable).parent / "embeddedrig"
     return subprocess.Popen(
         [str(exe), "--profiles", str(REPO_PROFILES), *args],
-        env={**os.environ, **env, "EMBEDMCP_STATE_DIR": str(state_dir)},
+        env={**os.environ, **env, "EMBEDDEDRIG_STATE_DIR": str(state_dir)},
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
 
@@ -33,7 +33,7 @@ def _holder(lab: Lab) -> dict | None:
 def test_hold_keeps_the_lease_while_the_tool_talks_over_stdio(env, state_dir):
     other = Lab(REPO_PROFILES, env=env, state_dir=state_dir, holder="agent-session")
     try:
-        hold = _embedmcp(env, state_dir, "hold", "dummy-device", "--", sys.executable, "-c", _TOOL)
+        hold = _embeddedrig(env, state_dir, "hold", "dummy-device", "--", sys.executable, "-c", _TOOL)
         deadline = time.monotonic() + 10
         while _holder(other) is None and hold.poll() is None and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -49,7 +49,7 @@ def test_hold_keeps_the_lease_while_the_tool_talks_over_stdio(env, state_dir):
 
         # a tool that cannot start: an error on stderr, and the lease is free again
         other.release("dummy-device")
-        failed = _embedmcp(env, state_dir, "hold", "dummy-device", "--", "no-such-tool-xyz")
+        failed = _embeddedrig(env, state_dir, "hold", "dummy-device", "--", "no-such-tool-xyz")
         out, err = failed.communicate(timeout=10)
         assert failed.returncode == 1 and out == "" and "cannot run no-such-tool-xyz" in err
         assert _holder(other) is None

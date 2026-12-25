@@ -10,7 +10,7 @@ import time
 import yaml
 from helpers import REPO_PROFILES, Proxy
 
-from embedmcp.core.lab import Lab
+from embeddedrig.core.lab import Lab
 
 
 def result(out: dict) -> dict:

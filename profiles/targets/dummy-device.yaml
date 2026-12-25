@@ -1,5 +1,5 @@
 # Dummy target: dummy board on the dummy bench, talking to the dummy device simulator.
-# Draft: the schema is defined in M0 (src/embedmcp/core/config/models.py).
+# Draft: the schema is defined in M0 (src/embeddedrig/core/config/models.py).
 target: dummy-device
 board: dummy-board
 bench: dummy
@@ -8,7 +8,7 @@ api: dummy-device
 capabilities:
   build:
     driver: command
-    cmd: "embedmcp-dummy-device image --out build/dummy.bin"   # version: $DUMMY_FW_VERSION or 1.0.0
+    cmd: "embeddedrig-dummy-device image --out build/dummy.bin"   # version: $DUMMY_FW_VERSION or 1.0.0
     cwd: "${DUMMY_DEVICE_WORKDIR:-.}"
     artifacts: { image_bin: build/dummy.bin }
     variants:                                     # for A/B and negative tests
@@ -18,7 +18,7 @@ capabilities:
   reset:   { via: flash }
   console: { driver: serial_console, resource: uart-con, baud: 115200 }
   logic:   { driver: dummy, resource: la }
-  debug:   { driver: embedded-debugger-mcp }   # in the tests: embedmcp.testing.fake_embedded_debugger_mcp
+  debug:   { driver: embedded-debugger-mcp }   # in the tests: embeddedrig.testing.fake_embedded_debugger_mcp
   update:                         # IAP over REST, shaped like the CAN sniffer's endpoints
     driver: step-updater
     interface: rest

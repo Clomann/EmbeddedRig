@@ -1,5 +1,5 @@
 # Dummy bench: every resource points at the dummy device simulator.
-# Draft: the schema is defined in M0 (src/embedmcp/core/config/models.py).
+# Draft: the schema is defined in M0 (src/embeddedrig/core/config/models.py).
 bench: dummy
 resources:
   probe:    { type: debug_probe, backend: dummy, host: 127.0.0.1, port: "${DUMMY_DEVICE_PROBE_PORT:-4555}" }

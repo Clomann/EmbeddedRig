@@ -7,7 +7,7 @@
 
 Bench tests need the hardware, and the hardware isn't always there: away from the lab, in CI,
 or while the board runs something else. The dummy device simulator doesn't help there. It
-replaces the firmware with a stand-in and is EmbeddedMCP's own regression bench, which stays
+replaces the firmware with a stand-in and is EmbeddedRig's own regression bench, which stays
 minimal on purpose.
 
 [Renode](https://github.com/renode/renode) (MIT) simulates whole MCUs and runs the **real
@@ -40,9 +40,9 @@ sniffer's sources (read only):
 | HSEM, DMA, DMAMUX, CRC, RNG, timers, USARTs | modelled | ok |
 
 The platform files are target-specific and belong in the firmware project (like its bench
-suite), e.g. `tests/renode/can-sniffer.repl` and `.resc`. EmbeddedMCP stays generic.
+suite), e.g. `tests/renode/can-sniffer.repl` and `.resc`. EmbeddedRig stays generic.
 
-## What would change in EmbeddedMCP
+## What would change in EmbeddedRig
 
 | Where | Change | Size |
 |---|---|---|
@@ -57,14 +57,14 @@ suite), e.g. `tests/renode/can-sniffer.repl` and `.resc`. EmbeddedMCP stays gene
 No change to the core, the MCP tools or the layering: the backend is one more plugin, and it
 reaches Renode by host and port as [0001](0001-no-jumpstarter-for-now.md) asks.
 
-## A dummy firmware in Renode as EmbeddedMCP's own regression bench
+## A dummy firmware in Renode as EmbeddedRig's own regression bench
 
 Today the dummy device simulator, a Python process, stands in for a device. It fakes the
 probe side: the `dummy` backends pretend to flash and reset. A **dummy firmware** running in
 Renode would take its place. It is a real image, so every scenario goes through the real
 backends and transports: flash, reset, GDB, console, REST and the update.
 
-Its only job is to exercise EmbeddedMCP. It doesn't need to resemble any product; the REST
+Its only job is to exercise EmbeddedRig. It doesn't need to resemble any product; the REST
 endpoints and the update flow keep the generic shape the dummy profiles already describe.
 
 **Built with Zephyr.** Zephyr already has what the firmware needs: the Ethernet driver and
@@ -81,7 +81,7 @@ MAC driver against Renode's model. The firmware's own code stays small (~500–7
 The firmware lives in its own repo, EmbeddedMCP-Renode-Dummy-Firmware (Apache-2.0, like
 Zephyr), not in this one and not as a submodule. Its CI builds it and publishes releases; tests
 here pin a release by URL and sha256, as `test_renode.py` pins Zephyr's `shell_module`. A
-firmware change reaches EmbeddedMCP as a pin bump, and two releases make an A/B pair. Only
+firmware change reaches EmbeddedRig as a pin bump, and two releases make an A/B pair. Only
 someone changing the firmware needs the Zephyr toolchain. The board is Zephyr's `nucleo_f429zi`
 on Renode's `stm32f4_discovery-kit` platform, which has an Ethernet MAC and a flash controller.
 
@@ -143,7 +143,7 @@ another container on the lab network, in about 30 ms:
   the firmware's subnet. Renode then runs as that user without privileges:
   `emulation CreateTap "tap0" "tap"` attaches to the existing device.
 - Other containers reach the firmware through a port forward in the Renode container (`socat`
-  from the container's lab address to the firmware's address). The client, e.g. `embedmcp`,
+  from the container's lab address to the firmware's address). The client, e.g. `embeddedrig`,
   needs no privileges and no route; the REST base URL is `http://renode:PORT`.
 - The `antmicro/renode` image has neither `iproute2` nor `socat`, so the service needs a small
   derived image.
@@ -343,5 +343,5 @@ Two spikes, then decide: accepted or not.
 
 - The sniffer, outside both repos: boot its bootloader and app in Renode on Linux until the
   REST API answers `get_version` through the TAP. That settles the gaps above.
-- EmbeddedMCP: stage 1 above (done, see the spike results, except the boot on the Mac), then
+- EmbeddedRig: stage 1 above (done, see the spike results, except the boot on the Mac), then
   stage 2, the dummy firmware with REST and the update.

@@ -1,4 +1,4 @@
-# EmbeddedMCP
+# EmbeddedRig
 
 Generic MCP server and test library for embedded integration tests: build, flash, console,
 device APIs (REST, text commands), software update and bench instruments, all behind
@@ -39,45 +39,45 @@ RENODE_HOST=... RENODE_SHARED_DIR=... pytest --run-renode   # and those that nee
 ## Use
 
 ```sh
-embedmcp targets                  # list targets from ./profiles (or --profiles DIR / $EMBEDMCP_PROFILES)
-embedmcp describe dummy-device    # capabilities, chosen implementations or why none fits
-embedmcp bench-status             # which bench resources are present
-embedmcp registry                 # installed implementations
-embedmcp profiles                 # profiles after validation and ${VAR} expansion, with source files
-embedmcp leases                   # who holds each target and bench resource
-embedmcp journal --limit 20       # recent operations by every server, test run and CLI call
-embedmcp journal-export dummy-device > test_session.py   # those operations as a pytest replay
-embedmcp serve                    # MCP server on stdio
-embedmcp serve --transport streamable-http --port 8000   # over HTTP, for remote clients
+embeddedrig targets                  # list targets from ./profiles (or --profiles DIR / $EMBEDDEDRIG_PROFILES)
+embeddedrig describe dummy-device    # capabilities, chosen implementations or why none fits
+embeddedrig bench-status             # which bench resources are present
+embeddedrig registry                 # installed implementations
+embeddedrig profiles                 # profiles after validation and ${VAR} expansion, with source files
+embeddedrig leases                   # who holds each target and bench resource
+embeddedrig journal --limit 20       # recent operations by every server, test run and CLI call
+embeddedrig journal-export dummy-device > test_session.py   # those operations as a pytest replay
+embeddedrig serve                    # MCP server on stdio
+embeddedrig serve --transport streamable-http --port 8000   # over HTTP, for remote clients
 ```
 
-Driving a target (here the dummy device; start `embedmcp-dummy-device` and export what it
+Driving a target (here the dummy device; start `embeddedrig-dummy-device` and export what it
 prints first):
 
 ```sh
-embedmcp ensure-state dummy-device app                     # build, flash if needed, reset, wait for boot
-embedmcp console dummy-device send version --expect 'fw=\S+'
-embedmcp build dummy-device --variant v2
-embedmcp flash dummy-device                                # the last build's image
-embedmcp reset dummy-device --expect 'ready \(fw 2\.0\.0\)'
-embedmcp console dummy-device read --duration 2
-embedmcp capture dummy-device PWM_OUT --duration 0.02       # logic analyzer: frequency, duty cycle
-embedmcp measure dummy-device PWM_OUT --duration 0.02       # periods, pulse widths, edges, levels
-embedmcp decode dummy-device uart rx=PWM_OUT baud=2000      # protocol frames: uart, spi, i2c, can
-embedmcp update dummy-device --version 2.0.0                # the device's own update path (REST + IAP)
-embedmcp test dummy-device --image new.bin --baseline old.bin  # the target's bench suite (exit 1 on a failure)
+embeddedrig ensure-state dummy-device app                     # build, flash if needed, reset, wait for boot
+embeddedrig console dummy-device send version --expect 'fw=\S+'
+embeddedrig build dummy-device --variant v2
+embeddedrig flash dummy-device                                # the last build's image
+embeddedrig reset dummy-device --expect 'ready \(fw 2\.0\.0\)'
+embeddedrig console dummy-device read --duration 2
+embeddedrig capture dummy-device PWM_OUT --duration 0.02       # logic analyzer: frequency, duty cycle
+embeddedrig measure dummy-device PWM_OUT --duration 0.02       # periods, pulse widths, edges, levels
+embeddedrig decode dummy-device uart rx=PWM_OUT baud=2000      # protocol frames: uart, spi, i2c, can
+embeddedrig update dummy-device --version 2.0.0                # the device's own update path (REST + IAP)
+embeddedrig test dummy-device --image new.bin --baseline old.bin  # the target's bench suite (exit 1 on a failure)
 ```
 
 Bench suites are pytest files that use the plugin's `target` fixture (each method one
 operation; a failed one raises `OperationFailed`). A target profile lists them under `tests`;
-`embedmcp test` and the MCP tool `test_run` run one in its own pytest process and report each
+`embeddedrig test` and the MCP tool `test_run` run one in its own pytest process and report each
 test from its JUnit XML. `examples/bench/dummy-device` is one for the dummy device; run
-directly, it takes `--embedmcp-target`, `--embedmcp-image` and `--embedmcp-baseline` (needs
-`embedmcp[pytest]`). A test that takes the `via` fixture runs once per device interface of the
-target, e.g. over REST and over the serial test API; `@pytest.mark.embedmcp_ops("set_mode",
+directly, it takes `--embeddedrig-target`, `--embeddedrig-image` and `--embeddedrig-baseline` (needs
+`embeddedrig[pytest]`). A test that takes the `via` fixture runs once per device interface of the
+target, e.g. over REST and over the serial test API; `@pytest.mark.embeddedrig_ops("set_mode",
 "get_status")` narrows that to the interfaces binding those operations.
 
-An exploratory session becomes such a test with `journal_export` (MCP) or `embedmcp
+An exploratory session becomes such a test with `journal_export` (MCP) or `embeddedrig
 journal-export TARGET` (CLI): the journaled operations on the target, optionally after a
 journal cursor (`--since`) or of one holder (`--holder`), as one test that replays them through
 the `target` fixture. Each step must succeed, or fail with the recorded error code, again;
@@ -106,7 +106,7 @@ capabilities:
   power: { resource: dut-power, powers: [probe, uart-con], powers_timeout: 20 }
 ```
 
-`embedmcp power TARGET on|off|cycle [--off-time S] [--expect PATTERN]`, the MCP tool `power`
+`embeddedrig power TARGET on|off|cycle [--off-time S] [--expect PATTERN]`, the MCP tool `power`
 and `target.power(...)` in a bench suite switch it, with the target's lease like any other
 operation. Sessions on the `powers` resources are closed before the power goes; after it
 comes back the operation waits until they are present again, as `bench_status` checks them
@@ -119,13 +119,13 @@ The `uhubctl` backend switches a port of a managed USB hub with
 [uhubctl](https://github.com/mvp/uhubctl), which has to be on `PATH`: `location` and `port`
 are its `-l` and `-p`; `exact: true` (`-e`) switches only that half of a USB3 hub, `repeat`
 is `-r`, and `args` passes any other option. On Linux uhubctl needs a udev rule for the hub
-(or root). `embedmcp.testing.fake_uhubctl` is a fake `uhubctl` with uhubctl's command line
+(or root). `embeddedrig.testing.fake_uhubctl` is a fake `uhubctl` with uhubctl's command line
 and output, for tests without a hub. A Renode target switches its simulated machine with
 `power: { via: flash }`: off pauses it, on clears the board profile's RAM (`memory.ram`) and
 boots it from its flash, as `zephyr-shell-renode` does.
 
-`embedmcp hold TARGET -- COMMAND ...` keeps the lease while another tool works on the target
-outside EmbeddedMCP. The command gets the terminal's stdin and stdout; `hold` prints nothing
+`embeddedrig hold TARGET -- COMMAND ...` keeps the lease while another tool works on the target
+outside EmbeddedRig. The command gets the terminal's stdin and stdout; `hold` prints nothing
 itself unless it fails, and exits with the command's exit code. Where a debugger connects
 comes from the target profile: `gdb: { resource: probe, port: 3333, elf: image_elf }` makes
 `target_describe` report the GDB server's address (the resource's host) and the ELF (a build
@@ -134,17 +134,17 @@ core, e.g. `gdb: { cm7: { resource: probe, port: 3333 }, cm4: { resource: probe,
 and `target_describe` reports each by its name.
 
 Debugging goes through the `debug` capability, whose backend is
-[embedded-debugger-mcp](third_party/embedded-debugger-mcp) (decision 0006): EmbeddedMCP starts
+[embedded-debugger-mcp](third_party/embedded-debugger-mcp) (decision 0006): EmbeddedRig starts
 it per session as an MCP server over stdio and connects it to the core's GDB server from the
 `gdb` block. A target names it as `debug: { driver: embedded-debugger-mcp }`; the binary is found
 on `PATH`, or `exe` names it. Build it with `cargo build --release` in
 `third_party/embedded-debugger-mcp`, with `CARGO_TARGET_DIR` outside a synced folder.
 
 ```sh
-embedmcp debug dummy-device status regs fault                 # attach (halts the core), the steps, detach
-embedmcp debug T --core cm4 mem 0x0803c343 22 call get_status '{}'  # memory; one of the debugger's tools
-embedmcp debug T break rest.c:handler resume wait 30 status step   # stop where a request arrives
-embedmcp debug-mode T direct -- COMMAND ...                   # the GDB ports for another debugger
+embeddedrig debug dummy-device status regs fault                 # attach (halts the core), the steps, detach
+embeddedrig debug T --core cm4 mem 0x0803c343 22 call get_status '{}'  # memory; one of the debugger's tools
+embeddedrig debug T break rest.c:handler resume wait 30 status step   # stop where a request arrives
+embeddedrig debug-mode T direct -- COMMAND ...                   # the GDB ports for another debugger
 ```
 
 In MCP the tools are `debug_attach`, `debug_status`, `debug_halt`, `debug_resume`, `debug_step`,
@@ -162,22 +162,22 @@ function several files have, `SYMBOL+OFFSET`), clears or lists them; after `debu
 that write memory or flash need the profile's `safety.allow` (`debug.write_memory`,
 `debug.flash_erase`, ...) and a confirmation, and the debugger's own configuration is written
 for each session from it. The journal export replays a session as `debug = target.debug()` and
-its calls. `embedmcp.testing.fake_embedded_debugger_mcp` stands in for the binary in tests.
+its calls. `embeddedrig.testing.fake_embedded_debugger_mcp` stands in for the binary in tests.
 
-`debug_mode direct` is for a debugger outside EmbeddedMCP, such as an IDE's GDB: EmbeddedMCP
+`debug_mode direct` is for a debugger outside EmbeddedRig, such as an IDE's GDB: EmbeddedRig
 detaches its sessions, so the core's GDB ports are free, and keeps the target's lease (without
 the idle timeout), while `flash`, `reset`, `power` and its debug operations are refused, until
 `debug_mode managed` or the end of the lease. `target_describe` shows the mode. A CLI process's
-lease ends with it, so `embedmcp debug-mode TARGET direct` holds direct mode while COMMAND runs,
+lease ends with it, so `embeddedrig debug-mode TARGET direct` holds direct mode while COMMAND runs,
 or until Ctrl-C.
 
 The ELF tools read a firmware ELF and need no target, lease or hardware (`pip install -e
 '.[elf]'`, pyelftools, part of `dev`; no binutils):
 
 ```sh
-embedmcp elf symbolize 0x08001234 0x20000100 --elf build/app.elf  # function+offset, file:line, inlined calls
-embedmcp elf size --target T --memory ram --top 10                # flash and RAM per region, largest symbols
-embedmcp elf fault crash.log --target T --core cm7                # decode a Cortex-M fault dump (or stdin)
+embeddedrig elf symbolize 0x08001234 0x20000100 --elf build/app.elf  # function+offset, file:line, inlined calls
+embeddedrig elf size --target T --memory ram --top 10                # flash and RAM per region, largest symbols
+embeddedrig elf fault crash.log --target T --core cm7                # decode a Cortex-M fault dump (or stdin)
 ```
 
 In MCP they are `elf_symbolize`, `elf_size_report` and `fault_decode`. The ELF is `elf` (a
@@ -211,7 +211,7 @@ analyzer channel 0 (`PWM_OUT`), shows the mode: 10 % duty cycle when idle, 50 % 
 low in `sleep`. Its IAP endpoints (`/iap/prepare`, `/iap/upload`, `/iap/status`,
 `/iap/apply`) are shaped like the CAN sniffer firmware's; `device_update` runs the phases the
 target profile declares for them and `update_status` shows the device's update state. For probe tools without a
-probe, `embedmcp-dummy-device fake-tools --dir DIR` writes fake `probe-rs` and `openocd`
+probe, `embeddedrig-dummy-device fake-tools --dir DIR` writes fake `probe-rs` and `openocd`
 executables that flash the simulator. It also acts as a running OpenOCD: its Tcl port on
 `$DUMMY_DEVICE_OPENOCD_PORT` (4556 by default) takes the commands the `openocd` backend sends
 to an OpenOCD service, such as one that owns the probe on a lab host.
@@ -229,25 +229,25 @@ edge counts and the time high and low; `quantities` picks some. `signal_decode` 
 SPI, I2C and CAN traffic into frames with times, values keyed by signal name, `error` where a
 frame is broken and `partial` where the capture cut it. A decoder maps a protocol's lines to
 signals, plus options: `{"protocol": "spi", "clk": "SPI_SCK", "mosi": "SPI_MOSI", "cs":
-"SPI_CS", "mode": 0}`, or on the command line `embedmcp decode TARGET spi clk=SPI_SCK
+"SPI_CS", "mode": 0}`, or on the command line `embeddedrig decode TARGET spi clk=SPI_SCK
 mosi=SPI_MOSI cs=SPI_CS mode=0`. Both tools record like `signal_capture`, or work on an earlier
 capture (`capture`: its `file`) and a window of it (`start_s`, `end_s`) without recording again.
-Decoding runs in EmbeddedMCP on the samples, so it is the same with every analyzer
+Decoding runs in EmbeddedRig on the samples, so it is the same with every analyzer
 ([decision 0005](doc/design_decisions/0005-protocol-decoders-in-the-core.md)). The dummy
 device's PWM in `measure` mode (1 kHz, 50 %) reads as 'U' after 'U' at 2000 baud.
 
 ## Connect an MCP client
 
-`embedmcp serve` is an MCP server on stdio and works with any MCP client. Most clients take a
+`embeddedrig serve` is an MCP server on stdio and works with any MCP client. Most clients take a
 configuration like this; where it lives and the exact keys depend on the client:
 
 ```json
 {
   "mcpServers": {
-    "embedmcp": {
-      "command": "/abs/path/to/EmbeddedMCP/.venv/bin/embedmcp",
+    "embeddedrig": {
+      "command": "/abs/path/to/EmbeddedRig/.venv/bin/embeddedrig",
       "args": ["serve"],
-      "env": { "EMBEDMCP_PROFILES": "/abs/path/to/EmbeddedMCP/profiles" }
+      "env": { "EMBEDDEDRIG_PROFILES": "/abs/path/to/EmbeddedRig/profiles" }
     }
   }
 }
@@ -258,20 +258,20 @@ Reading them takes no lease and moves no cursor:
 
 | Resource | Content |
 |---|---|
-| `embedmcp://profiles` | Loaded profiles after validation and `${VAR}` expansion, source files, load problems |
-| `embedmcp://leases` | Holder of each target and bench resource, in this server or another process |
-| `embedmcp://journal{?since,limit,target}` | Operations by every process that shares the state directory |
-| `embedmcp://{target}/console{?since}` | Console output the server has buffered, without moving `console_read` |
+| `embeddedrig://profiles` | Loaded profiles after validation and `${VAR}` expansion, source files, load problems |
+| `embeddedrig://leases` | Holder of each target and bench resource, in this server or another process |
+| `embeddedrig://journal{?since,limit,target}` | Operations by every process that shares the state directory |
+| `embeddedrig://{target}/console{?since}` | Console output the server has buffered, without moving `console_read` |
 
 ## Control panel
 
-`embedmcp-panel` is a terminal UI for one server. It is an ordinary MCP client and imports
-nothing from `embedmcp`, so it can run on another machine than the server:
+`embeddedrig-panel` is a terminal UI for one server. It is an ordinary MCP client and imports
+nothing from `embeddedrig`, so it can run on another machine than the server:
 
 ```sh
 pip install -e '.[panel]'
-embedmcp serve --transport streamable-http          # on the lab host
-embedmcp-panel --url http://127.0.0.1:8000/mcp      # --profiles DIR for the file view
+embeddedrig serve --transport streamable-http          # on the lab host
+embeddedrig-panel --url http://127.0.0.1:8000/mcp      # --profiles DIR for the file view
 ```
 
 - **Config:** profile tree; each profile resolved (from the server) next to its YAML file.

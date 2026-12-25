@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlparse
 
-from embedmcp.simulators.dummy_device.image import build_image
+from embeddedrig.simulators.dummy_device.image import build_image
 
 TARGET = "dummy-device"
 

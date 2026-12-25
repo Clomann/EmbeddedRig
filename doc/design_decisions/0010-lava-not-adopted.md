@@ -12,12 +12,12 @@ boards. A user submits a job in YAML. The server queues it, picks a free board, 
 that board deploys the image, boots it and reads the results. It is widely used for testing
 kernels on many boards.
 
-The question was whether to continue EmbeddedMCP or to adopt and adapt LAVA instead. The
+The question was whether to continue EmbeddedRig or to adopt and adapt LAVA instead. The
 answer rests on LAVA's documentation and source code. **We didn't install or run it.**
 
 ## Comparison
 
-| | LAVA | EmbeddedMCP |
+| | LAVA | EmbeddedRig |
 |---|---|---|
 | Purpose | Run queued jobs on a farm of boards, unattended | Work with one board, step by step or as a test |
 | Way of working | Submit a job, wait, read the log | Call a tool, see the result, decide what to do next |
@@ -34,7 +34,7 @@ answer rests on LAVA's documentation and source code. **We didn't install or run
 
 ## Decision
 
-We continue EmbeddedMCP and don't adopt LAVA, neither as a base to adapt nor as a backend.
+We continue EmbeddedRig and don't adopt LAVA, neither as a base to adapt nor as a backend.
 
 ## Reasons
 
@@ -72,7 +72,7 @@ Neither is planned yet.
 
 ## Consequences
 
-- EmbeddedMCP won't grow a job queue, user management or a result database. If we need them, that is
+- EmbeddedRig won't grow a job queue, user management or a result database. If we need them, that is
   the moment to look at LAVA again, not to build them.
 - Bench suites stay plain pytest. If a farm comes, a LAVA job could run the same suites in a
   container on the worker. We haven't tried this.
@@ -82,4 +82,4 @@ Neither is planned yet.
 - Boards are shared as a farm, with unattended queues and results kept over time.
 - A target runs embedded Linux and has to be tested from the bootloader up.
 - A client already runs LAVA. Then the likely way is a LAVA job that calls our pytest suites, not a
-  replacement for EmbeddedMCP.
+  replacement for EmbeddedRig.

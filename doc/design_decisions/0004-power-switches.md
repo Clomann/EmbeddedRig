@@ -40,20 +40,20 @@ capabilities:
 `driver` and `prefer` work as for other capabilities. Without them a capability now uses the
 backend its bench resource names (here `uhubctl`), so the bench decides how an outlet is
 switched. `powers` lists other bench resources that lose power with the target. They become
-part of the target's lease. Before the power goes off, EmbeddedMCP closes the sessions on them.
+part of the target's lease. Before the power goes off, EmbeddedRig closes the sessions on them.
 After it comes back, it waits until each is present again, as `bench_status` checks them (at
 most `powers_timeout` seconds), and reports when each one was. One that doesn't come back fails
 the operation, by name.
 
 **One operation and one tool surface.** `Lab.power(target, on|off|cycle, off_time)`, exposed as
-the MCP tool `power`, as `embedmcp power TARGET on|off|cycle [--off-time S]` and as
+the MCP tool `power`, as `embeddedrig power TARGET on|off|cycle [--off-time S]` and as
 `target.power(...)` in bench suites. It takes the target's lease and is journaled like other
 operations, and `journal_export` writes it as `target.power(...)`. The result has the outlet's
 state when the switch can tell (`None` otherwise), and warns when the switch reports something
 else than was asked for. Power switching is **not gated** as dangerous: cutting the power is a
 normal step on a bench, and a profile that wants it gated can still leave the capability out.
 
-**Backends**, each a class registered under `embedmcp.backends` with `PROVIDES` "power":
+**Backends**, each a class registered under `embeddedrig.backends` with `PROVIDES` "power":
 
 | Backend | Switch | On / off / cycle | State |
 |---|---|---|---|
@@ -68,15 +68,15 @@ through `command`.
 ## Consequences
 
 - **A probe on the same USB cable goes with the target.** On a Nucleo board the ST-LINK and its
-  USB-UART lose power together with the MCU. With `powers: [probe, uart]` EmbeddedMCP closes the
+  USB-UART lose power together with the MCU. With `powers: [probe, uart]` EmbeddedRig closes the
   console and any probe session before the cut and waits for both after power on, so the next
-  operation opens them again instead of failing on a stale handle. What EmbeddedMCP can't check
+  operation opens them again instead of failing on a stale handle. What EmbeddedRig can't check
   it doesn't wait for: a debug probe without a backend that probes it reports `unknown` and counts
   as present. A long-running OpenOCD that owns that ST-LINK loses its adapter with the cut; it has
   to reconnect on its own (or be restarted) before flash and reset work again. That is a matter
-  of the bench host's setup, not of EmbeddedMCP.
+  of the bench host's setup, not of EmbeddedRig.
 - **The boot output of a powered port is partly lost.** When the console's USB-UART is in
-  `powers`, EmbeddedMCP opens it again only once it is back, after the MCU has started. A console
+  `powers`, EmbeddedRig opens it again only once it is back, after the MCU has started. A console
   on its own adapter (or Renode's UART socket) stays open and catches the whole boot.
 - **The dummy device simulator gets no power control.** Faults come from outside it, as for the
   other negative tests, and the simulator stays minimal. The integration scenario switches a
@@ -118,7 +118,7 @@ through `command`.
   lease (busy for another session; a target on another outlet stays free), the journal and its
   export, the wait for a resource in `powers` that comes back, one that doesn't, the profile
   checks, and a target without a power capability.
-- `tests/integration/test_uhubctl.py`: the `uhubctl` backend against `embedmcp.testing.fake_uhubctl`,
+- `tests/integration/test_uhubctl.py`: the `uhubctl` backend against `embeddedrig.testing.fake_uhubctl`,
   a fake executable with uhubctl's options and output format (from uhubctl's source): both halves
   of a USB3 hub switched, a port the hub doesn't have, no hub at the location, uhubctl missing.
 - `tests/integration/test_renode.py` (marked `renode`): Zephyr's shell in Renode answers nothing
@@ -128,10 +128,10 @@ through `command`.
   update, during the upload and while MCUboot copies the image; decision 0002 has the results.
 
 **A real hub (2026-12-24):** a 7-port USB 2.1 hub built from two Realtek RTS5411 chips, both
-reporting per-port power switching. `embedmcp power` switched a free port off, on and through a
+reporting per-port power switching. `embeddedrig power` switched a free port off, on and through a
 3 s cycle, with uhubctl 2.5.0 in a container on the Linux bench; the port's status followed each
 time, and the port's LED went out with uhubctl's off (seen on site). After the home lab deploy,
-`embedmcp power can-sniffer` switched port 2 of the hub's other chip, the port of the board's
+`embeddedrig power can-sniffer` switched port 2 of the hub's other chip, the port of the board's
 second cable, which looked like its power: uhubctl reported the port off for 5 s, but the
 board's network link and OpenOCD stayed up, so the board took no cut. Checked on site
 (2026-12-25): that cable feeds the board's peripherals; the board takes its supply over the

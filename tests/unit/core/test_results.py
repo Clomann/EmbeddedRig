@@ -1,14 +1,14 @@
-from embedmcp.core.errors import NoDriverAvailable, Rejection, UnknownTarget
-from embedmcp.core.results import Artifact, Result
+from embeddedrig.core.errors import NoDriverAvailable, Rejection, UnknownTarget
+from embeddedrig.core.results import Artifact, Result
 
 
 def test_success_serializes_to_convention():
-    r = Result.success("done", {"x": 1}, artifacts=[Artifact(name="log", uri="embedmcp://t/log")])
+    r = Result.success("done", {"x": 1}, artifacts=[Artifact(name="log", uri="embeddedrig://t/log")])
     d = r.to_dict()
     assert d["ok"] is True
     assert d["summary"] == "done"
     assert d["data"] == {"x": 1}
-    assert d["artifacts"][0]["uri"] == "embedmcp://t/log"
+    assert d["artifacts"][0]["uri"] == "embeddedrig://t/log"
     assert d["warnings"] == [] and d["error"] is None
 
 

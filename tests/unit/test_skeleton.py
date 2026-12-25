@@ -2,11 +2,11 @@
 import importlib
 import pkgutil
 
-import embedmcp
+import embeddedrig
 
 
 def test_all_modules_import():
-    names = [m.name for m in pkgutil.walk_packages(embedmcp.__path__, "embedmcp.")]
+    names = [m.name for m in pkgutil.walk_packages(embeddedrig.__path__, "embeddedrig.")]
     assert names, "no modules found"
     for name in names:
         importlib.import_module(name)

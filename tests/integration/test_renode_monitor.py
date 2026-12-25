@@ -10,8 +10,8 @@ import time
 import pytest
 from helpers import REPO_PROFILES
 
-from embedmcp.bench.backends import renode
-from embedmcp.core.lab import Lab
+from embeddedrig.bench.backends import renode
+from embeddedrig.core.lab import Lab
 
 TARGET = "zephyr-shell-renode"
 

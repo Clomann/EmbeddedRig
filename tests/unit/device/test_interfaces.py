@@ -1,8 +1,8 @@
 import pytest
 
-from embedmcp.device.protocols.base import DeviceProtocol
-from embedmcp.device.transports.base import RequestTransport, StreamTransport
-from embedmcp.device.updaters.base import PHASES, Updater
+from embeddedrig.device.protocols.base import DeviceProtocol
+from embeddedrig.device.transports.base import RequestTransport, StreamTransport
+from embeddedrig.device.updaters.base import PHASES, Updater
 
 
 def test_transport_kinds():

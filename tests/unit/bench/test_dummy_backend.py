@@ -1,9 +1,9 @@
 import pytest
 
-from embedmcp.bench.backends.dummy import DummyBackend
-from embedmcp.core.errors import NotSupported
-from embedmcp.core.factory import Factory, Registry
-from embedmcp.core.host import HostContext
+from embeddedrig.bench.backends.dummy import DummyBackend
+from embeddedrig.core.errors import NotSupported
+from embeddedrig.core.factory import Factory, Registry
+from embeddedrig.core.host import HostContext
 
 
 @pytest.fixture

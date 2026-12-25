@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 from helpers import REPO_PROFILES
 
-from embedmcp.frontends.cli.main import main
+from embeddedrig.frontends.cli.main import main
 
 RELEASE = "0.3.0"
 RELEASE_URL = (
@@ -272,7 +272,7 @@ def test_fault_decode_ab_zephyr_dump_and_register_lines(mcp, firmware_elf, tmp_p
     # the CLI takes the dump from a file and prints the same summary
     log = tmp_path / "fault.log"
     log.write_text(ZEPHYR_DUMP)
-    monkeypatch.setenv("EMBEDMCP_STATE_DIR", str(tmp_path / "cli-state"))
+    monkeypatch.setenv("EMBEDDEDRIG_STATE_DIR", str(tmp_path / "cli-state"))
     assert main(["--profiles", str(REPO_PROFILES), "elf", "fault", str(log), "--elf", str(firmware_elf)]) == 0
     assert capsys.readouterr().out.splitlines()[0] == expected
 
@@ -280,5 +280,5 @@ def test_fault_decode_ab_zephyr_dump_and_register_lines(mcp, firmware_elf, tmp_p
 def test_elf_tools_say_what_to_install_without_pyelftools(mcp, firmware_elf, monkeypatch):
     monkeypatch.setitem(sys.modules, "elftools.elf.elffile", None)  # as if not installed
     res = mcp("elf_symbolize", addresses=["0x080224dc"], elf=str(firmware_elf))
-    assert res["error"]["code"] == "not_supported" and res["error"]["details"]["hint"] == "pip install 'embedmcp[elf]'"
+    assert res["error"]["code"] == "not_supported" and res["error"]["details"]["hint"] == "pip install 'embeddedrig[elf]'"
     assert mcp("fault_decode", text=REGISTER_LINES)["ok"]  # decoding without symbols needs no ELF reader

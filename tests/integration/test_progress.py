@@ -5,7 +5,7 @@ from __future__ import annotations
 import anyio
 from mcp import Client
 
-from embedmcp.frontends.mcp_server.server import create_server
+from embeddedrig.frontends.mcp_server.server import create_server
 
 
 def test_ensure_state_reports_steps_and_heartbeats(lab):

@@ -12,9 +12,9 @@ from typing import Any
 import pytest
 from helpers import REPO_PROFILES
 
-from embedmcp.core.lab import Lab
-from embedmcp.frontends.mcp_server.server import create_server
-from embedmcp.simulators.dummy_device import DummyDeviceSimulator
+from embeddedrig.core.lab import Lab
+from embeddedrig.frontends.mcp_server.server import create_server
+from embeddedrig.simulators.dummy_device import DummyDeviceSimulator
 
 
 @pytest.fixture

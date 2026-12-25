@@ -13,10 +13,10 @@ import pytest
 import yaml
 from helpers import REPO_PROFILES
 
-from embedmcp.core.lab import Lab
-from embedmcp.frontends.cli.main import main
-from embedmcp.frontends.pytest_plugin import OperationFailed
-from embedmcp.frontends.pytest_plugin.fixtures import BenchTarget
+from embeddedrig.core.lab import Lab
+from embeddedrig.frontends.cli.main import main
+from embeddedrig.frontends.pytest_plugin import OperationFailed
+from embeddedrig.frontends.pytest_plugin.fixtures import BenchTarget
 
 TARGET = "dummy-device"
 
@@ -186,7 +186,7 @@ def test_power_through_mcp_the_cli_and_the_fixture(mcp, lab, profiles, env, stat
 
     # the CLI is a session of its own: it takes the lease once this one lets go
     assert lab.release(TARGET).ok
-    for key, value in {**env, "EMBEDMCP_STATE_DIR": str(state_dir)}.items():
+    for key, value in {**env, "EMBEDDEDRIG_STATE_DIR": str(state_dir)}.items():
         monkeypatch.setenv(key, value)
     assert main(["--profiles", str(profiles), "power", TARGET, "on"]) == 0
     assert capsys.readouterr().out.startswith(f"{TARGET}: power on (outlet on); back: uart-con after")

@@ -3,10 +3,10 @@ import textwrap
 
 import pytest
 
-from embedmcp.core.config import load_profiles
-from embedmcp.core.config.models import BenchProfile, CapabilitySpec, TargetProfile
-from embedmcp.core.factory import Registry
-from embedmcp.device.api.providers.yaml_provider import YamlApiProvider
+from embeddedrig.core.config import load_profiles
+from embeddedrig.core.config.models import BenchProfile, CapabilitySpec, TargetProfile
+from embeddedrig.core.factory import Registry
+from embeddedrig.device.api.providers.yaml_provider import YamlApiProvider
 
 REPO_PROFILES = pathlib.Path(__file__).resolve().parents[3] / "profiles"
 

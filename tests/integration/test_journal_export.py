@@ -11,7 +11,7 @@ from pathlib import Path
 
 from helpers import REPO_PROFILES
 
-from embedmcp.simulators.dummy_device.image import build_image
+from embeddedrig.simulators.dummy_device.image import build_image
 
 TARGET = "dummy-device"
 
@@ -19,7 +19,7 @@ TARGET = "dummy-device"
 def _replay(path: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "pytest", str(path), "-p", "no:cacheprovider", "-q",
-         "--embedmcp-target", TARGET, "--embedmcp-profiles", str(REPO_PROFILES)],
+         "--embeddedrig-target", TARGET, "--embeddedrig-profiles", str(REPO_PROFILES)],
         env={**os.environ, **env}, capture_output=True, text=True, timeout=120, check=False,
     )
 
@@ -58,9 +58,9 @@ def test_session_becomes_a_replayable_test(mcp, lab, sim, env, state_dir, tmp_pa
 
     # the CLI writes the same file
     cli = subprocess.run(
-        [str(Path(sys.executable).parent / "embedmcp"), "--profiles", str(REPO_PROFILES),
+        [str(Path(sys.executable).parent / "embeddedrig"), "--profiles", str(REPO_PROFILES),
          "journal-export", TARGET, "--since", str(start)],
-        env={**os.environ, **env, "EMBEDMCP_STATE_DIR": str(state_dir)},
+        env={**os.environ, **env, "EMBEDDEDRIG_STATE_DIR": str(state_dir)},
         capture_output=True, text=True, timeout=60, check=False,
     )
     assert cli.returncode == 0, cli.stderr
@@ -71,7 +71,7 @@ def test_session_becomes_a_replayable_test(mcp, lab, sim, env, state_dir, tmp_pa
     test_file = tmp_path / "test_replay.py"
     test_file.write_text(code)
     assert mcp("target_release", target=TARGET)["ok"]
-    replay_env = {**env, "EMBEDMCP_STATE_DIR": str(state_dir)}
+    replay_env = {**env, "EMBEDDEDRIG_STATE_DIR": str(state_dir)}
     run = _replay(test_file, replay_env)
     assert run.returncode == 0, run.stdout[-3000:]
     assert "1 passed" in run.stdout

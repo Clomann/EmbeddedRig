@@ -31,7 +31,7 @@ la-power: { type: power_switch, backend: uhubctl, exe: /opt/bench/bin/uhubctl-ho
 ```
 
 **When it's switched.**
-- **On:** before an operation uses a capability on the resource, EmbeddedMCP switches its outlet
+- **On:** before an operation uses a capability on the resource, EmbeddedRig switches its outlet
   on, unless the target's runtime already did. It then waits until the resource is present, as
   `bench_status` checks it. Only then does the factory select the backend, so a backend that
   needs the device sees it.
@@ -74,12 +74,12 @@ cut what it does in the background.
   after the port came on); it is stable after about 11 s. Hence `settle`; `timeout` covers the
   rest. Switching off after `idle_off` worked as planned.
 - **A CLI command switches the analyzer on and off again for each run,** since its lease ends when
-  it exits. A long session belongs in the MCP server or under `embedmcp hold`.
+  it exits. A long session belongs in the MCP server or under `embeddedrig hold`.
 - **Linux can switch a hub port back on by itself.** This happened with the ST-LINK on the home
   lab's hub, within 0.5 s: the kernel re-powers a port that was switched off behind its back,
   unless the port's own `disable` file in sysfs switches it off. The Saleae's port stayed off.
   Where a port comes back, the outlet has to switch through sysfs; that is the bench host's
-  setup, not EmbeddedMCP's.
+  setup, not EmbeddedRig's.
 
 ## Testing
 

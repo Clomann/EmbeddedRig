@@ -1,9 +1,9 @@
 import pytest
 
-from embedmcp.core.errors import NoDriverAvailable
-from embedmcp.core.factory import Factory, Registry
-from embedmcp.core.host import HostContext
-from embedmcp.core.sessions import SessionPool
+from embeddedrig.core.errors import NoDriverAvailable
+from embeddedrig.core.factory import Factory, Registry
+from embeddedrig.core.host import HostContext
+from embeddedrig.core.sessions import SessionPool
 
 
 class Fast:

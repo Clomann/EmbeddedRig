@@ -21,8 +21,8 @@ from pathlib import Path
 import pytest
 from helpers import REPO_PROFILES
 
-from embedmcp.bench.backends.renode import _Monitor
-from embedmcp.core.lab import Lab
+from embeddedrig.bench.backends.renode import _Monitor
+from embeddedrig.core.lab import Lab
 
 pytestmark = pytest.mark.renode
 

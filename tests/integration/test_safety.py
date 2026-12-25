@@ -14,8 +14,8 @@ import pytest
 from helpers import REPO_PROFILES
 from mcp import Client, types
 
-from embedmcp.frontends.mcp_server.server import create_server
-from embedmcp.frontends.pytest_plugin import BenchTarget, OperationFailed
+from embeddedrig.frontends.mcp_server.server import create_server
+from embeddedrig.frontends.pytest_plugin import BenchTarget, OperationFailed
 
 TARGET = "dummy-device"
 
@@ -74,8 +74,8 @@ def test_erasing_needs_a_confirmation(mcp, lab, env, state_dir, profiles):
 
     # the CLI confirms with --yes
     assert mcp("target_release", target=TARGET)["ok"]
-    cli = [str(Path(sys.executable).parent / "embedmcp"), "--profiles", str(profiles), "flash", TARGET, "--erase"]
-    run_env = {**os.environ, **env, "EMBEDMCP_STATE_DIR": str(state_dir)}
+    cli = [str(Path(sys.executable).parent / "embeddedrig"), "--profiles", str(profiles), "flash", TARGET, "--erase"]
+    run_env = {**os.environ, **env, "EMBEDDEDRIG_STATE_DIR": str(state_dir)}
     refused_cli = subprocess.run(cli, env=run_env, capture_output=True, text=True, timeout=60, check=False)
     assert refused_cli.returncode != 0 and "needs a confirmation" in refused_cli.stdout + refused_cli.stderr
     done = subprocess.run([*cli, "--yes"], env=run_env, capture_output=True, text=True, timeout=60, check=False)

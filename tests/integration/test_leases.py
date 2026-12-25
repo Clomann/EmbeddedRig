@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from helpers import REPO_PROFILES
 
-from embedmcp.core.lab import Lab
+from embeddedrig.core.lab import Lab
 
 
 def test_second_session_is_refused_until_release(mcp, env, state_dir):

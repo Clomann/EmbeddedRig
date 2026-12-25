@@ -5,15 +5,15 @@ from __future__ import annotations
 import pytest
 from helpers import REPO_PROFILES
 
-from embedmcp.core.lab import Lab
-from embedmcp.frontends.cli.main import main
+from embeddedrig.core.lab import Lab
+from embeddedrig.frontends.cli.main import main
 
 
 @pytest.fixture
 def cli(env, state_dir, monkeypatch, capsys):
     for key, value in env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.setenv("EMBEDMCP_STATE_DIR", str(state_dir))
+    monkeypatch.setenv("EMBEDDEDRIG_STATE_DIR", str(state_dir))
 
     def run(*args: str) -> tuple[int, str]:
         code = main(["--profiles", str(REPO_PROFILES), *args])
@@ -61,7 +61,7 @@ def test_build_flash_reset_and_console(cli, env, state_dir):
 
 def test_test_command_fails_when_a_test_fails(cli, tmp_path):
     """For CI: the exit code says whether the bench suite passed."""
-    from embedmcp.simulators.dummy_device.image import build_image
+    from embeddedrig.simulators.dummy_device.image import build_image
 
     good, corrupt = tmp_path / "good.bin", tmp_path / "corrupt.bin"
     good.write_bytes(build_image("2.0.0"))

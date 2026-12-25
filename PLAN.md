@@ -1,4 +1,4 @@
-# EmbeddedMCP – Plan
+# EmbeddedRig – Plan
 
 Generic MCP server for automating embedded integration tests (bare-metal / RTOS targets).
 Modular and extensible: every tool-, vendor- or host-specific implementation sits behind a
@@ -88,7 +88,7 @@ class ProbeRsBackend(Backend):
 3. Reuse an existing backend session for the same resource if one exists. Otherwise instantiate one.
 4. If no candidate is left, raise `NoDriverAvailable` with a reason per rejected candidate, so the agent can explain what's missing.
 
-Plugins register through Python entry points (`embedmcp.backends`). The built-ins use the same mechanism and are installed as extras: `pip install embedmcp[stlink,saleae,scpi]`.
+Plugins register through Python entry points (`embeddedrig.backends`). The built-ins use the same mechanism and are installed as extras: `pip install embeddedrig[stlink,saleae,scpi]`.
 
 Instrument dialects follow the same pattern one level down. The `scpi` oscilloscope backend uses a sub-factory keyed by `model` (Rigol DS1000Z, Siglent SDS, Keysight…), with a generic SCPI fallback.
 
@@ -132,7 +132,7 @@ discard pending requests.
 - Unsolicited lines that match an event pattern become events instead of responses.
 
 Any other protocol is a class implementing the `Protocol` interface, registered under the
-`embedmcp.protocols` entry point. Neither the core nor the MCP layer changes.
+`embeddedrig.protocols` entry point. Neither the core nor the MCP layer changes.
 
 ### Operation kinds
 
@@ -177,7 +177,7 @@ operations:
 ```
 
 Protocols that are too complex for a declaration (custom binary formats, stateful handshakes,
-authentication) are Python plugins registered under `embedmcp.protocols`. Existing definitions
+authentication) are Python plugins registered under `embeddedrig.protocols`. Existing definitions
 should be imported, not retyped: OpenAPI, `.proto` files, a GATT dump, a JSON schema.
 
 ### Software update
@@ -250,7 +250,7 @@ The dummy consists of:
 | Part | What it does |
 |---|---|
 | `dummy` board/target/API profiles | `profiles/{benches,boards,targets,apis}/dummy*.yaml`. All example configs in this plan use them. |
-| **Dummy device simulator** (`embedmcp.simulators.dummy_device`) | One process that behaves like a DUT: a local HTTP server with the dummy REST API (`/api/version`, `/api/status`, `/api/mode`, `/api/health`) and IAP endpoints shaped like the CAN sniffer's (`/iap/{prepare,upload,status,apply}`). It checks size and CRC, simulates a reboot as a short outage, and reports the new version after activation. It also runs a text-command responder on a pseudo-terminal (pty) that pyserial opens like a real port, and emits periodic `EVT` lines. It stays as simple as the scenarios allow: faults come from outside (a bad image, a test proxy that cuts the connection), not from switches inside the simulator. |
+| **Dummy device simulator** (`embeddedrig.simulators.dummy_device`) | One process that behaves like a DUT: a local HTTP server with the dummy REST API (`/api/version`, `/api/status`, `/api/mode`, `/api/health`) and IAP endpoints shaped like the CAN sniffer's (`/iap/{prepare,upload,status,apply}`). It checks size and CRC, simulates a reboot as a short outage, and reports the new version after activation. It also runs a text-command responder on a pseudo-terminal (pty) that pyserial opens like a real port, and emits periodic `EVT` lines. It stays as simple as the scenarios allow: faults come from outside (a bad image, a test proxy that cuts the connection), not from switches inside the simulator. |
 | `dummy` backends | Flasher, Resetter, Console, Debugger, LogicAnalyzer and Oscilloscope that return plausible, deterministic data. They are wired to the simulator: "flash" sets its firmware version, "reset" restarts it. |
 | `dummy` bench | Resources point at the simulator: `127.0.0.1:<port>` and the pty path. |
 | **Dummy firmware** (planned, `simulators/dummy_firmware/`) | A small Zephyr app with the same dummy API (shell commands, REST, the update steps, one PWM output), run in Renode through the `renode` backend. It replaces the simulator and the `dummy` backends in stages, once it is fast enough on Linux and the Mac ([decision 0002](doc/design_decisions/0002-renode-virtual-bench.md)). CI builds it; tests use a pinned image. It stays as simple as the simulator: faults come from outside, through Renode's monitor. |
@@ -358,9 +358,9 @@ safety:
 
 **Result convention:** every tool returns `{ok, summary, data, artifacts[], warnings[]}`. Errors are typed (`TargetBusy`, `NoDriverAvailable`, `Timeout`, `ExpectMismatch` with log tail, `SafetyRefused`).
 
-**Bulky data** (full logs, captures, waveforms, build output) goes into MCP resources such as `embedmcp://dummy-device/console` or `embedmcp://captures/<id>.csv`. The tool result only carries a summary.
+**Bulky data** (full logs, captures, waveforms, build output) goes into MCP resources such as `embeddedrig://dummy-device/console` or `embeddedrig://captures/<id>.csv`. The tool result only carries a summary.
 
-**Observation resources** show the bench without acting on it (no lease, no cursor moves, not journaled): `embedmcp://profiles` (resolved profiles with source files), `embedmcp://leases`, `embedmcp://journal{?since,limit,target}` and `embedmcp://{target}/console{?since}`. Dashboards such as the control panel are built on them.
+**Observation resources** show the bench without acting on it (no lease, no cursor moves, not journaled): `embeddedrig://profiles` (resolved profiles with source files), `embeddedrig://leases`, `embeddedrig://journal{?since,limit,target}` and `embeddedrig://{target}/console{?since}`. Dashboards such as the control panel are built on them.
 
 ## Cross-cutting concerns
 
@@ -388,7 +388,7 @@ with interfaces at the top of each layer and implementations below them.
 ```
 pyproject.toml                    # package, extras, entry points for built-in plugins
 doc/                              # arch.md, images/architecture.drawio + .png
-src/embedmcp/
+src/embeddedrig/
   frontends/                      # ── Front ends (no logic of their own)
     mcp_server/                   #    server.py, tools/*.py, resources.py
     pytest_plugin/                #    plugin.py, fixtures.py
@@ -411,7 +411,7 @@ src/embedmcp/
     dummy_device/                 #    REST + IAP server, pty text commands
     dummy_firmware/               #    planned: Zephyr app run in Renode, no Python
   testing/                        # in-process mocks of every interface (for unit tests and plugin authors)
-src/embedmcp_panel/               # control panel: a terminal UI that is only an MCP client of the server
+src/embeddedrig_panel/               # control panel: a terminal UI that is only an MCP client of the server
 profiles/                         # YAML profiles (data, not code)
   benches/ boards/ targets/ apis/ #    dummy-* first
 tests/
@@ -443,7 +443,7 @@ tests/
 | **M3** | Simulator IAP endpoints (shaped like the sniffer's). `Updater` interface, `step-updater` backend, reconnect handling, version check, progress reporting | Agent can update the dummy device over REST, confirm the new version, and run negative tests (corrupt image, dropped connection, refused update) |
 | **M4** | Saleae backend, SCPI scope backend (generic + one dialect), wiring map, `signal_capture`, `signal_measure`, `scope_screenshot` | Agent can check that a `set_mode` command shows up on a signal (PWM frequency/duty, I2C traffic) |
 | **M5** | pytest plugin, journal, `journal_export`, `test_run` with JUnit; tests parameterized over interface bindings | An agent session becomes a CI-runnable test |
-| **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding. No debug tools of our own ([decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md)): they come from a debugger MCP server such as embedded-debugger-mcp, and M6 keeps: `embedmcp hold TARGET -- COMMAND`, GDB address and ELF in `target_describe`, the RTT console through OpenOCD's RTT server (`socket://`), ELF tools that need no target. Since [decision 0006](doc/design_decisions/0006-embedded-debugger-mcp-as-the-debug-backend.md) the debugger is also the backend of the debug capability: debug operations in the core for all front ends, with a mode switch that hands the GDB port to another debugger | Agent can diagnose a HardFault to a source line |
+| **M6** | Debug (probe-rs / GDB-MI), RTT console and RTT transport, ELF tools, Cortex-M fault decoding. No debug tools of our own ([decision 0003](doc/design_decisions/0003-embedded-debugger-mcp-for-debugging.md)): they come from a debugger MCP server such as embedded-debugger-mcp, and M6 keeps: `embeddedrig hold TARGET -- COMMAND`, GDB address and ELF in `target_describe`, the RTT console through OpenOCD's RTT server (`socket://`), ELF tools that need no target. Since [decision 0006](doc/design_decisions/0006-embedded-debugger-mcp-as-the-debug-backend.md) the debugger is also the backend of the debug capability: debug operations in the core for all front ends, with a mode switch that hands the GDB port to another debugger | Agent can diagnose a HardFault to a source line |
 | **M7** | PSU/DMM/power switch (enables power-fail update tests), safety gating with elicitation, BLE/CAN/USB transports, more updater backends, MCP over HTTP for remote use | Full bench automation, remote-capable |
 | **M8** | Virtual bench ([decision 0002](doc/design_decisions/0002-renode-virtual-bench.md)), in stages: (1) serial ports open URLs (`socket://host:port`), `renode` backend (flash, reset, power, debug, console over Renode's monitor), `renode` test marker, checked against Zephyr's public `shell_module`; (2) Zephyr dummy firmware with REST and the update, in Renode on Linux and the Mac; (3) integration scenarios move to it, the Python simulator and `dummy` backends go | The integration suite runs against the dummy firmware in Renode, through the real backends and transports |
 | **M9** | labgrid as a library for bench drivers ([decision 0008](doc/design_decisions/0008-labgrid-for-bench-drivers.md)), one backend at a time next to the old one: (0) a test that a crashed process frees its lease, a smoke test on the real board, one command for the fast gate; (1) `labgrid` backend with the serial console, then go or stop; (2) power; (3) OpenOCD and (4) Saleae as labgrid drivers of ours, offered upstream; (5) CAN, scope, smart plug | Every scenario passes through labgrid's drivers on the simulator, in Renode and on the real board, and the replaced backends are gone |
@@ -463,7 +463,7 @@ tests/
 - **M3** done: sniffer-shaped IAP endpoints in the simulator `71470f4`, `step-updater` with
   `device_update` and `update_status` `ddcfa63`, upload progress from the device's count.
   The first real target, the CAN sniffer on a NUCLEO-H745ZI-Q, is profiled in the bench-host
-  project next to its bench (`docker/embedmcp/profiles`); it is not tried on hardware yet.
+  project next to its bench (`docker/embeddedrig/profiles`); it is not tried on hardware yet.
 - **M4** in progress: `signal_capture` over the wiring map `8ef919a`, simulator PWM output
   that follows the device mode `4f4b90a`, Saleae backend (Logic 2 automation API, headless
   server) with the dummy/Saleae A/B test `d5ff5d2`. `signal_measure` on fresh and recorded
@@ -472,18 +472,18 @@ tests/
   quantities in `signal_measure` (from the scope), decoding real traffic on the bench (needs its
   wiring in the target profile).
 - **M5** done: pytest plugin with the `target` fixture and an example bench suite for the
-  dummy device `1aa53cb`, `test_run` (MCP) and `embedmcp test` (CLI) on a target profile's
+  dummy device `1aa53cb`, `test_run` (MCP) and `embeddedrig test` (CLI) on a target profile's
   `tests` suites `7195a3e`; updates check the version the image names (`image_version`)
   `f7c0d4b`. The CAN sniffer's bench suite lives in its firmware repo (`tests/bench`); it ran
-  against a fake of its API, not yet on hardware. `journal_export` (MCP) and `embedmcp
+  against a fake of its API, not yet on hardware. `journal_export` (MCP) and `embeddedrig
   journal-export` (CLI) turn the journaled operations into a pytest replay `710d079`. A test
   that takes the `via` fixture runs once per device interface `3bb9a47`. M5 is done.
-- **M6** started: `embedmcp hold` keeps a target's lease while another tool runs, e.g. a
+- **M6** started: `embeddedrig hold` keeps a target's lease while another tool runs, e.g. a
   debugger's MCP server (decision 0003) `cd90ec7`; `target_describe` reports the GDB server's
   address and the ELF from the profile's `gdb` block (Renode's GDB server for the shell
   target) `ed46ff0`, one server per core for a target with several `b7500e5`. The debugger
   is embedded-debugger-mcp with a plain-GDB backend of ours, in the user's fork, a submodule
-  in `third_party/` `483955b`; the home lab builds it into the embedmcp image. Checked on
+  in `third_party/` `483955b`; the home lab builds it into the embeddedrig image. Checked on
   Renode, QEMU and both cores of the real board
   (decision 0003); upstream PRs drafted. ELF tools that need no target, through pyelftools
   (extra `elf`), checked against binutils on the dummy firmware's release: `elf_symbolize`
@@ -494,22 +494,22 @@ tests/
   session, its tools and result texts in one place, a fake for tests), debug sessions under
   the lease that refuse flash, reset and power, `debug_call` for its other tools, the mode
   switch and the MCP tools `503df61`; `target.debug()` and the journal export `b0ec1cc`;
-  `embedmcp debug` and `debug-mode` `173b683`; the Renode targets, checked with the real binary
+  `embeddedrig debug` and `debug-mode` `173b683`; the Renode targets, checked with the real binary
   on the dummy firmware `3249bb5`. Step 2 done: `debug_step` `56741d9`; `debug_breakpoint` at
   addresses or symbols of the ELF, and `debug_wait` for the hit `2306938`; on the firmware in
   Renode, a REST request stops at a breakpoint on its handler `b535371`.
-  Open: the CAN sniffer through EmbeddedMCP's debug tools (its profile in the home lab has
+  Open: the CAN sniffer through EmbeddedRig's debug tools (its profile in the home lab has
   them; the deploy, and a read-only check on both cores with the user's OK, are still to
   come); RTT console through OpenOCD's RTT server.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
   `--yes` in the CLI) `d3c8df7`. Power switches (decision 0004 `3e89258`): a target's outlet is
-  a bench resource (`power_switch`) with its own lease, switched by `power` (MCP), `embedmcp
+  a bench resource (`power_switch`) with its own lease, switched by `power` (MCP), `embeddedrig
   power` (CLI) and `target.power` `c5e9902` `74a4fa4`; what loses power with it (`powers`, e.g.
   a probe and a USB-UART on one cable) is closed before the cut and waited for after it
   `7681b81`. Backends: `command`, `uhubctl` for a managed USB hub's port (tested against a fake
   uhubctl) `6911995`, `renode` (pauses; boots with the RAM cleared) `24cef1b`. A real hub: a free
-  port switched by `embedmcp power` (uhubctl in a container on the Linux bench); the CAN
+  port switched by `embeddedrig power` (uhubctl in a container on the Linux bench); the CAN
   sniffer's cut on the ST-LINK's port, which supplies the board, boots it afresh, but the kernel
   powers the port back on within 1.5 s (decision 0004). Instruments powered on demand (decision
   0007): an instrument with `power` is switched on at its outlet when a target uses it, and off
@@ -528,7 +528,7 @@ tests/
   The bench-host project runs Renode as a service, with simulated Ethernet through a TAP device and
   port forwards (spike in decision 0002 `825968b`).
 - **M8** stage 2 in progress: the dummy firmware has its own repo
-  (EmbeddedMCP-Renode-Dummy-Firmware) and reaches EmbeddedMCP as pinned releases. Step 1, the
+  (EmbeddedMCP-Renode-Dummy-Firmware) and reaches EmbeddedRig as pinned releases. Step 1, the
   UARTs: target `dummy-firmware-renode` (machine from the profile's setup alone) and the A/B
   test against the Python simulator, `test_dummy_firmware.py` `49cc0f3`, on a local build
   until the first release. Step 2, REST over Ethernet: interface `rest` through Renode's TAP
@@ -557,7 +557,7 @@ tests/
 - **M9** not started: design, migration steps and the fast gate are in decision 0008.
 - Beyond the milestones: shared operation journal `946bfc9` (export in M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
-  chosen HTTP host and port `aa09f49`, control panel `embedmcp-panel` `c96b992`.
+  chosen HTTP host and port `aa09f49`, control panel `embeddedrig-panel` `c96b992`.
 
 The order of M2–M6 is open; it follows what you need first. A real target can be added after any
 milestone: write its profiles (bench resources, board, API bindings, `step-updater` phases) and
@@ -569,7 +569,7 @@ run the same tools and tests against it.
 - Which oscilloscope model to target first (determines the first SCPI dialect). There is no
   scope on the bench yet, so the SCPI backend and `scope_screenshot` wait.
 - Renode as a virtual bench for the real firmware, and with a Zephyr dummy firmware as
-  EmbeddedMCP's own regression bench (M8,
+  EmbeddedRig's own regression bench (M8,
   [decision 0002](doc/design_decisions/0002-renode-virtual-bench.md), still proposed): stages 1
   and 2 are built; whether the integration scenarios move to it (stage 3) is open, see M8.
 
@@ -580,7 +580,7 @@ postponed until boards are shared or a project needs automotive diagnostics
 ([decision 0010](doc/design_decisions/0010-lava-not-adopted.md)). Power cuts come first from
 Renode (the simulated board is switched off during an update, and MCUboot has to recover), later
 from a managed USB hub on the real bench; both behind the same PowerSwitch capability. No debug
-tools of our own: live debugging is embedded-debugger-mcp's (decision 0003), which EmbeddedMCP
+tools of our own: live debugging is embedded-debugger-mcp's (decision 0003), which EmbeddedRig
 calls as the backend of its debug capability, so every debug call goes through the layers
 (decision 0006); what needs only the ELF stays ours (`elf_symbolize`, `elf_size_report`,
 `fault_decode`).

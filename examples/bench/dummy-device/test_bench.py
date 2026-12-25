@@ -1,16 +1,16 @@
 """Bench tests for the dummy device, shaped like a real target's suite (the CAN sniffer's has
 the same tests): first read-only checks, then updates and flashing, which leave the device on
-the baseline image. EmbeddedMCP's own tests run this suite against the simulator.
+the baseline image. EmbeddedRig's own tests run this suite against the simulator.
 
-    pytest examples/bench/dummy-device --embedmcp-target dummy-device \\
-        --embedmcp-image new.bin --embedmcp-baseline baseline.bin
+    pytest examples/bench/dummy-device --embeddedrig-target dummy-device \\
+        --embeddedrig-image new.bin --embeddedrig-baseline baseline.bin
 """
 
 from __future__ import annotations
 
 import pytest
 
-from embedmcp.frontends.pytest_plugin import OperationFailed
+from embeddedrig.frontends.pytest_plugin import OperationFailed
 
 
 def version(target) -> str:
@@ -22,7 +22,7 @@ def test_device_answers(target):
     assert target.call("get_status")["mode"] == "idle"
 
 
-@pytest.mark.embedmcp_ops("set_mode", "get_status")
+@pytest.mark.embeddedrig_ops("set_mode", "get_status")
 def test_mode_round_trip(target, via):
     """Runs once per interface that binds both operations (REST and the serial test API)."""
     try:

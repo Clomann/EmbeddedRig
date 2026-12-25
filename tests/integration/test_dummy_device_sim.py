@@ -15,10 +15,10 @@ import urllib.request
 import pytest
 from helpers import Pty
 
-from embedmcp.bench.backends.dummy import DummyBackend
-from embedmcp.core.host import HostContext
-from embedmcp.simulators.dummy_device.cli import main as sim_cli
-from embedmcp.simulators.dummy_device.image import build_image, parse_image
+from embeddedrig.bench.backends.dummy import DummyBackend
+from embeddedrig.core.host import HostContext
+from embeddedrig.simulators.dummy_device.cli import main as sim_cli
+from embeddedrig.simulators.dummy_device.image import build_image, parse_image
 
 
 def probe(port: int, **req) -> dict:

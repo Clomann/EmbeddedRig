@@ -13,9 +13,9 @@ import time
 import pytest
 from helpers import REPO_PROFILES
 
-from embedmcp_panel.app import Panel
-from embedmcp_panel.client import PanelClient
-from embedmcp_panel.schema import fields, parse
+from embeddedrig_panel.app import Panel
+from embeddedrig_panel.client import PanelClient
+from embeddedrig_panel.schema import fields, parse
 
 
 @pytest.fixture
@@ -23,9 +23,9 @@ def server_url(env, state_dir, tmp_path):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    environ = {**os.environ, **env, "EMBEDMCP_STATE_DIR": str(state_dir)}
+    environ = {**os.environ, **env, "EMBEDDEDRIG_STATE_DIR": str(state_dir)}
     log = open(tmp_path / "server.log", "w")  # noqa: SIM115 - closed below
-    cmd = [sys.executable, "-m", "embedmcp.frontends.cli.main", "--profiles", str(REPO_PROFILES)]
+    cmd = [sys.executable, "-m", "embeddedrig.frontends.cli.main", "--profiles", str(REPO_PROFILES)]
     cmd += ["serve", "--transport", "streamable-http", "--port", str(port)]
     proc = subprocess.Popen(cmd, env=environ, stdout=log, stderr=subprocess.STDOUT)
     try:
@@ -63,7 +63,7 @@ def test_client_builds_forms_and_calls_tools(server_url):
             missing = await client.call("target_describe", {"target": "nope"})
             assert missing["ok"] is False and missing["error"]["code"] == "unknown_target"
 
-            profiles = await client.resource("embedmcp://profiles")
+            profiles = await client.resource("embeddedrig://profiles")
             assert profiles["data"]["targets"]["dummy-device"]["source"] == "targets/dummy-device.yaml"
 
     asyncio.run(scenario())

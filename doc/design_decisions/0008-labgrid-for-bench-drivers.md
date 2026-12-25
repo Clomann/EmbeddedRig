@@ -70,7 +70,7 @@ Source: [architecture-labgrid.drawio](../images/architecture-labgrid.drawio). Th
 backend builds the labgrid objects from our YAML.
 
 **No coordinator, exporter or SSH for now.** labgrid needs them when boards hang off several hosts
-or several people share them. EmbeddedMCP runs on the bench host and reaches everything directly.
+or several people share them. EmbeddedRig runs on the bench host and reaches everything directly.
 
 ## Constraints found in labgrid's source
 

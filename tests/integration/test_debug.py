@@ -1,7 +1,7 @@
 """The debug capability through embedded-debugger-mcp (decision 0006), against a fake of it
-(``embedmcp.testing.fake_embedded_debugger_mcp``, its tools' texts at the submodule's commit)
+(``embeddedrig.testing.fake_embedded_debugger_mcp``, its tools' texts at the submodule's commit)
 on dummy-device: one session through the MCP tools, the pytest plugin and the CLI, the mode
-switch for a debugger outside EmbeddedMCP, and what is refused while a debugger has the target.
+switch for a debugger outside EmbeddedRig, and what is refused while a debugger has the target.
 
 The core is halted in a fault, the dummy firmware's precise bus fault (test_elf_tools.py): its
 fault status registers and the stacked exception frame are in the fake's memory. With the
@@ -23,11 +23,11 @@ import test_elf_tools
 from helpers import REPO_PROFILES
 from test_elf_tools import SRC
 
-from embedmcp.core.lab import Lab
-from embedmcp.frontends.cli.main import main
-from embedmcp.frontends.pytest_plugin import BenchTarget, OperationFailed
-from embedmcp.simulators.dummy_device.image import build_image
-from embedmcp.testing.fake_embedded_debugger_mcp import install_fake_embedded_debugger_mcp
+from embeddedrig.core.lab import Lab
+from embeddedrig.frontends.cli.main import main
+from embeddedrig.frontends.pytest_plugin import BenchTarget, OperationFailed
+from embeddedrig.simulators.dummy_device.image import build_image
+from embeddedrig.testing.fake_embedded_debugger_mcp import install_fake_embedded_debugger_mcp
 
 firmware_elf = test_elf_tools.firmware_elf  # the release ELF, downloaded once
 
@@ -132,7 +132,7 @@ def test_a_debug_session_through_mcp_the_fixture_and_the_cli(
 
     # the CLI: one process, one session
     assert lab.release(TARGET).ok
-    for key, value in {**env, "EMBEDMCP_STATE_DIR": str(state_dir)}.items():
+    for key, value in {**env, "EMBEDDEDRIG_STATE_DIR": str(state_dir)}.items():
         monkeypatch.setenv(key, value)
     capsys.readouterr()
     steps = ["status", "regs", "mem", hex(MARKER), str(len(VERSION)), "fault", "call", "get_status", "{}"]
@@ -208,9 +208,9 @@ def test_direct_mode_keeps_the_lease_for_another_debugger(profiles, env, state_d
     lab.close()
 
     # the CLI holds direct mode while a command runs (an IDE's debug session), then lets go
-    for key, value in {**env, "EMBEDMCP_STATE_DIR": str(state_dir)}.items():
+    for key, value in {**env, "EMBEDDEDRIG_STATE_DIR": str(state_dir)}.items():
         monkeypatch.setenv(key, value)
-    describe = [sys.executable, "-m", "embedmcp.frontends.cli.main", "--profiles", str(profiles), "--json", "describe", TARGET]
+    describe = [sys.executable, "-m", "embeddedrig.frontends.cli.main", "--profiles", str(profiles), "--json", "describe", TARGET]
     assert main(["--profiles", str(profiles), "debug-mode", TARGET, "direct", "--", *describe]) == 0
     out = capfd.readouterr()
     seen = json.loads(out.out)["data"]
@@ -265,8 +265,8 @@ def test_status_memory_and_fault_with_the_cores_elf(debugger, env, state_dir, tm
 
 
 def _cli(profiles, env, state_dir, monkeypatch, capsys, *steps: str) -> tuple[int, list[str]]:
-    """``embedmcp debug TARGET STEP ...`` in this process: its exit code and result lines."""
-    for key, value in {**env, "EMBEDMCP_STATE_DIR": str(state_dir)}.items():
+    """``embeddedrig debug TARGET STEP ...`` in this process: its exit code and result lines."""
+    for key, value in {**env, "EMBEDDEDRIG_STATE_DIR": str(state_dir)}.items():
         monkeypatch.setenv(key, value)
     capsys.readouterr()
     code = main(["--profiles", str(profiles), "debug", TARGET, *steps])

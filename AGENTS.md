@@ -4,7 +4,7 @@ Guidance for coding agents (and humans) working in this repository.
 
 ## What this is
 
-EmbeddedMCP is a generic automation layer for embedded integration tests: build, flash, console,
+EmbeddedRig is a generic automation layer for embedded integration tests: build, flash, console,
 device APIs (REST, text commands), software update and bench instruments. A core library is
 driven by three thin front ends: an MCP server, a pytest plugin and a CLI.
 
@@ -36,8 +36,8 @@ submodules (embedded-debugger-mcp, a fork); nothing here imports them. Rules (en
 - Imports point downward only: `frontends → core → bench | device`.
 - Implementations (`bench/`, `device/`) may import only `core.results`, `core.errors` and
   `core.host` from the core.
-- `simulators/` never imports other embedmcp packages; simulators speak wire protocols only.
-- `src/embedmcp_panel/` (the control panel) is an MCP client: it and `embedmcp` never import
+- `simulators/` never imports other embeddedrig packages; simulators speak wire protocols only.
+- `src/embeddedrig_panel/` (the control panel) is an MCP client: it and `embeddedrig` never import
   each other. What it needs from the bench comes from tools and resources of the server; add
   it there (core first) rather than reaching into the library.
 
@@ -46,12 +46,12 @@ submodules (embedded-debugger-mcp, a fork); nothing here imports them. Rules (en
 - Python ≥ 3.11, `from __future__ import annotations`, type hints everywhere.
 - Interfaces are ABCs at the top of each layer (`bench/capabilities/`, `device/*/base.py`).
 - Implementations are registered through entry points in `pyproject.toml`
-  (`embedmcp.backends`, `.transports`, `.protocols`, `.api_providers`, `.updaters`) and declare
+  (`embeddedrig.backends`, `.transports`, `.protocols`, `.api_providers`, `.updaters`) and declare
   their metadata as class attributes (`PROVIDES`, `HOSTS`, `REQUIRES_EXE`, ...), not via core
   imports. Optional `check_available(ctx, config) -> str | None` returns a reason when unusable;
   optional `check_present` the same for the instrument itself (bench status, decision 0007).
 - Front-end-facing operations return `core.results.Result`; failures raise subclasses of
-  `core.errors.EmbedMCPError` with a stable `code`.
+  `core.errors.EmbeddedRigError` with a stable `code`.
 - Front ends contain no logic; add behaviour to the core (`core/lab.py`) and expose it.
 - Config models are pydantic; profiles are YAML in `profiles/{benches,boards,targets,apis}`.
 - Everything target-specific is a **dummy** for now (`dummy-*` profiles, `dummy` backend,
@@ -68,7 +68,7 @@ them all.
 - A/B tests run one scenario on two variants and compare (two firmware builds, two interfaces,
   before/after an update).
 - `tests/unit/` only for logic that is hard to reach end to end (factory selection, config
-  validation, parsers); use the mocks in `embedmcp.testing`. Don't mirror every module.
+  validation, parsers); use the mocks in `embeddedrig.testing`. Don't mirror every module.
 - `tests/hardware/` is marked `hardware` and skipped by default. Tests that need a running Renode
   are marked `renode` (`RENODE_HOST`, `RENODE_SHARED_DIR`) and skipped by default too;
   `test_dummy_firmware.py` downloads the dummy firmware's pinned release, or takes a local
