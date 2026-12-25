@@ -334,19 +334,29 @@ class Panel(App[None]):
     def clear_output(self) -> None:
         self.query_one("#output", RichLog).clear()
 
+    # -- live views --------------------------------------------------------------------
+    async def poll(self, uri: str) -> dict[str, Any] | None:
+        """The data of a resource. None without an answer (the next tick tries again), or when the
+        panel was closed meanwhile: its widgets are gone then."""
+        if self.client is None or not self.is_running:
+            return None
+        try:
+            result = await self.client.resource(uri)
+        except Exception:  # noqa: BLE001 - try again next tick
+            return None
+        return (result.get("data") or {}) if self.is_running else None
+
     # -- console -----------------------------------------------------------------------
     async def poll_console(self) -> None:
-        if self.client is None or self.target is None:
+        if self.client is None or self.target is None or not self.is_running:
             return
         if self.console_target != self.target:
             self.console_target, self.console_cursor = self.target, None
             self.query_one("#console", RichLog).clear()
         since = "" if self.console_cursor is None else f"?since={self.console_cursor}"
-        try:
-            result = await self.client.resource(f"embeddedrig://{self.target}/console{since}")
-        except Exception:  # noqa: BLE001 - try again next tick
+        data = await self.poll(f"embeddedrig://{self.target}/console{since}")
+        if data is None:
             return
-        data = result.get("data") or {}
         self.query_one("#console-open", Button).display = not data.get("open")
         if not data.get("open"):
             self.console_cursor = None
@@ -368,14 +378,10 @@ class Panel(App[None]):
 
     # -- journal and leases ------------------------------------------------------------
     async def poll_journal(self) -> None:
-        if self.client is None:
-            return
         since = "" if self.journal_cursor is None else f"?since={self.journal_cursor}"
-        try:
-            result = await self.client.resource(f"embeddedrig://journal{since}")
-        except Exception:  # noqa: BLE001 - try again next tick
+        data = await self.poll(f"embeddedrig://journal{since}")
+        if data is None:
             return
-        data = result.get("data") or {}
         table = self.query_one("#journal", DataTable)
         if data.get("reset"):
             table.clear()
@@ -394,13 +400,9 @@ class Panel(App[None]):
         self.journal_cursor = data.get("end", self.journal_cursor)
 
     async def poll_leases(self) -> None:
-        if self.client is None:
+        data = await self.poll("embeddedrig://leases")
+        if data is None:
             return
-        try:
-            result = await self.client.resource("embeddedrig://leases")
-        except Exception:  # noqa: BLE001 - try again next tick
-            return
-        data = result.get("data") or {}
         table = self.query_one("#leases", DataTable)
         table.clear()
         rows = [(f"target:{k}", v) for k, v in data.get("targets", {}).items()]
