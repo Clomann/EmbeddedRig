@@ -1,6 +1,9 @@
 # 0001: Keep our own bench layer; don't build on Jumpstarter (for now)
 
-- Status: accepted
+- Status: superseded on 2026-12-25 by [0008](0008-labgrid-for-bench-drivers.md) (labgrid is used as a
+  library for bench drivers), [0009](0009-jumpstarter-postponed.md) (Jumpstarter stays postponed, after
+  a trial) and [0010](0010-lava-not-adopted.md) (LAVA). Still valid: the comparison with the other
+  projects, the rules under [Consequences](#consequences) and the ideas to take over.
 - Date: 2026-12-22
 - Replaces the open decision "wrap labgrid and pytest-embedded concepts or stay standalone" in
   [PLAN.md](../../PLAN.md).
