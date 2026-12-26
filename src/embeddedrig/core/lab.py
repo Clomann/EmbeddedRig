@@ -62,7 +62,7 @@ from embeddedrig.core.resources import (
     wait_until_present,
 )
 from embeddedrig.core.results import Artifact, Result
-from embeddedrig.core.runtime import OnDemand, TargetRuntime
+from embeddedrig.core.runtime import OnDemand, TargetRuntime, used_resources
 from embeddedrig.core.schema import check_result, coerce, validate_args
 from embeddedrig.core.signals import (
     QUANTITIES,
@@ -256,24 +256,37 @@ class Lab:
 
     @_guarded
     def bench_status(self, bench: str | None = None) -> Result:
-        """Probe the resources of one bench (or all benches)."""
-        names = [bench] if bench else sorted(self.profiles.benches)
+        """Probe the resources of one bench (or all benches). ``bench`` may also name a target:
+        then those it uses."""
+        benches = self.profiles.benches
+        target = None
+        if bench and bench not in benches and bench in self.profiles.targets:
+            target = self.targets.get(bench)
+            bench = target.profile.bench
+        elif bench and bench not in benches:
+            raise ConfigError(
+                f"unknown bench '{bench}' (benches: {', '.join(sorted(benches)) or 'none'})",
+                available=sorted(benches), targets=self.targets.names(),
+            )
+        names = [bench] if bench else sorted(benches)
+        used = used_resources(target) if target else None
         out: dict[str, Any] = {}
         counts: dict[str, int] = {}
         for b in names:
-            profile = self.profiles.benches.get(b)
-            if profile is None:
-                raise ConfigError(f"unknown bench '{b}'", available=sorted(self.profiles.benches))
+            profile = benches.get(b)
+            if profile is None:  # a target's
+                raise ConfigError(f"bench '{b}' not found", available=sorted(benches))
             statuses = [
                 probe_resource(n, r, self.registry, self.ctx,
                                outlet=profile.resources.get(r.power.switch) if r.power else None)
-                for n, r in profile.resources.items()
+                for n, r in profile.resources.items() if used is None or n in used
             ]
             out[b] = {s.name: s.to_dict() for s in statuses}
             for s in statuses:
                 counts[s.status] = counts.get(s.status, 0) + 1
         summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items())) or "no resources"
-        return Result.success(f"{', '.join(names)}: {summary}", {"benches": out})
+        checked = f"{target.name} on {bench}" if target else ", ".join(names)
+        return Result.success(f"{checked}: {summary}", {"benches": out})
 
     @_guarded
     def registry_info(self) -> Result:

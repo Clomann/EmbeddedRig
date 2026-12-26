@@ -49,7 +49,7 @@ pytest tests/hardware --run-hardware --embeddedrig-profiles DIR --embeddedrig-ta
 ```sh
 embeddedrig targets                  # list targets from ./profiles (or --profiles DIR / $EMBEDDEDRIG_PROFILES)
 embeddedrig describe dummy-device    # capabilities, chosen implementations or why none fits
-embeddedrig bench-status             # which bench resources are present
+embeddedrig bench-status             # which bench resources are present (of one bench or target: name it)
 embeddedrig registry                 # installed implementations
 embeddedrig profiles                 # profiles after validation and ${VAR} expansion, with source files
 embeddedrig leases                   # who holds each target and bench resource

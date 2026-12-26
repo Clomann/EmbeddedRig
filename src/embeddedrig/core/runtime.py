@@ -14,10 +14,9 @@ from embeddedrig.core.sessions import SessionPool
 from embeddedrig.core.target import Target
 
 
-def lease_keys(target: Target) -> list[str]:
-    """The target itself plus every bench resource its capabilities and interfaces use, those
-    that lose power with it, those of its GDB servers, and the outlets of those powered on
-    demand."""
+def used_resources(target: Target) -> list[str]:
+    """Every bench resource the target's capabilities and interfaces use, those that lose power
+    with it, those of its GDB servers, and the outlets of those powered on demand."""
     refs = [c.resource for c in target.profile.capabilities.values() if c.resource]
     refs += [r for c in target.profile.capabilities.values() for r in c.powers]
     refs += [i.resource for i in target.profile.interfaces.values() if i.resource]
@@ -25,8 +24,12 @@ def lease_keys(target: Target) -> list[str]:
     refs += [s.resource for s in ([gdb] if isinstance(gdb, GdbSpec) else list((gdb or {}).values()))]
     names = {target.resource(r)[0] for r in refs}
     names |= {res.power.switch for n in names if (res := target.resource(n)[1]) is not None and res.power}
-    names = sorted(names)
-    return [f"target:{target.name}"] + [f"resource:{target.profile.bench}/{n}" for n in names]
+    return sorted(names)
+
+
+def lease_keys(target: Target) -> list[str]:
+    """The target itself plus every bench resource it uses."""
+    return [f"target:{target.name}"] + [f"resource:{target.profile.bench}/{n}" for n in used_resources(target)]
 
 
 @dataclass

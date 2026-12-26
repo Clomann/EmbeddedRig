@@ -45,6 +45,11 @@ def test_bench_status_sees_the_simulator(mcp, sim):
     sim.stop()
     res = mcp("bench_status", bench="dummy")["data"]["benches"]["dummy"]
     assert res["probe"]["status"] == "unavailable" and "not reachable" in res["probe"]["detail"]
+    # a target's name: the resources it uses, on its bench
+    status = mcp("bench_status", bench="dummy-device")
+    assert status["summary"].startswith("dummy-device on dummy: "), status
+    used = status["data"]["benches"]
+    assert list(used) == ["dummy"] and set(res) - set(used["dummy"]) == {"scope"}
     assert res["dut-net"]["status"] == "unavailable"
     flash = mcp("target_describe", target="dummy-device")["data"]["capabilities"]["flash"]
     assert flash["selected"] is None and "not reachable" in flash["rejected"][0]["reason"]

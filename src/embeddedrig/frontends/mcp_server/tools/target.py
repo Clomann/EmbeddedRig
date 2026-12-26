@@ -29,7 +29,7 @@ def register(server: MCPServer, lab: Lab) -> None:
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
     def bench_status(bench: str | None = None) -> dict[str, Any]:
         """Check which bench resources (ports, endpoints, instruments) are present.
-        Omit ``bench`` to check all benches."""
+        ``bench`` may also be a target, for the resources it uses. Omit it to check all benches."""
         return lab.bench_status(bench).to_dict()
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=True, open_world_hint=False))

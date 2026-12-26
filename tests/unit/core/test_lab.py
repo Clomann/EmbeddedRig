@@ -26,6 +26,7 @@ def test_list_targets(lab):
 def test_bench_status_unknown_bench(lab):
     r = lab.bench_status("garage")
     assert not r.ok and r.error["code"] == "config_error"
+    assert r.summary == "unknown bench 'garage' (benches: dummy, renode)"
 
 
 def test_bench_status_probes_ports_and_endpoints(tmp_path):

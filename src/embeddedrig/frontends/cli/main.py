@@ -43,7 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     describe = sub.add_parser("describe", help="describe a target")
     describe.add_argument("target")
     status = sub.add_parser("bench-status", help="check bench resources")
-    status.add_argument("bench", nargs="?")
+    status.add_argument("bench", nargs="?", help="a bench, or a target for the resources it uses (default: all benches)")
     sub.add_parser("registry", help="list installed implementations")
     sub.add_parser("profiles", help="show the loaded profiles after validation and expansion")
     sub.add_parser("leases", help="show who holds each target and bench resource")
