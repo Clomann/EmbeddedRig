@@ -268,11 +268,13 @@ def test_smart_plug_through_labgrid(tmp_path, sim, state_dir):
     root = tmp_path / "plug-profiles"
     shutil.copytree(REPO_PROFILES, root)
     outlet = {"type": "power_switch", "backend": "labgrid", "model": "shelly_gen2",
-              "host": f"http://admin:secret@127.0.0.1:{server.server_port}", "timeout": 5}
+              "host": f"http://admin:secret@127.0.0.1:{server.server_port}"}
     (root / "benches" / "plugs.yaml").write_text(yaml.safe_dump(
         {"bench": "plugs", "resources": {"plug": outlet, "typo": {**outlet, "model": "shelly"}}}))
-    (root / "targets" / "plugged.yaml").write_text(yaml.safe_dump(
-        {"target": "plugged", "board": "dummy-board", "bench": "plugs", "capabilities": {"power": {"resource": "plug"}}}))
+    for name, limit in (("plugged", {}), ("impatient", {"timeout": 1})):
+        (root / "targets" / f"{name}.yaml").write_text(yaml.safe_dump(
+            {"target": name, "board": "dummy-board", "bench": "plugs",
+             "capabilities": {"power": {"resource": "plug", **limit}}}))
     lab = Lab(root, env=sim.env(), state_dir=state_dir, holder="test-lab")
     try:
         status = lab.bench_status("plugs").data["benches"]["plugs"]
@@ -290,12 +292,14 @@ def test_smart_plug_through_labgrid(tmp_path, sim, state_dir):
         assert "secret" not in json.dumps(broken.to_dict()), broken
 
         plug.hang = True
-        hung = lab.power("plugged", "on")
-        assert hung.error["code"] == "timeout" and "after 5 s" in hung.summary, hung
+        assert lab.release("plugged").ok
+        hung = lab.power("impatient", "on")
+        assert hung.error["code"] == "timeout" and "after 1 s" in hung.summary, hung
         assert "secret" not in json.dumps(hung.to_dict()), hung
 
         server.shutdown()
         server.server_close()
+        assert lab.release("impatient").ok
         gone = lab.power("plugged", "on")
         assert gone.error["code"] == "tool_failed" and "refused" in gone.summary, gone
         assert "secret" not in gone.summary

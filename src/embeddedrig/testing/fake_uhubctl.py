@@ -152,7 +152,9 @@ def run(argv: list[str], state_path: Path) -> int:
             _print_hub("New status", hub, ports, off)
         if k == 0 and action in (2, 4):
             time.sleep(delay)
-    state_path.write_text(json.dumps(state))
+    new = state_path.with_name(f"{state_path.name}.{os.getpid()}")
+    new.write_text(json.dumps(state))
+    os.replace(new, state_path)  # in one step: another call or the test may be reading it
     return 0
 
 
