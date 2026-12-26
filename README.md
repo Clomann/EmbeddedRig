@@ -7,7 +7,18 @@ replaceable, factory-selected implementations.
 - Plan: [PLAN.md](PLAN.md)
 - Architecture: [doc/arch.md](doc/arch.md)
 
-Status: M0 (discovery). Everything target-specific is a dummy for now.
+## Status
+
+Early (0.0.1, no release yet), and in use on one lab bench.
+
+- **Tried on a real board** (dual-core STM32H745 over ST-LINK and OpenOCD): flashing each core,
+  reset, power cycles through a USB hub, the firmware's own update over HTTP, and debugging.
+- **Tested in simulation only:** probe-rs, the serial test API, CAN, smart plugs, and the logic
+  analyzer (against Saleae's simulated devices).
+- **Not there yet:** oscilloscopes, RTT console. See the milestones in [PLAN.md](PLAN.md).
+
+The profiles in this repo describe a simulated dummy device and firmware running in Renode, so
+everything below can be tried without hardware.
 
 ## Setup
 

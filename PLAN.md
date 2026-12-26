@@ -469,7 +469,9 @@ tests/
 - **M3** done: sniffer-shaped IAP endpoints in the simulator `71470f4`, `step-updater` with
   `device_update` and `update_status` `ddcfa63`, upload progress from the device's count.
   The first real target, the CAN sniffer on a NUCLEO-H745ZI-Q, is profiled outside
-  this repo, next to its bench; it is not tried on hardware yet.
+  this repo, next to its bench. Tried on the board (2026-12-26): each core flashed at its own
+  address, a reset, a power cycle and the encrypted update over REST, each waiting until the
+  device answers; the wrong update image is refused before the upload.
 - **M4** in progress: `signal_capture` over the wiring map `8ef919a`, simulator PWM output
   that follows the device mode `4f4b90a`, Saleae backend (Logic 2 automation API, headless
   server) with the dummy/Saleae A/B test `d5ff5d2`. `signal_measure` on fresh and recorded
