@@ -101,11 +101,15 @@ def test_flash_reset_and_shell_over_renode(renode_lab, image):
     gdb = lab.describe_target(TARGET).data["gdb"]
     host, port = gdb["address"].rsplit(":", 1)
     with socket.create_connection((host, int(port)), timeout=5) as s:
-        s.sendall(b"+$?#3f")  # why did the target stop
-        reply = b""
-        while not re.search(rb"\$[^#]*#[0-9a-f]{2}", reply):
-            reply += s.recv(1024)
-        assert re.search(rb"\$[ST][0-9a-f]{2}", reply), reply
+        for _ in range(3):  # like GDB, ask again: Renode sometimes loses the start of its first answer
+            s.sendall(b"+$?#3f")  # why did the target stop
+            reply = b""
+            while not re.search(rb"#[0-9a-f]{2}", reply):
+                reply += s.recv(1024)
+            if re.search(rb"\$[ST][0-9a-f]{2}", reply):
+                break
+        else:
+            raise AssertionError(reply)
         s.sendall(b"+$D#44")  # detach
     assert lab.reset(TARGET, "hard").ok
     _shell(lab, "kernel version", VERSION)

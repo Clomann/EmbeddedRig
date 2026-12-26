@@ -309,7 +309,9 @@ def update_scenario(lab: Lab, target: str, image: Path, tmp: Path) -> dict[str, 
     corrupt[len(corrupt) // 2] ^= 0xFF  # in the image's body, which its hash or CRC covers
     (tmp / f"corrupt-{image.name}").write_bytes(corrupt)
     seen["corrupt"] = _failure(lab.device_update(target, str(tmp / f"corrupt-{image.name}")))
-    state = lab.update_status(target).data["state"]
+    status = lab.update_status(target)
+    assert status.ok, status
+    state = status.data["state"]
     assert state.pop("upload_received") == state.pop("upload_total") == len(corrupt)
     seen["corrupt_state"] = state
 
