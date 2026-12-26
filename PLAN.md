@@ -232,7 +232,7 @@ Upload progress is what the device reports it has received, polled while the upl
 without such a counter it is the bytes sent, which run ahead by what the connection buffers.
 
 More backends plug in behind the same factory: IAP over serial (YMODEM, as in ST's IAP
-application notes), MCUmgr/SMP (MCUboot), the STM32 ROM bootloader (`stm32flash`), vendor BLE
+application notes), MCUmgr/SMP (MCUboot; built for a serial line: `mcumgr`), the STM32 ROM bootloader (`stm32flash`), vendor BLE
 DFU, or custom Python plugins.
 
 The update path lends itself to negative tests, which the journal can turn into regression tests:
@@ -473,6 +473,8 @@ tests/
   this repo, next to its bench. Tried on the board (2026-12-26): each core flashed at its own
   address, a reset, a power cycle and the encrypted update over REST, each waiting until the
   device answers; the wrong update image is refused before the upload.
+  `mcumgr` updater for MCUboot devices, on the `smp` protocol over a serial line, tested against
+  a model of a Zephyr board. Open: a real board; SMP over UDP and BLE.
 - **M4** in progress: `signal_capture` over the wiring map `e4dba2e`, simulator PWM output
   that follows the device mode `3e7f6ba`, Saleae backend (Logic 2 automation API, headless
   server) with the dummy/Saleae A/B test `a33af74`. `signal_measure` on fresh and recorded

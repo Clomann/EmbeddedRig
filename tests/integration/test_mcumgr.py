@@ -1,4 +1,4 @@
-"""MCUmgr's SMP protocol on a serial line, against a model of a Zephyr board with
+"""Updates through MCUmgr's SMP protocol on a serial line, against a model of a Zephyr board with
 MCUboot. The model has its own framing, so that it checks ours."""
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import struct
 import threading
 import time
 import tty
+from pathlib import Path
 
 import cbor2
 import pytest
@@ -56,7 +57,8 @@ class Board:
         self.slave, self.path = slave, os.ttyname(slave)
         self.down_until = 0.0
         self.upload = {"len": 0, "sha": b"", "data": b""}
-        self.lose_every = 0  # every so many answers one gets lost
+        self.late_every = 0  # every so many answers one comes only with the next
+        self.late = b""
         self.params = True
         self.starts = True  # False: new firmware crashes, and the watchdog resets the board
         self.commands: list[tuple[int, int, int]] = []  # operation, group, command
@@ -96,14 +98,18 @@ class Board:
         self.sizes.append(len(packet))
         answer = self._answer((op, group, command), cbor2.loads(packet[8:]))
         os.write(self.master, b"[00:00:01.000,000] <inf> app: tick\r\n")
-        if self.lose_every and len(self.commands) % self.lose_every == 0:
-            return
         body = cbor2.dumps(answer)
         out = struct.pack(">BBHHBB", 1 << 3 | op + 1, 0, len(body), group, sequence, command) + body
         out = (len(out) + 2).to_bytes(2) + out + binascii.crc_hqx(out, 0).to_bytes(2)
         coded = binascii.b2a_base64(out, newline=False)
-        for at in range(0, len(coded), 124):
-            os.write(self.master, (b"\x04\x14" if at else b"uart:~$ \x06\x09") + coded[at : at + 124] + b"\n")
+        lines = b"".join((b"\x04\x14" if at else b"uart:~$ \x06\x09") + coded[at : at + 124] + b"\n"
+                         for at in range(0, len(coded), 124))
+        os.write(self.master, self.late)
+        self.late = b""
+        if self.late_every and len(self.commands) % self.late_every == 0:
+            self.late = lines
+        else:
+            os.write(self.master, lines)
 
     def _answer(self, what: tuple[int, int, int], data: dict) -> dict:
         match what:
@@ -171,10 +177,11 @@ def board():
 def make_lab(board, tmp_path):
     labs = []
 
-    def make() -> Lab:
+    def make(**update) -> Lab:
         root = tmp_path / f"profiles-{len(labs)}"
         docs = {
             "targets": {"target": TARGET, "board": "dummy-board", "bench": "zephyr", "api": "smp",
+                        "capabilities": {"update": {"driver": "mcumgr", "interface": "smp", "restart_timeout": 10, **update}},
                         "interfaces": {"smp": {"transport": "serial", "resource": "uart", "protocol": "smp",
                                                "timeout": 0.5}}},
             "benches": {"bench": "zephyr", "resources": {"uart": {"type": "serial_port", "path": board.path}}},
@@ -196,11 +203,76 @@ def make_lab(board, tmp_path):
         lab.close()
 
 
+def _write(tmp_path, *args, **kwargs) -> str:
+    path = tmp_path / "zephyr.signed.bin"
+    path.write_bytes(mcuboot_image(*args, **kwargs))
+    return str(path)
+
+
 def test_smp_commands_as_device_operations(board, make_lab):
     lab = make_lab()
     assert lab.device_call(TARGET, "echo", {"text": "hello " * 60}).data["result"] == "hello " * 60  # several lines
     refused = lab.device_call(TARGET, "tasks")
     assert refused.error["code"] == "device_error" and "ENOTSUP" in refused.summary
-    board.lose_every = 1
-    assert lab.device_call(TARGET, "echo", {"text": "x"}).error["code"] == "timeout"
-    assert board.commands.count((2, 0, 0)) == 2  # a write isn't repeated: it may have been carried out
+    board.late_every = 1
+    for text in ("x", "y"):  # the answer to x comes while y waits for its own
+        assert (lab.device_call(TARGET, "echo", {"text": text}).error or {}).get("code") == "timeout"
+    assert board.commands.count((2, 0, 0)) == 3  # a write isn't repeated: it may have been carried out
+
+
+def test_update_over_a_lossy_line(board, make_lab, tmp_path):
+    """An update with late answers, to another version and then to other code of the same one."""
+    lab = make_lab(erase_timeout=1)
+    reports = []
+    image = _write(tmp_path, "1.2.0", build=7)
+    board.late_every = 5
+    data = Path(image).read_bytes()  # an earlier try broke off after 2000 bytes
+    board.upload = {"len": len(data), "sha": hashlib.sha256(data).digest(), "data": data[:2000]}
+    done = lab.device_update(TARGET, image, progress=lambda value, total, message: reports.append((value, message)))
+    assert done.ok, done.summary
+    assert (done.data["old_version"], done.data["new_version"]) == ("1.0.0", "1.2.0.7") and not done.warnings
+    assert board.slots[0]["confirmed"] and board.slots[0].data == data
+    assert max(board.sizes) > BUFFER * 0.9  # it uses the buffer the device has
+    uploads = [message for _, message in reports if "KiB received" in message]
+    assert len(uploads) > 5 and uploads[-1].endswith("upload 5/5 KiB received"), uploads
+    assert lab.update_status(TARGET).data["version"] == "1.2.0.7"
+
+    # same version, other code: told apart by the hash
+    again = lab.device_update(TARGET, _write(tmp_path, "1.2.0", size=5000, build=7), version="1.2.0+7")
+    assert again.ok and not again.warnings and len(board.slots[0].data) < 5300, again
+
+    board.commands.clear()
+    same = lab.device_update(TARGET, str(tmp_path / "zephyr.signed.bin"))
+    assert same.ok and "runs this image already" in same.warnings[0], same
+    assert (2, 1, 1) not in board.commands
+
+
+def test_updates_that_do_not_take(board, make_lab, tmp_path):
+    """MCUboot refuses the image, the new firmware crashes, or it is left on trial: the report says
+    which image runs."""
+    lab = make_lab()
+    not_signed = tmp_path / "zephyr.bin"
+    not_signed.write_bytes(bytes(1000))
+    wrong = lab.device_update(TARGET, str(not_signed))
+    assert wrong.error["code"] == "invalid_argument" and "zephyr.signed.bin" in wrong.summary
+    assert board.commands == []
+
+    for key, starts in ((b"else", True), (b"ours", False)):
+        board.starts = starts
+        failed = lab.device_update(TARGET, _write(tmp_path, "2.0.0", key=key))
+        assert failed.error["details"]["failed_phase"] == "reconnect", failed.summary
+        assert "back with the old image (1.0.0)" in failed.summary
+        assert failed.error["details"]["device_state"][0]["version"] == "1.0.0"
+
+    board.starts, board.params = True, False  # a device that doesn't tell its buffer size
+    lab.close()
+    lab = make_lab(confirm=False)
+    trial = lab.device_update(TARGET, _write(tmp_path, "2.0.0"))
+    assert trial.ok and "on trial" in trial.warnings[0], trial
+    board.boot()
+    time.sleep(0.4)
+    assert lab.update_status(TARGET).data["version"] == "1.0.0"
+
+    board.slots[1]["pending"] = True
+    pending = lab.device_update(TARGET, _write(tmp_path, "3.0.0"))
+    assert pending.error["details"]["failed_phase"] == "upload" and "IMAGE_ALREADY_PENDING" in pending.summary, pending

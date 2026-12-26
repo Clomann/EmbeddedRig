@@ -1268,7 +1268,7 @@ class Lab:
         warnings += report.warnings
         if report.expected_version is None:
             warnings.append("no version given or found in the image, so the new version was not compared")
-        elif report.old_version == report.expected_version:
+        elif report.old_version == report.expected_version and not report.proven:
             warnings.append(
                 f"the device ran {report.old_version} before too: an image its bootloader rejected, "
                 "with the old one booted again, would look the same"

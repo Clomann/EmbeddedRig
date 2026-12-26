@@ -75,6 +75,7 @@ openapi = "embeddedrig.device.api.providers.openapi_provider:OpenApiProvider"
 
 [project.entry-points."embeddedrig.updaters"]
 step-updater = "embeddedrig.device.updaters.step_updater:StepUpdater"
+mcumgr = "embeddedrig.device.updaters.mcumgr:McumgrUpdater"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/embeddedrig", "src/embeddedrig_panel"]

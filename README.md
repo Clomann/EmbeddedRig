@@ -14,8 +14,8 @@ Early (0.0.1, no release yet), and in use on one lab bench.
 - **Tried on a real board** (dual-core STM32H745 over ST-LINK and OpenOCD): flashing each core,
   reset, power cycles through a USB hub, the firmware's own update over HTTP, and debugging.
 - **Tested in simulation only:** probe-rs, the serial test API, CAN, smart plugs, the RTT
-  console (against a model of OpenOCD's RTT), and the logic analyzer (against Saleae's simulated
-  devices).
+  console (against a model of OpenOCD's RTT), updates through MCUmgr (against a model of a
+  Zephyr board), and the logic analyzer (against Saleae's simulated devices).
 - **Not there yet:** oscilloscopes. See the milestones in [PLAN.md](PLAN.md).
 
 The profiles in this repo describe a simulated dummy device and firmware running in Renode, so
@@ -294,6 +294,22 @@ probe, `embeddedrig-dummy-device fake-tools --dir DIR` writes fake `probe-rs` an
 executables that flash the simulator. It also acts as a running OpenOCD: its Tcl port on
 `$DUMMY_DEVICE_OPENOCD_PORT` (4556 by default) takes the commands the `openocd` backend sends
 to an OpenOCD service, such as one that owns the probe on a lab host.
+
+A device with MCUboot and Zephyr's MCUmgr on a serial port is updated by the `mcumgr` updater
+(`pip install -e '.[mcumgr]'`, part of `dev`), without steps to declare:
+
+```yaml
+capabilities:
+  update: { driver: mcumgr, interface: smp, image: signed_bin }   # zephyr.signed.bin
+interfaces:
+  smp: { transport: serial, resource: uart-smp, protocol: smp }
+```
+
+It boots the new image on trial and confirms it once the device answers with it. Firmware that
+crashes or can't be reached is undone by MCUboot at the next reset, and the update says so. The
+`smp` protocol also carries MCUmgr's other commands as device operations, e.g. an echo as
+`{ group: 0, id: 0, op: write, data: { d: "{text}" }, result: $.r }`. Tested against a model of
+such a board only; SMP over UDP or Bluetooth isn't there yet.
 
 If the firmware has an OpenAPI 3 description of its REST API, its operations are imported instead
 of written by hand. The API profile names the document (YAML or JSON) and changes or adds what

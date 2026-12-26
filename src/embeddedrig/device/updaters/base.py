@@ -39,6 +39,7 @@ class UpdateReport:
     detail: str = ""
     expected_version: str | None = None  # given, or read from the image; None: not checked
     warnings: list[str] = field(default_factory=list)
+    proven: bool = False  # the device named the new image itself, e.g. by its hash
     device_state: Any = None  # after a failure: the update state the device reports, if it does
 
 
