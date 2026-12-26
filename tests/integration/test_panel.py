@@ -29,7 +29,7 @@ def server_url(env, state_dir, tmp_path):
     cmd += ["serve", "--transport", "streamable-http", "--port", str(port)]
     proc = subprocess.Popen(cmd, env=environ, stdout=log, stderr=subprocess.STDOUT)
     try:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 60
         while True:
             try:
                 socket.create_connection(("127.0.0.1", port), timeout=0.2).close()

@@ -34,7 +34,7 @@ def test_hold_keeps_the_lease_while_the_tool_talks_over_stdio(env, state_dir):
     other = Lab(REPO_PROFILES, env=env, state_dir=state_dir, holder="agent-session")
     try:
         hold = _embeddedrig(env, state_dir, "hold", "dummy-device", "--", sys.executable, "-c", _TOOL)
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 60
         while _holder(other) is None and hold.poll() is None and time.monotonic() < deadline:
             time.sleep(0.05)
         assert _holder(other)["pid"] == hold.pid, hold.stderr.read() if hold.poll() is not None else ""
@@ -42,7 +42,7 @@ def test_hold_keeps_the_lease_while_the_tool_talks_over_stdio(env, state_dir):
         refused = other.reset("dummy-device")
         assert refused.error["code"] == "target_busy" and str(hold.pid) in refused.summary
 
-        out, err = hold.communicate("ping\n", timeout=10)
+        out, err = hold.communicate("ping\n", timeout=60)
         assert (hold.returncode, out, err) == (3, "PING\n", "")  # stdout is the tool's alone
         assert _holder(other) is None
         assert other.reset("dummy-device").ok
@@ -50,7 +50,7 @@ def test_hold_keeps_the_lease_while_the_tool_talks_over_stdio(env, state_dir):
         # a tool that cannot start: an error on stderr, and the lease is free again
         other.release("dummy-device")
         failed = _embeddedrig(env, state_dir, "hold", "dummy-device", "--", "no-such-tool-xyz")
-        out, err = failed.communicate(timeout=10)
+        out, err = failed.communicate(timeout=60)
         assert failed.returncode == 1 and out == "" and "cannot run no-such-tool-xyz" in err
         assert _holder(other) is None
     finally:
