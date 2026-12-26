@@ -226,7 +226,7 @@ def test_activate_that_did_not_restart_the_device(board, image, make_lab):
     assert "device not reachable" in gone.summary
 
 
-def test_an_image_of_the_wrong_size_is_not_sent(board, image, make_lab):
+def test_an_image_of_the_wrong_size_is_not_sent(board, image, make_lab, monkeypatch):
     """The build's other image starts with the same bytes; only its size tells it apart."""
     size = Path(image).stat().st_size
     hint = "the update image is *-padded.bin"
@@ -239,6 +239,6 @@ def test_an_image_of_the_wrong_size_is_not_sent(board, image, make_lab):
         assert lab.release(TARGET).ok
     assert board.requests == []
 
-    board.down_s = 1.0
+    monkeypatch.setattr(step_updater, "RESTART_WAIT_S", 0.5)
     lab = make_lab({"activate": {"timeout": 0.5}}, image_check=[{"size": size, "multiple_of": 2}])
     assert lab.device_update(TARGET, image).ok
