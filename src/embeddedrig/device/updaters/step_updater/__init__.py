@@ -35,7 +35,9 @@ which run ahead of the device by what the connection buffers.
 Conditions (``expect``, ``until``, ``fail_if``) map result paths to values and hold when all
 of them match; a list of conditions holds when any does. ``reason`` is the path to the
 device's own explanation, quoted when the step fails. A step with ``until`` is repeated every
-``interval`` seconds until it holds, or fails when ``fail_if`` holds.
+``interval`` seconds until it holds, or fails when ``fail_if`` holds. A step with none of these
+keys and no ``version`` needs nothing from the answer: a success status is enough, whatever the
+body is (e.g. an upload form's redirect to a web page).
 
 Without a version from the caller, ``image_version`` (a regular expression; its first group,
 else the whole match) finds the expected version in the image itself; an image where it isn't
@@ -59,7 +61,13 @@ import threading
 import time
 from typing import Any
 
-from embeddedrig.core.errors import ConfigError, DeviceError, EmbeddedRigError, InvalidArgument
+from embeddedrig.core.errors import (
+    ConfigError,
+    DeviceError,
+    EmbeddedRigError,
+    InvalidArgument,
+    UnreadableAnswer,
+)
 from embeddedrig.core.host import HostContext
 from embeddedrig.device.protocols.templates import fill, select
 from embeddedrig.device.transports.base import TransferProgress
@@ -76,6 +84,7 @@ _CONTROL = frozenset(
     {"op", "args", "expect", "until", "fail_if", "reason", "progress", "interval", "timeout", "down_first", "uptime",
      "version"}
 )
+_NEEDS_ANSWER = frozenset({"expect", "until", "fail_if", "reason", "version"})
 _MISSING = object()
 _DOWN = object()  # the device didn't answer
 UPTIME_FLOOR = 2  # the uptime a restart goes down from, at least
@@ -195,6 +204,10 @@ class StepUpdater(Updater):
             result = self._call(
                 device, step, args, float(timeout) if timeout is not None else None, None if watcher else sent
             )
+        except UnreadableAnswer:
+            if _NEEDS_ANSWER & set(step):
+                raise
+            result = None  # the device did it; what it says doesn't matter
         finally:
             stop.set()
             if watcher is not None:

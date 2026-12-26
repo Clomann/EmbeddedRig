@@ -107,6 +107,10 @@ class DeviceError(EmbeddedRigError):
     code = "device_error"
 
 
+class UnreadableAnswer(DeviceError):
+    """The device carried out the request, but its answer is not in the protocol's format."""
+
+
 class UpdateFailed(EmbeddedRigError):
     """A software update did not complete; ``failed_phase`` says where."""
 

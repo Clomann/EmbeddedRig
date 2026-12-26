@@ -17,7 +17,7 @@ import json
 import urllib.parse
 from typing import Any
 
-from embeddedrig.core.errors import DeviceError
+from embeddedrig.core.errors import DeviceError, UnreadableAnswer
 from embeddedrig.device.protocols.base import DeviceProtocol
 from embeddedrig.device.protocols.templates import extract, fill
 from embeddedrig.device.transports.base import RequestTransport, TransferProgress
@@ -66,7 +66,9 @@ class RestJsonProtocol(DeviceProtocol):
         try:
             data = json.loads(resp.body)
         except ValueError as exc:
-            raise DeviceError(f"{method} {path}: answer is not JSON", body=resp.body[:500].decode(errors="replace")) from exc
+            raise UnreadableAnswer(
+                f"{method} {path}: answer is not JSON", body=resp.body[:500].decode(errors="replace")
+            ) from exc
         return extract(data, binding.get("result"))
 
     def request(self, method: str, path: str, body: Any = None) -> dict[str, Any]:

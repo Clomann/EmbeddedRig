@@ -79,6 +79,9 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.close()
             return
         self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path != "/iap/upload":
+            self._answer(404)
+            return
         board.status.update(upload_state="ready", apply_ready=True)
         self._answer(303, Location="/index.html")
 
@@ -143,3 +146,20 @@ def test_a_connection_that_breaks_is_not_an_unreachable_device(board, image, mak
     board.close()
     gone = lab.device_call(TARGET, "get_version")
     assert gone.error["code"] == "resource_unavailable" and "device not reachable" in gone.summary
+
+
+def test_an_upload_answered_with_a_redirect_to_a_page(board, image, make_lab):
+    """The upload needs nothing from the answer, so HTML is as good as JSON; not if the profile
+    wants something from it, and an error status fails either way."""
+    lab = make_lab({"activate": {"path": "/iap/nothing-here"}})
+    result = lab.device_update(TARGET, image)
+    assert "GET /index.html" in board.requests and board.requests[-1] != "GET /index.html"
+    assert result.error["details"]["failed_phase"] == "activate", result.summary  # past upload and verify
+    assert "GET /iap/nothing-here returned HTTP 404" in result.summary
+    assert lab.release(TARGET).ok
+
+    for upload, reason in (({"expect": {"$.ok": True}}, "answer is not JSON"), ({"path": "/nowhere"}, "HTTP 404")):
+        lab = make_lab({"upload": upload})
+        result = lab.device_update(TARGET, image)
+        assert result.error["details"]["failed_phase"] == "upload" and reason in result.summary, result.summary
+        assert lab.release(TARGET).ok
