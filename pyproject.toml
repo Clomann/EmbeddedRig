@@ -24,13 +24,14 @@ saleae = ["logic2-automation>=2.4.51"]  # with the headless automation server
 scpi = ["pyvisa>=1.13", "pyvisa-py>=0.7"]
 labgrid = ["labgrid==26.1"]  # bench drivers from labgrid (decision 0008); updated on purpose
 can = ["python-can>=4.5"]
+mcumgr = ["smp>=4.3", "pyserial>=3.5"]  # MCUmgr's SMP over a serial line
 panel = ["textual>=8.0"]
 pytest = ["pytest>=8.0"]  # bench suites through the plugin and test_run
 elf = ["pyelftools>=0.30"]  # ELF tools: symbols, source lines, memory use
 dev = [
     "pytest>=8.0", "pytest-xdist>=3.6", "import-linter>=2.0", "ruff>=0.5", "pyserial>=3.5", "textual>=8.0",
     "logic2-automation>=2.4.51", "pyelftools>=0.30", "labgrid==26.1",
-    "python-can>=4.5",
+    "python-can>=4.5", "smp>=4.3",
 ]
 
 [project.scripts]
@@ -66,6 +67,7 @@ serial = "embeddedrig.device.transports.serial:SerialTransport"
 [project.entry-points."embeddedrig.protocols"]
 rest-json = "embeddedrig.device.protocols.rest_json:RestJsonProtocol"
 text-commands = "embeddedrig.device.protocols.text_commands:TextCommandsProtocol"
+smp = "embeddedrig.device.protocols.smp:SmpProtocol"
 
 [project.entry-points."embeddedrig.api_providers"]
 yaml = "embeddedrig.device.api.providers.yaml_provider:YamlApiProvider"
