@@ -71,12 +71,26 @@ class BoardProfile(_WithParams):
     memory: dict[str, Any] = Field(default_factory=dict)
 
 
+class FlashSlot(BaseModel):
+    """One of several places in the flash that images go to (e.g. a core's): the address of a raw
+    ``.bin`` image, and the image flashed there by default (an artifact name or a path)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    base_address: int
+    image: str | None = None
+
+
 class CapabilitySpec(_WithParams):
     """How a target gets one capability: a driver (or ``auto``), or ``via`` another capability.
 
     For ``power`` only: ``powers`` names the bench resources that lose power with the target
     (e.g. a probe and a USB-UART on the same cable), and ``powers_timeout`` how long, in
-    seconds, to wait for them after the power comes back."""
+    seconds, to wait for them after the power comes back.
+
+    For ``flash`` only: ``slots`` names the places images go to, for a target with more than one,
+    such as one per core (``slots: {cm7: {base_address: 0x08000000, image: ...}, cm4: {...}}``)
+    instead of a single ``base_address``."""
 
     driver: str | None = None
     prefer: list[str] = Field(default_factory=list)
@@ -84,6 +98,7 @@ class CapabilitySpec(_WithParams):
     via: str | None = None
     powers: list[str] = Field(default_factory=list)
     powers_timeout: float = 20.0
+    slots: dict[str, FlashSlot] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _via_is_exclusive(self) -> CapabilitySpec:

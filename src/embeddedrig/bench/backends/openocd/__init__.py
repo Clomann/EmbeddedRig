@@ -20,6 +20,7 @@ Profile parameters::
       target_cfg: target/stm32h7x.cfg    # required unless the resource is a running OpenOCD
       speed: 4000                        # optional, kHz
       base_address: 0x08000000           # for .bin images; default: board memory.flash.base
+      # or, for several cores: slots: { cm7: { base_address: ..., image: ... }, cm4: { ... } }
       commands: { ... }                  # optional overrides, see bench/backends/cli_tool.py
     reset: { via: flash }
 
@@ -157,8 +158,8 @@ class OpenOcdBackend(CliToolBackend):
         variables.setdefault("interface_cfg", "interface/stlink.cfg")
         return variables
 
-    def image_vars(self, image: Path) -> dict[str, Any]:
-        out = super().image_vars(image)
+    def image_vars(self, image: Path, base_address: int | None = None) -> dict[str, Any]:
+        out = super().image_vars(image, base_address)
         out["address"] = out["base_address"] or ""  # OpenOCD adds an address to ELF/hex too
         return out
 

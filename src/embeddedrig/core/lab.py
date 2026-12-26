@@ -421,24 +421,27 @@ class Lab:
         verify: bool = True,
         confirm: bool = False,
         wait_s: float | None = None,
+        slot: str | None = None,
         *,
         progress: Progress | None = None,
     ) -> Result:
         """Program an image: an artifact name, a path, or (default) the last build's image, verify
         it, then let the target run it (``running``; a failed flash also lets it run, if it can).
         ``erase`` wipes the whole flash first: the profile must allow it, and ``confirm`` must
-        be true. ``wait_s``: then wait until the device answers, as for ``reset``."""
+        be true. ``wait_s``: then wait until the device answers, as for ``reset``. ``slot``: which
+        of the profile's ``slots`` (e.g. one per core) gets it; default: the one whose image has
+        the same file name. Without ``image`` the slot's own is flashed."""
         rt = self._runtime(name)
         iface = self._health_interface(rt, wait_s)
         debug.check_free(rt, "flash")
         if erase:
             _check_dangerous(rt.target, "flash.erase_all", "erasing the whole flash", confirm)
-        path = self._resolve_image(rt, image)
+        path, slot, base = self._flash_image(rt, image, slot)
         rt.state = None
         flasher = self._capability(rt, "flash")
         warnings = self._mark_outputs(rt)
         with heartbeat(progress, f"{name}: flashing {path.name}", interval=self.progress_interval):
-            report = flasher.flash(path, erase=erase, verify=verify)
+            report = flasher.flash(path, erase=erase, verify=verify, base_address=base)
         runs_since = time.monotonic()
         data: dict[str, Any] = {
             "image": str(report.image),
@@ -446,12 +449,14 @@ class Lab:
             "verified": report.verified,
             "duration_s": round(report.duration_s, 3),
             "running": report.running,
+            "slot": slot,
         }
         if report.running is False:
             warnings.append(f"the target may still be halted: {report.detail}")
         check = "verified" if report.verified else "not verified"
         runs = ", the target runs it" if report.running else ""
-        summary = f"{name}: flashed {path.name} ({report.bytes_written} bytes, {check}){runs}"
+        where_to = f" to {slot}" if slot else ""
+        summary = f"{name}: flashed {path.name}{where_to} ({report.bytes_written} bytes, {check}){runs}"
         if iface is not None:
             data["up"] = self._wait_until_up(rt, iface, wait_s, runs_since, summary, progress)
             summary += f"; {iface} answers after {data['up']['after_s']:.1f} s"
@@ -927,9 +932,9 @@ class Lab:
         if step == "build":
             return self.build(name, opts.get("variant"))
         if step == "flash":
-            return self.flash(name, opts.get("image"))
+            return self.flash(name, opts.get("image"), slot=opts.get("slot"))
         if step == "flash.ensure_image":
-            return self._ensure_image(rt, opts.get("image"))
+            return self._ensure_image(rt, opts.get("image"), opts.get("slot"))
         if step.startswith("reset."):
             return self.reset(name, step.split(".", 1)[1])
         if step == "console.send":
@@ -949,11 +954,11 @@ class Lab:
         raise ConfigError(f"unknown state step '{step}'")
 
     @_guarded
-    def _ensure_image(self, rt: TargetRuntime, image: str | None) -> Result:
-        path = self._resolve_image(rt, image)
-        if self._capability(rt, "flash").matches(path) is True:
+    def _ensure_image(self, rt: TargetRuntime, image: str | None, slot: str | None) -> Result:
+        path, _, base = self._flash_image(rt, image, slot)
+        if self._capability(rt, "flash").matches(path, base_address=base) is True:
             return Result.success(f"{rt.target.name}: {path.name} already on target", {"skipped": True})
-        return self.flash(rt.target.name, image)
+        return self.flash(rt.target.name, image, slot=slot)
 
     # -- runtime helpers ---------------------------------------------------------------
     def _capability(self, rt: TargetRuntime, kind: str) -> Any:
@@ -1095,6 +1100,40 @@ class Lab:
         raise InvalidArgument(
             f"{rt.target.name}: no image to {kind}; run build first or pass image", artifacts=sorted(known)
         )
+
+    def _flash_image(
+        self, rt: TargetRuntime, image: str | None, slot: str | None
+    ) -> tuple[Path, str | None, int | None]:
+        """The image to flash, its slot and the address there (both ``None`` without slots). A raw
+        binary that names no slot, by argument or file name, is refused: it could land in another
+        core's. ELF and HEX files carry their addresses."""
+        spec = rt.target.profile.capabilities.get("flash")
+        slots = spec.slots if spec else {}
+        if slot is not None and slot not in slots:
+            raise InvalidArgument(f"{rt.target.name} has no flash slot '{slot}'", available=sorted(slots))
+        if image is None and slot is None and len(slots) > 1:
+            raise InvalidArgument(f"{rt.target.name} has several flash slots: name one", available=sorted(slots))
+        if image is None and slots:
+            image = slots[slot or next(iter(slots))].image
+        path = self._resolve_image(rt, image)
+        if not slots:
+            return path, None, None
+        if slot is None and len(slots) == 1:
+            slot = next(iter(slots))
+        elif slot is None:
+            same = [n for n, s in slots.items() if s.image and self._slot_file(rt, s.image) == path.name]
+            slot = same[0] if len(same) == 1 else None
+        if slot is None:
+            if path.suffix.lower() == ".bin":
+                raise InvalidArgument(
+                    f"{rt.target.name}: {path.name} is a raw binary, and the target has several flash slots: "
+                    "name the one it is for", available=sorted(slots),
+                )
+            return path, None, None
+        return path, slot, slots[slot].base_address
+
+    def _slot_file(self, rt: TargetRuntime, image: str) -> str:
+        return (self._artifact_path(rt.target, image) or Path(image)).name
 
     def _write_log(self, name: str, kind: str, text: str) -> Path:
         directory = self.state_dir / "logs" / name
@@ -1849,6 +1888,8 @@ class Lab:
         out.update(sel.describe())
         if spec.resource:
             out["resource"] = t.profile.resource_name(spec.resource)
+        if spec.slots:
+            out["slots"] = {n: {"base_address": hex(s.base_address), "image": s.image} for n, s in spec.slots.items()}
         if not sel.ok:
             out.setdefault("problem", "no implementation available")
         return out

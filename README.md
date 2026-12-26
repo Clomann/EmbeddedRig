@@ -82,6 +82,22 @@ operation then returns once the device answers the `health` request of an interf
 `rest: { transport: http, health: /api/health, ... }`) and says after how long it did, or fails with
 `timeout`. It suits a target without a console; one with a console shows its boot with `--expect`.
 
+A target whose flash takes several images, such as one per core, names their `slots`:
+
+```yaml
+flash:
+  driver: openocd
+  resource: probe
+  slots:
+    cm7: { base_address: 0x08020000, image: /workspace/fw/cm7-signed.bin }   # image: a path or a build artifact
+    cm4: { base_address: 0x08100000, image: /workspace/fw/cm4.elf }          # an ELF carries its own addresses
+```
+
+`embeddedrig flash TARGET --slot cm4` flashes that slot's image, or the one `--image` names, to its
+address. Without `--slot` an image goes to the slot whose image has the same file name; any other
+raw `.bin` is refused. A target with one image needs only `base_address` in `flash`, or nothing: the
+default is the start of the board's flash.
+
 Bench suites are pytest files that use the plugin's `target` fixture (each method one
 operation; a failed one raises `OperationFailed`). A target profile lists them under `tests`;
 `embeddedrig test` and the MCP tool `test_run` run one in its own pytest process and report each

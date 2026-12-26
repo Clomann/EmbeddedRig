@@ -14,7 +14,7 @@ fails, so ``reset_hard`` follows it.
 Variables: every parameter of the capability and of its bench resource, plus ``exe``,
 ``image`` (absolute path), ``image_tcl`` (path quoted for Tcl), ``binary_format``
 (``bin``/``hex``/``elf``, from the suffix), ``base_address`` (only for ``bin``, from the
-``base_address`` parameter or the board's ``memory.flash.base``), ``chip`` (default: the
+slot, the ``base_address`` parameter or the board's ``memory.flash.base``), ``chip`` (default: the
 board's ``mcu.part``) and the backend's own (see ``image_vars``).
 """
 
@@ -101,10 +101,10 @@ class CliToolBackend(Backend, Flasher, Resetter):
         variables.setdefault("base_address", flash.get("base"))
         return variables
 
-    def image_vars(self, image: Path) -> dict[str, Any]:
+    def image_vars(self, image: Path, base_address: int | None = None) -> dict[str, Any]:
         """Variables that depend on the image; subclasses add tool-specific spellings."""
         fmt = binary_format(image)
-        base = self.variables.get("base_address")
+        base = self.variables.get("base_address") if base_address is None else base_address
         if fmt == "bin" and base is None:
             raise ConfigError(
                 f"{image.name} is a raw binary: set 'base_address' or the board's memory.flash.base"
@@ -143,13 +143,15 @@ class CliToolBackend(Backend, Flasher, Resetter):
         return ToolFailed(f"{self.EXE} {op} failed: {last}", command=proc.args, exit_code=proc.returncode, output=tail)
 
     # Flasher
-    def flash(self, image: Path, *, erase: bool = False, verify: bool = True) -> FlashReport:
+    def flash(
+        self, image: Path, *, erase: bool = False, verify: bool = True, base_address: int | None = None
+    ) -> FlashReport:
         image = Path(image).resolve()
         start = time.monotonic()
         try:
             if erase:
                 self.erase()
-            self.run("flash", **self.image_vars(image), **self.verify_vars(verify))
+            self.run("flash", **self.image_vars(image, base_address), **self.verify_vars(verify))
         except (ToolFailed, OperationTimeout) as err:
             halted = self._let_run()
             state = f"the target may still be halted: {halted}" if halted else "the target was reset and runs"
@@ -172,11 +174,11 @@ class CliToolBackend(Backend, Flasher, Resetter):
     def erase(self) -> None:
         self.run("erase")
 
-    def matches(self, image: Path) -> bool | None:
+    def matches(self, image: Path, *, base_address: int | None = None) -> bool | None:
         if "verify" not in self.commands:
             return None
         image = Path(image).resolve()
-        return self._run("verify", check=False, **self.image_vars(image)).returncode == 0
+        return self._run("verify", check=False, **self.image_vars(image, base_address)).returncode == 0
 
     # Resetter
     def reset(self, kind: ResetKind = "hard") -> None:

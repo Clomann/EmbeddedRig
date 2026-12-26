@@ -29,21 +29,23 @@ def register(server: MCPServer, lab: Lab) -> None:
         verify: bool = True,
         confirm: bool = False,
         wait_s: float | None = None,
+        slot: str | None = None,
     ) -> dict[str, Any]:
         """Program firmware into the target through its debug probe. ``image`` is a build
         artifact name or a file path; default is the image of the last build. The target runs it
         afterwards (``running``), so no reset is needed; follow with console_expect to wait for
         the boot log, or give ``wait_s`` to wait until the device answers, as for reset. ``erase`` wipes the whole flash first: the target profile must allow it,
         and the user must agree, asked here if the client supports it, else pass ``confirm``
-        once they did."""
+        once they did. ``slot`` says where the image goes on a target with several flash slots,
+        e.g. one per core (target_describe lists them); without ``image`` it gets the slot's own."""
         answered = _confirm.answer(ctx)  # the user's answer, when the client calls again
-        result = await with_progress(ctx, lab.flash, target, image, erase, verify, confirm or bool(answered), wait_s)
+        result = await with_progress(ctx, lab.flash, target, image, erase, verify, confirm or bool(answered), wait_s, slot)
         if answered is None and _confirm.needs_confirmation(result):
             asked = await _confirm.ask(ctx, result)
             if isinstance(asked, InputRequiredResult):
                 return asked  # type: ignore[return-value]  # the client asks and calls again
             if asked:
-                result = await with_progress(ctx, lab.flash, target, image, erase, verify, True, wait_s)
+                result = await with_progress(ctx, lab.flash, target, image, erase, verify, True, wait_s, slot)
         return result
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))

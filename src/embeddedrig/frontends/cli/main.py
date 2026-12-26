@@ -63,6 +63,7 @@ def _parser() -> argparse.ArgumentParser:
     flash = sub.add_parser("flash", help="flash an image (default: the last build's)")
     flash.add_argument("target")
     flash.add_argument("--image", help="artifact name or file path")
+    flash.add_argument("--slot", help="for a target with several flash slots, e.g. one per core: which one")
     flash.add_argument("--erase", action="store_true", help="erase the whole flash first (needs safety allow)")
     flash.add_argument("--yes", action="store_true", help="confirm a dangerous step such as --erase")
     flash.add_argument("--no-verify", dest="verify", action="store_false")
@@ -287,7 +288,7 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
     if args.command == "build":
         return _print(lab.build(args.target, args.variant), out)
     if args.command == "flash":
-        return _print(lab.flash(args.target, args.image, args.erase, args.verify, args.yes, args.wait_s), out)
+        return _print(lab.flash(args.target, args.image, args.erase, args.verify, args.yes, args.wait_s, args.slot), out)
     if args.command == "update":
         return _print(lab.device_update(args.target, args.image, args.version), out)
     if args.command == "test":

@@ -138,7 +138,9 @@ class DummyBackend(Backend, Flasher, Resetter, Debugger, LogicAnalyzer, Oscillos
         return reply
 
     # Flasher
-    def flash(self, image: Path, *, erase: bool = False, verify: bool = True) -> FlashReport:
+    def flash(
+        self, image: Path, *, erase: bool = False, verify: bool = True, base_address: int | None = None
+    ) -> FlashReport:
         start = time.monotonic()
         data = Path(image).read_bytes()
         if erase:
@@ -153,7 +155,7 @@ class DummyBackend(Backend, Flasher, Resetter, Debugger, LogicAnalyzer, Oscillos
         self._probe("erase")
         self.image_sha256 = None
 
-    def matches(self, image: Path) -> bool | None:
+    def matches(self, image: Path, *, base_address: int | None = None) -> bool | None:
         current = self._probe("info").get("flash_sha256") if self.address else self.image_sha256
         return current == hashlib.sha256(Path(image).read_bytes()).hexdigest()
 

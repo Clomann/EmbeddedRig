@@ -119,6 +119,8 @@ def check_target(t: TargetProfile, ps: ProfileSet) -> list[str]:
             check_resource(cap.resource, f"capabilities.{kind}")
         if cap.powers and kind != "power":
             problems.append(f"capabilities.{kind}: 'powers' belongs to the power capability")
+        if cap.slots and kind != "flash":
+            problems.append(f"capabilities.{kind}: 'slots' belongs to the flash capability")
         for ref in cap.powers:
             check_resource(ref, f"capabilities.{kind}.powers")
             if cap.resource and t.resource_name(ref) == t.resource_name(cap.resource):

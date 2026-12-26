@@ -9,6 +9,7 @@ Profile parameters::
       protocol: swd              # optional
       speed: 4000                # optional, kHz
       base_address: 0x08000000   # for .bin images; default: the board's memory.flash.base
+      # or, for several cores: slots: { cm7: { base_address: ..., image: ... }, cm4: { ... } }
       commands: { ... }          # optional overrides, see bench/backends/cli_tool.py
     reset: { via: flash }
 

@@ -161,7 +161,9 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
         return None
 
     # -- Flasher -----------------------------------------------------------------------
-    def flash(self, image: Path, *, erase: bool = False, verify: bool = True) -> FlashReport:
+    def flash(
+        self, image: Path, *, erase: bool = False, verify: bool = True, base_address: int | None = None
+    ) -> FlashReport:
         loader = LOADERS.get(image.suffix.lower())
         if loader is None:
             raise InvalidArgument(f"renode loads ELF and HEX images; {image.name} is neither")
@@ -198,7 +200,7 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
             _restart(mon, halted=True)
         self._powered = True  # halted, as a halt reset leaves it
 
-    def matches(self, image: Path) -> bool | None:
+    def matches(self, image: Path, *, base_address: int | None = None) -> bool | None:
         if image.suffix.lower() not in LOADERS or not image.exists():
             return None
         segments = [(a, d) for a, d in _segments(image) if not self._in_ram(a)]

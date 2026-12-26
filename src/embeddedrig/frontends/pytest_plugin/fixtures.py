@@ -51,10 +51,15 @@ class BenchTarget:
         return _data(self.lab.device_wait(self.name, op, args or None, via, timeout, interval))["result"]
 
     def flash(
-        self, image: str | Path | None = None, verify: bool = True, wait_s: float | None = None
+        self,
+        image: str | Path | None = None,
+        verify: bool = True,
+        wait_s: float | None = None,
+        slot: str | None = None,
     ) -> dict[str, Any]:
-        """Flash ``image`` (default: the last build's); ``wait_s`` as for ``reset``."""
-        return _data(self.lab.flash(self.name, _path(image), verify=verify, wait_s=wait_s))
+        """Flash ``image`` (default: the last build's, or the ``slot``'s own, for a target with
+        several); ``wait_s`` as for ``reset``."""
+        return _data(self.lab.flash(self.name, _path(image), verify=verify, wait_s=wait_s, slot=slot))
 
     def reset(self, kind: str = "hard", wait_s: float | None = None) -> dict[str, Any]:
         """Reset, and with ``wait_s`` wait that long at most until the device answers its

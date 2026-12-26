@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 
 import pytest
 import yaml
 from helpers import REPO_PROFILES
 
+from embeddedrig.core.lab import Lab
+from embeddedrig.frontends.cli.main import main
 from embeddedrig.simulators.dummy_device.fake_tools import ToolError
 from embeddedrig.simulators.dummy_device.openocd_server import OpenOcdServer
 
@@ -226,3 +229,59 @@ def test_a_failed_flash_lets_the_target_run(mcp, profiles, sim, tmp_path, monkey
     assert failed["summary"].startswith("openocd flash failed: no flash bank"), failed
     assert "the target may still be halted: openocd reset_hard failed: no reset line" in failed["summary"]
     assert failed["error"]["details"]["running"] is False and sim.device.info()["state"] == "halted"
+
+
+def test_an_image_per_core(env, tmp_path, state_dir, monkeypatch, capsys):
+    """A target with two flash slots: each image goes to its own address, by slot or file name, and
+    a raw binary that fits neither is refused instead of landing in the first core's. The probe
+    tool is a script that logs its arguments: the simulator has one core."""
+    log, tool = tmp_path / "log", tmp_path / "openocd"
+    tool.write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
+    tool.chmod(0o755)
+    images = {n: tmp_path.resolve() / n for n in ("cm7.bin", "cm4.bin", "cm4.elf", "other.bin")}
+    for image in images.values():
+        image.write_bytes(b"\x00" * 16)
+    root = tmp_path / "profiles"
+    shutil.copytree(REPO_PROFILES, root)
+    path = root / "targets" / "dummy-device.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["capabilities"]["flash"] = {
+        "driver": "openocd", "resource": "probe", "exe": str(tool), "target_cfg": "target/dummy.cfg", "slots": {
+            "cm7": {"base_address": 0x08020000, "image": str(images["cm7.bin"])},
+            "cm4": {"base_address": 0x08100000, "image": str(images["cm4.bin"])}}}
+    data["states"]["cm4"] = [{"flash.ensure_image": {"slot": "cm4"}}]
+    path.write_text(yaml.safe_dump(data))
+
+    def ran(command: str) -> list[str]:
+        """What the tool was told to ``program`` or ``verify_image`` since the last look."""
+        found = re.findall(rf"{command} {{{re.escape(str(tmp_path.resolve()))}/(\S+)}} (0x\w+)?", log.read_text())
+        log.write_text("")
+        return [" ".join(f).strip() for f in found]
+
+    log.touch()
+    lab = Lab(root, env=env, state_dir=state_dir, holder="test-lab")
+    try:
+        slots = lab.describe_target("dummy-device").data["capabilities"]["flash"]["slots"]
+        assert slots["cm4"] == {"base_address": "0x8100000", "image": str(images["cm4.bin"])}
+        flash = lab.flash("dummy-device", slot="cm4")
+        assert flash.ok and flash.data["slot"] == "cm4" and "flashed cm4.bin to cm4" in flash.summary, flash
+        assert ran("program") == ["cm4.bin 0x8100000"]
+        assert lab.flash("dummy-device", str(images["cm7.bin"])).data["slot"] == "cm7"
+        assert lab.flash("dummy-device", str(images["other.bin"]), slot="cm4").ok
+        assert lab.flash("dummy-device", str(images["cm4.elf"])).ok  # carries its addresses
+        assert ran("program") == ["cm7.bin 0x8020000", "other.bin 0x8100000", "cm4.elf"]
+        assert lab.ensure_state("dummy-device", "cm4").ok
+        assert ran("verify_image") == ["cm4.bin 0x8100000"]
+
+        for args in ({"image": str(images["other.bin"])}, {}, {"slot": "cm5"}):
+            refused = lab.flash("dummy-device", **args)
+            assert refused.error["code"] == "invalid_argument", refused
+            assert refused.error["details"]["available"] == ["cm4", "cm7"]
+        assert ran("program") == []
+    finally:
+        lab.close()
+
+    for key, value in {**env, "EMBEDDEDRIG_STATE_DIR": str(state_dir)}.items():
+        monkeypatch.setenv(key, value)
+    assert main(["--profiles", str(root), "flash", "dummy-device", "--slot", "cm7"]) == 0, capsys.readouterr().out
+    assert ran("program") == ["cm7.bin 0x8020000"]
