@@ -1121,6 +1121,7 @@ class Lab:
                 f"{name}: update failed in {report.failed_phase}: {report.detail}",
                 failed_phase=report.failed_phase,
                 reason=report.detail,
+                device_state=report.device_state,
                 **data,
             )
         warnings += report.warnings

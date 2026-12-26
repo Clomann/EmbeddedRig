@@ -39,6 +39,7 @@ class UpdateReport:
     detail: str = ""
     expected_version: str | None = None  # given, or read from the image; None: not checked
     warnings: list[str] = field(default_factory=list)
+    device_state: Any = None  # after a failure: the update state the device reports, if it does
 
 
 class DeviceAccess(ABC):

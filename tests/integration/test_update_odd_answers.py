@@ -161,15 +161,17 @@ def make_lab(board, tmp_path):
         lab.close()
 
 
-def test_a_connection_that_breaks_is_not_an_unreachable_device(board, image, make_lab):
-    """The device takes the connection and breaks it mid-upload: the message says that. Only a
-    device that takes no connection is not reachable."""
+def test_an_image_refused_by_closing_the_connection(board, image, make_lab):
+    """The device takes the connection and breaks it mid-upload: the message says that, and why,
+    as the device's update state gives it. Only a device that takes no connection is not reachable."""
     board.accepts = False
-    lab = make_lab()
+    lab = make_lab(status={"method": "GET", "path": "/iap/status", "reason": "$.error_reason"})
     result = lab.device_update(TARGET, image)
     assert result.error["code"] == "update_failed", result.summary
     assert result.error["details"]["failed_phase"] == "upload"
     assert "broke during the request" in result.summary and "not reachable" not in result.summary
+    assert result.summary.endswith("; the device reports: begin")
+    assert result.error["details"]["device_state"]["ingest_status"] == 6
 
     board.close()
     gone = lab.device_call(TARGET, "get_version")

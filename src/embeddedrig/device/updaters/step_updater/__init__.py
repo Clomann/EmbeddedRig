@@ -7,7 +7,7 @@ operation, configured in the target profile::
       image: image_bin                  # build artifact used when no image is given
       image_check: [ { offset: 0, hex: "3db8f396" } ]   # bytes the image must contain
       image_version: '"app_version":"([^"%]+)"'        # where the image names its version
-      status: { method: GET, path: /iap/status }        # update state for update_status
+      status: { method: GET, path: /iap/status, reason: $.error_reason }   # the device's update state
       phases:
         prepare:   { method: GET, path: /iap/prepare, expect: { $.ok: true }, reason: $.reason }
         upload:    { method: POST, path: /iap/upload, body: "{image}", timeout: 120,
@@ -38,6 +38,11 @@ device's own explanation, quoted when the step fails. A step with ``until`` is r
 ``interval`` seconds until it holds, or fails when ``fail_if`` holds. A step with none of these
 keys and no ``version`` needs nothing from the answer: a success status is enough, whatever the
 body is (e.g. an upload form's redirect to a web page).
+
+``status`` reads the update state for ``update_status``. When a phase fails it is asked too, as
+the device may say there why, e.g. why it closed the connection during the upload: the error
+quotes the value at ``status``'s ``reason`` path (default: the failed step's) and carries the
+whole answer.
 
 Without a version from the caller, ``image_version`` (a regular expression; its first group,
 else the whole match) finds the expected version in the image itself; an image where it isn't
@@ -97,6 +102,7 @@ _MISSING = object()
 _DOWN = object()  # the device didn't answer
 UPTIME_FLOOR = 2  # the uptime a restart goes down from, at least
 UPTIME_WAIT_S = 10.0  # the longest wait for it before activate
+STATUS_TIMEOUT_S = 3.0  # for the update state after a failure
 RESTART_WAIT_S = 10.0  # after activate without an answer: the longest wait for the device to go down
 
 
@@ -160,7 +166,11 @@ class StepUpdater(Updater):
                 _report(progress, phase, 1.0, f"{phase} done")
         except (_PhaseFailed, EmbeddedRigError) as err:
             detail = f"{err} (activate got no answer)" if unanswered is not None else str(err)
-            return UpdateReport(False, old, new, durations, phase, detail, expected)
+            state = self._state(device, STATUS_TIMEOUT_S)
+            reason = _reason(state, {**self.phases.get(phase, {}), **(self.config.get("status") or {})})
+            if reason and not detail.endswith(reason):
+                detail += f"; the device reports{reason}"
+            return UpdateReport(False, old, new, durations, phase, detail, expected, device_state=state)
         warnings = []
         if not restarted and (new is None or new == old):  # another version proves the restart
             warnings.append("activate got no answer, and nothing shows that the device restarted")
@@ -177,8 +187,15 @@ class StepUpdater(Updater):
         if "check" in self.phases:
             out["version"] = self._version(device, self.phases["check"], {})
         if self.config.get("status"):
-            out["state"] = device.call(dict(self.config["status"]), {})
+            out["state"] = self._call(device, dict(self.config["status"]), {})
         return out
+
+    def _state(self, device: DeviceAccess, timeout: float) -> Any:
+        """The update state the device reports; ``None`` if it doesn't answer."""
+        try:
+            return self._call(device, dict(self.config["status"]), {}, timeout) if self.config.get("status") else None
+        except EmbeddedRigError:
+            return None
 
     # -- steps -------------------------------------------------------------------------
     def _call(
