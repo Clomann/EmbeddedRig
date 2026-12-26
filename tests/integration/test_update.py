@@ -74,7 +74,8 @@ def test_update_sees_a_restart_quicker_than_its_poll(sim, env, tmp_path):
     try:
         image = tmp_path / "image.bin"
         image.write_bytes(build_image("1.3.0"))
-        assert lab.device_call(TARGET, "get_status", via="rest").data["result"]["uptime_s"] == 0  # just booted
+        sim.device.reset("hard")  # opening the lab may have taken a while
+        assert lab.device_wait(TARGET, "get_status", via="rest", interval=0.05).ok
         result = lab.device_update(TARGET, image=str(image))
         assert result.ok, result.summary
         assert result.data["new_version"] == "1.3.0"

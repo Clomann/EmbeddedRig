@@ -216,7 +216,7 @@ def test_a_restart_before_the_answer_to_activate(board, image, make_lab, monkeyp
 def test_activate_that_did_not_restart_the_device(board, image, make_lab):
     """A refusal still fails, and so does a request that never reached the device."""
     board.applies = False
-    lab = make_lab()
+    lab = make_lab({"upload": {"progress": None}})  # so that only ``verify`` reads the status
     refused = lab.device_update(TARGET, image)
     assert refused.error["details"]["reason"] == "activate refused: logger_running", refused.summary
 
