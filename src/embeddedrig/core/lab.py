@@ -1123,9 +1123,10 @@ class Lab:
         spec = rt.target.profile.capabilities.get("flash")
         slots = spec.slots if spec else {}
         if slot is not None and slot not in slots:
-            raise InvalidArgument(f"{rt.target.name} has no flash slot '{slot}'", available=sorted(slots))
+            raise InvalidArgument(f"{rt.target.name} has no flash slot '{slot}' (slots: {', '.join(sorted(slots)) or 'none'})", available=sorted(slots))
         if image is None and slot is None and len(slots) > 1:
-            raise InvalidArgument(f"{rt.target.name} has several flash slots: name one", available=sorted(slots))
+            raise InvalidArgument(f"{rt.target.name} has several flash slots: name one ({', '.join(sorted(slots))})",
+                                  available=sorted(slots))
         if image is None and slots:
             image = slots[slot or next(iter(slots))].image
         path = self._resolve_image(rt, image)
@@ -1140,7 +1141,7 @@ class Lab:
             if path.suffix.lower() == ".bin":
                 raise InvalidArgument(
                     f"{rt.target.name}: {path.name} is a raw binary, and the target has several flash slots: "
-                    "name the one it is for", available=sorted(slots),
+                    f"name the one it is for ({', '.join(sorted(slots))})", available=sorted(slots),
                 )
             return path, None, None
         return path, slot, slots[slot].base_address

@@ -277,7 +277,7 @@ def test_an_image_per_core(env, tmp_path, state_dir, monkeypatch, capsys):
         for args in ({"image": str(images["other.bin"])}, {}, {"slot": "cm5"}):
             refused = lab.flash("dummy-device", **args)
             assert refused.error["code"] == "invalid_argument", refused
-            assert refused.error["details"]["available"] == ["cm4", "cm7"]
+            assert refused.error["details"]["available"] == ["cm4", "cm7"] and "cm4, cm7" in refused.summary
         assert ran("program") == []
     finally:
         lab.close()
