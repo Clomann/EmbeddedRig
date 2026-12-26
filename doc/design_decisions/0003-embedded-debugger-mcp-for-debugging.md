@@ -149,9 +149,6 @@ vector, registers, step, run, halt and detach; `reset` reports an error, as on R
 stock STM32F4 demo also reproduces the `openocd` backend's false results for upstream (PC, SP
 and LR all read r0; `run` says OK and the core stays stopped).
 
-The sniffer's CM4 was found in its HardFault handler (forced from an imprecise bus fault); that
-is the firmware's state, not the tool's.
-
 On Renode, stepping a core halted in `wfi` executes nothing until an interrupt wakes it.
 Renode also announces the halt with an unasked stop reply on connect; the backend handles it.
 
