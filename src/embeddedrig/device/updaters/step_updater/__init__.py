@@ -5,7 +5,9 @@ operation, configured in the target profile::
       driver: step-updater
       interface: rest                   # default: the target's default interface
       image: image_bin                  # build artifact used when no image is given
-      image_check: [ { offset: 0, hex: "3db8f396" } ]   # bytes the image must contain
+      image_check:                      # checked before anything is sent
+        - { offset: 0, hex: "3db8f396" }                # bytes the image must contain
+        - { size: 393216, hint: "the update image is *-signed-encrypted-padded.bin" }
       image_version: '"app_version":"([^"%]+)"'        # where the image names its version
       status: { method: GET, path: /iap/status, reason: $.error_reason }   # the device's update state
       phases:
@@ -20,6 +22,10 @@ operation, configured in the target profile::
         activate:  { method: GET, path: /iap/apply, expect: { $.ok: true }, reason: $.reason }
         reconnect: { op: get_status, down_first: true, uptime: $.uptime_s, interval: 1, timeout: 90 }
         check:     { op: get_version, version: $.fw }
+
+Every entry of ``image_check`` must hold: ``hex`` (at ``offset``, default 0), ``size`` (the exact
+size in bytes) and ``multiple_of`` (of which the size is a multiple), one or several per entry.
+``hint`` says which image is meant and is quoted when the entry fails.
 
 A phase without an entry is skipped. A step is a binding for the interface's protocol, or
 ``op`` (with ``args``) for a device API operation. Templates get ``{image}`` (the bytes),
@@ -366,13 +372,25 @@ class StepUpdater(Updater):
 
     def _check_image(self, image: ImageInfo, data: bytes) -> None:
         for check in self.config.get("image_check") or []:
-            offset, expected = int(check.get("offset", 0)), bytes.fromhex(str(check["hex"]))
-            found = data[offset : offset + len(expected)]
-            if found != expected:
-                raise InvalidArgument(
-                    f"{image.path.name} is not an image for this target: expected {expected.hex()} "
-                    f"at offset {offset}, found {found.hex() or 'nothing'}"
-                )
+            problem = _image_problem(check, data)
+            if problem:
+                hint = f" ({check['hint']})" if check.get("hint") else ""
+                raise InvalidArgument(f"{image.path.name} is not an image for this target: {problem}{hint}")
+
+
+def _image_problem(check: dict[str, Any], data: bytes) -> str | None:
+    if not {"hex", "size", "multiple_of"} & set(check):
+        raise ConfigError(f"step-updater: image_check needs hex, size or multiple_of, got {check!r}")
+    if "hex" in check:
+        offset, expected = int(check.get("offset", 0)), bytes.fromhex(str(check["hex"]))
+        found = data[offset : offset + len(expected)]
+        if found != expected:
+            return f"expected {expected.hex()} at offset {offset}, found {found.hex() or 'nothing'}"
+    if "size" in check and len(data) != int(check["size"]):
+        return f"expected {int(check['size'])} bytes, it has {len(data)}"
+    if "multiple_of" in check and len(data) % int(check["multiple_of"]):
+        return f"expected a multiple of {int(check['multiple_of'])} bytes, it has {len(data)}"
+    return None
 
 
 def _holds(data: Any, condition: Any, args: dict[str, Any]) -> bool:

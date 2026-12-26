@@ -11,6 +11,7 @@ import struct
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 import yaml
@@ -223,3 +224,21 @@ def test_activate_that_did_not_restart_the_device(board, image, make_lab):
     gone = lab.device_update(TARGET, image)
     assert gone.error["details"]["failed_phase"] == "activate", gone.summary
     assert "device not reachable" in gone.summary
+
+
+def test_an_image_of_the_wrong_size_is_not_sent(board, image, make_lab):
+    """The build's other image starts with the same bytes; only its size tells it apart."""
+    size = Path(image).stat().st_size
+    hint = "the update image is *-padded.bin"
+    for check, expected in (({"size": size + 1}, f"expected {size + 1} bytes, it has {size}"),
+                            ({"multiple_of": 4096}, f"expected a multiple of 4096 bytes, it has {size}")):
+        lab = make_lab(image_check=[{"hex": "44554d4d59465700", **check, "hint": hint}])
+        refused = lab.device_update(TARGET, image)
+        assert refused.error["code"] == "invalid_argument"
+        assert refused.summary.endswith(f"is not an image for this target: {expected} ({hint})"), refused.summary
+        assert lab.release(TARGET).ok
+    assert board.requests == []
+
+    board.down_s = 1.0
+    lab = make_lab({"activate": {"timeout": 0.5}}, image_check=[{"size": size, "multiple_of": 2}])
+    assert lab.device_update(TARGET, image).ok
