@@ -26,7 +26,8 @@ Behaviour of OpenOCD 0.12 that this backend works around (``src/rtt/rtt.c``, ``s
   ``CHECK_S`` the block's identifier is read again: still there, polling is restarted; gone, as
   after flashing other firmware, the RAM is searched again.
 - It writes as much as fits into the target's down-buffer (16 bytes by default) and drops the
-  rest without a word. So input is sent in pieces of what the buffer holds.
+  rest without a word. So input is sent in pieces of what the buffer holds, each once the
+  firmware has read the one before.
 
 Unlike a UART, RTT has a memory: what the firmware wrote before the console opened is still in its
 buffer. Opening the console waits for it, so the output of the reset or flash that follows starts
@@ -50,6 +51,7 @@ from embeddedrig.core.errors import (
     ConfigError,
     EmbeddedRigError,
     ExpectMismatch,
+    OperationTimeout,
     ResourceUnavailable,
 )
 from embeddedrig.core.host import HostContext
@@ -58,7 +60,8 @@ RTT_PORT = 9090
 CHECK_S = 1.0  # how often the control block is looked at
 SEARCH_MAX_S = 5.0  # a search reads the whole RAM through the probe: back off to this while it fails
 HISTORY_S = 0.3  # OpenOCD polls every 0.1 s: what was in the target's buffer has arrived by then
-SEND_GAP_S = 0.02  # between two pieces of input, for the firmware to read the last one
+INPUT_S = 2.0  # how long the firmware may take to read a piece of input
+_BUFFER = 24  # bytes of a buffer's description: name, address, size, write and read position, flags
 _FOUND = re.compile(r"[Cc]ontrol block found at (0x[0-9a-fA-F]+)")
 _DOWN = re.compile(r"Down-channels:\s*\n(.*)", re.DOTALL)
 
@@ -82,6 +85,8 @@ class OpenOcdRttBackend(BufferedConsole, Backend):
         self.timeout = float(config.get("timeout", 60))  # a flash keeps OpenOCD busy that long
         self.block: str | None = None  # the control block's address, once found
         self._down_size = 0
+        self._down_at = 0  # address of the channel's down-buffer description
+        self._lock = threading.RLock()  # one command at a time, and the block's place as a whole
         self._ocd = _TclClient(address, self.timeout)
         self._ocd.__enter__()
         self._sock: socket.socket | None = None
@@ -159,11 +164,36 @@ class OpenOcdRttBackend(BufferedConsole, Backend):
 
     def _transmit(self, data: bytes) -> None:
         assert self._sock is not None
-        size = max(self._down_size - 1, 1)  # a ring buffer keeps one byte free
-        for at in range(0, len(data), size):
-            if at:
-                time.sleep(SEND_GAP_S)
-            self._sock.sendall(data[at : at + size])
+        if self._down_size < 2:
+            raise ResourceUnavailable(f"the firmware has no input buffer on RTT channel {self.channel}")
+        step = self._down_size - 1  # a ring buffer keeps one byte free
+        end = self._positions()[0]
+        for at in range(0, len(data), step):
+            piece = data[at : at + step]
+            self._sock.sendall(piece)
+            end = (end + len(piece)) % self._down_size
+            deadline = time.monotonic() + INPUT_S
+            while self._positions() != (end, end):
+                if time.monotonic() > deadline:
+                    raise OperationTimeout(
+                        f"the firmware has not read its RTT input within {INPUT_S:g} s: is the core halted?",
+                        sent=at, bytes=len(data),
+                    )
+
+    def _positions(self) -> tuple[int, int]:
+        """How far OpenOCD has written into the down-buffer and the firmware has read from it."""
+        written, read = self._words(self._down_at + 12, 2)
+        return written, read
+
+    def _words(self, address: int, count: int) -> list[int]:
+        text = self._tcl(f"read_memory {address:#x} 32 {count}")
+        try:
+            words = [int(word, 0) for word in text.split()]
+        except ValueError:
+            words = []
+        if len(words) != count:
+            raise ResourceUnavailable(f"OpenOCD can't read the RTT control block: {text.strip()}")
+        return words
 
     def _close_port(self) -> None:
         if self._sock is not None:
@@ -174,28 +204,35 @@ class OpenOcdRttBackend(BufferedConsole, Backend):
         self._ocd.__exit__()
 
     # -- the control block -------------------------------------------------------------
+    def _run(self, command: str) -> tuple[bool, str]:
+        with self._lock:
+            return self._ocd.run(command)
+
     def _tcl(self, command: str, *, check: bool = True) -> str:
-        ok, text = self._ocd.run(command)
+        ok, text = self._run(command)
         if check and not ok:
             raise ResourceUnavailable(f"OpenOCD: '{command}' failed: {text.strip()}")
         return text
 
     def _look(self) -> None:
         """Keep OpenOCD polling the control block: where it was, or wherever it is now."""
-        if self.block and self._ident_at(self.block):
+        with self._lock:
+            if self.block and self._ident_at(self.block):
+                self._tcl("rtt stop", check=False)
+                self._tcl("rtt start", check=False)
+                return
             self._tcl("rtt stop", check=False)
-            self._tcl("rtt start", check=False)
-            return
-        self._tcl("rtt stop", check=False)
-        self._tcl(f'rtt setup {self.ram[0]:#x} {self.ram[1]:#x} "{self.ident}"')
-        found = _FOUND.search(self._tcl("rtt start", check=False))
-        self.block = found[1] if found else None
-        if self.block:
-            self._down_size = self._down_buffer()
+            self._tcl(f'rtt setup {self.ram[0]:#x} {self.ram[1]:#x} "{self.ident}"')
+            found = _FOUND.search(self._tcl("rtt start", check=False))
+            self.block = found[1] if found else None
+            if self.block:
+                self._down_size = self._down_buffer()
+                up_channels = self._words(int(self.block, 0) + 16, 1)[0]
+                self._down_at = int(self.block, 0) + 24 + _BUFFER * (up_channels + self.channel)
 
     def _ident_at(self, address: str) -> bool:
         ident = self.ident.encode()
-        ok, text = self._ocd.run(f"read_memory {address} 8 {len(ident)}")
+        ok, text = self._run(f"read_memory {address} 8 {len(ident)}")
         try:
             return ok and bytes(int(word, 0) for word in text.split()) == ident
         except ValueError:

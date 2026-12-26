@@ -34,6 +34,7 @@ class RttFirmware(ConsoleShell):
         self.ram = bytearray(RAM_SIZE)
         self.at = RAM + 0x1230  # where this image's linker put the block
         self.powered = True
+        self.input_every, self.reads_input_at = 0.1, 0.0  # a shell thread that is seldom scheduled
         self.lock = threading.RLock()
 
     def word(self, address: int, value: int | None = None) -> int:
@@ -98,8 +99,9 @@ class RttOpenOcd(OpenOcdServer):
 
     def _command(self, words: list[str]) -> str:
         if words[0] == "read_memory":
-            address, _, count = (int(w, 0) for w in words[1:4])
-            return " ".join(f"{b:#04x}" for b in self._memory(address, count))
+            address, bits, count = (int(w, 0) for w in words[1:4])
+            data = self._memory(address, count * bits // 8)
+            return " ".join(hex(v) for v in struct.unpack(f"<{count}{ {8: 'B', 32: 'I'}[bits] }", data))
         if words[0] != "rtt":
             return super()._command(words)
         args = words[2:]
@@ -145,8 +147,9 @@ class RttOpenOcd(OpenOcdServer):
 
     def _timer(self) -> None:
         while not self.done.wait(0.02):
-            if self.fw.powered:
+            if self.fw.powered and time.monotonic() >= self.fw.reads_input_at:
                 self.fw.take_input()
+                self.fw.reads_input_at = time.monotonic() + self.fw.input_every
             if not (self.polling and self.channels and self.clients):
                 continue
             try:
@@ -257,6 +260,9 @@ def test_console_over_rtt(lab, sim, firmware, openocd):
     long_line = "version" + " " * 60 + "x"
     assert lab.console_send(name, long_line).ok
     assert _expect(lab, r"fw=\S+ hw=\d") == "fw=1.0.0 hw=1"
+    firmware.reads_input_at = time.monotonic() + 60  # a halted core: the input isn't taken for sent
+    assert lab.console_send(name, "version").error["code"] == "timeout"
+    firmware.reads_input_at = 0.0
 
     # a power cut fails OpenOCD's polling, which it doesn't take up again by itself
     firmware.powered = False
