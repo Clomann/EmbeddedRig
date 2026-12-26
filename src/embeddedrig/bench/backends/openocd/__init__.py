@@ -38,11 +38,13 @@ keeps answering when the probe is gone, unplugged or with its power cut.
 
 A running OpenOCD is shared with debuggers. If its config keeps the global
 ``bench_gdb_attached`` at 1 while GDB is attached, every operation fails with ``target_busy``
-instead of disturbing the debug session::
+instead of disturbing the debug session. The variable is set after the halt: OpenOCD rejects a
+connection whose attach handler fails and sends no detach event for it, so a variable set before
+would stay at 1::
 
     set ::bench_gdb_attached 0
     foreach t [target names] {
-        $t configure -event gdb-attach { set ::bench_gdb_attached 1; halt 1000 }
+        $t configure -event gdb-attach { halt 1000; set ::bench_gdb_attached 1 }
         $t configure -event gdb-detach { set ::bench_gdb_attached 0 }
     }
 """
@@ -201,7 +203,8 @@ class OpenOcdBackend(CliToolBackend):
                 host, port = self.address
                 raise TargetBusy(
                     f"the probe is busy: a debugger is attached to OpenOCD at {host}:{port}",
-                    hint="detach the debugger (GDB) and retry",
+                    hint="detach the debugger (GDB) and retry; if none is attached, a rejected connection left "
+                    f"{BUSY_VARIABLE} set: restart OpenOCD",
                 )
             output, code = [], 0
             for command in commands:

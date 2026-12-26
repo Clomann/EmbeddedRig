@@ -175,6 +175,7 @@ def test_running_openocd(mcp, profiles, sim, monkeypatch):
     sim.openocd.variables["bench_gdb_attached"] = "1"
     out = mcp("reset", target="dummy-device")
     assert out["error"]["code"] == "target_busy", out
+    assert "restart OpenOCD" in out["error"]["details"]["hint"]  # for when nobody is attached
     assert sim.device.info()["state"] == "halted"  # the debug session was left alone
     sim.openocd.variables["bench_gdb_attached"] = "0"
     assert mcp("reset", target="dummy-device")["ok"]
