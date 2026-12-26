@@ -28,6 +28,10 @@ Profile parameters::
 
 Reset kinds map to ``reset run`` (hard, soft) and ``reset halt``.
 
+An address that no flash bank of OpenOCD's config covers is only a warning to it: it skips that
+part of the image and still reports success, or fails in the verify step that follows. Here
+flashing fails then, and the error names the address.
+
 Bench status asks a running OpenOCD to ``poll`` the target (``check_present``): its Tcl port
 keeps answering when the probe is gone, unplugged or with its power cut.
 
@@ -44,6 +48,7 @@ instead of disturbing the debug session::
 
 from __future__ import annotations
 
+import re
 import socket
 import subprocess
 from pathlib import Path
@@ -56,11 +61,14 @@ from embeddedrig.core.errors import (
     OperationTimeout,
     ResourceUnavailable,
     TargetBusy,
+    ToolFailed,
 )
 from embeddedrig.core.host import HostContext
 
 TCL_PORT = 6666
 BUSY_VARIABLE = "::bench_gdb_attached"
+
+_NO_BANK = re.compile(r"no flash bank found for address (0x[0-9a-fA-F]+)")
 
 _SETUP = [
     "{exe}",
@@ -158,8 +166,32 @@ class OpenOcdBackend(CliToolBackend):
         return {"verify_word": "verify" if verify else ""}
 
     def _run(self, op: str, *, check: bool, **extra: Any) -> subprocess.CompletedProcess[str]:
-        if self.address is None:
-            return super()._run(op, check=check, **extra)
+        proc = self._run_program(op, **extra) if self.address is None else self._run_tcl(op, **extra)
+        if op == "flash" and not extra.get("verify_word") and _NO_BANK.search(proc.stdout):
+            proc.returncode = proc.returncode or 1  # part of the image wasn't written, and nothing verified it
+        if check and proc.returncode != 0:
+            raise self.failure(op, proc)
+        return proc
+
+    def failure(self, op: str, proc: subprocess.CompletedProcess[str]) -> ToolFailed:
+        """An address without a flash bank is the cause of what OpenOCD says last (a checksum
+        mismatch), so the error names that."""
+        error = super().failure(op, proc)
+        addresses = list(dict.fromkeys(_NO_BANK.findall(proc.stdout)))
+        if not addresses:
+            return error
+        return ToolFailed(
+            f"openocd {op} failed: no flash bank found for address {', '.join(addresses[:4])}",
+            **error.details,
+            hint="OpenOCD's config doesn't cover the flash bank at that address "
+            "(for a dual-bank STM32H7: set DUAL_BANK 1 before the target script)",
+        )
+
+    def _run_program(self, op: str, **extra: Any) -> subprocess.CompletedProcess[str]:
+        return super()._run(op, check=False, **extra)
+
+    def _run_tcl(self, op: str, **extra: Any) -> subprocess.CompletedProcess[str]:
+        assert self.address is not None
         if op not in self.TCL_COMMANDS:
             raise NotSupported(f"openocd backend has no '{op}' command", available=sorted(self.TCL_COMMANDS))
         commands = render(self.TCL_COMMANDS[op], {**self.variables, **extra}, op)
@@ -177,10 +209,7 @@ class OpenOcdBackend(CliToolBackend):
                 if not ok:
                     code = 1
                     break
-        proc = subprocess.CompletedProcess(commands, code, "\n".join(o for o in output if o))
-        if check and code != 0:
-            raise self.failure(op, proc)
-        return proc
+        return subprocess.CompletedProcess(commands, code, "\n".join(o for o in output if o))
 
 
 class _TclClient:

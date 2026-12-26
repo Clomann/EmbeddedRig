@@ -234,6 +234,8 @@ def _print(result: Result, as_json: bool) -> int:
         print(json.dumps(result.to_dict(), indent=2))
     else:
         print(("" if result.ok else "error: ") + result.summary)
+        if hint := ((result.error or {}).get("details") or {}).get("hint"):
+            print(f"  hint: {hint}")
         for w in result.warnings:
             print(f"  warning: {w}")
         if result.data is not None:

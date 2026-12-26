@@ -22,6 +22,7 @@ FLASHERS = {
     "openocd": {"driver": "openocd", "resource": "probe", "target_cfg": "target/dummy.cfg"},
     "openocd-server": {"driver": "openocd", "resource": "ocd"},
 }
+NO_BANK = {"driver": "openocd", "resource": "ocd-no-bank"}
 # A running OpenOCD on the bench, reached over its Tcl port.
 OCD_RESOURCE = {"type": "debug_probe", "backend": "openocd", "host": "127.0.0.1", "port": "${DUMMY_DEVICE_OPENOCD_PORT}"}
 
@@ -45,19 +46,43 @@ def ocd_without_target():
     server.close()
 
 
+@pytest.fixture
+def ocd_without_bank(sim):
+    """A running OpenOCD without a flash bank at the image's address: ``program`` halts the target,
+    writes nothing and warns; only its verify step fails."""
+    warnings = ["** Programming Started **", "no flash bank found for address 0x08100000",
+                "no flash bank found for address 0x081063e8", "** Programming Finished **"]
+
+    def probe(cmd, **args):
+        if cmd == "flash":
+            sim.device.halt()
+            for line in warnings:
+                server.openocd.log(line)
+        elif cmd == "info":
+            mismatch = ["** Verify Started **", "checksum mismatch - attempting binary compare"]
+            raise ToolError("\n".join(warnings + mismatch))
+        return sim.probe.dispatch({"cmd": cmd, **args}) if cmd != "flash" else {}
+
+    server = OpenOcdServer(probe)
+    server.start()
+    yield server
+    server.close()
+
+
 @pytest.fixture(params=sorted(FLASHERS))
-def profiles(request, tmp_path, fake_tools, ocd_without_target):
+def profiles(request, tmp_path, fake_tools, ocd_without_target, ocd_without_bank):
     """The repo profiles with the dummy target's flash capability set to one flasher."""
     root = tmp_path / "profiles"
     shutil.copytree(REPO_PROFILES, root)
     path = root / "targets" / "dummy-device.yaml"
     data = yaml.safe_load(path.read_text())
-    data["capabilities"]["flash"] = FLASHERS[request.param]
+    data["capabilities"]["flash"] = FLASHERS.get(request.param, NO_BANK)
     path.write_text(yaml.safe_dump(data))
     bench = root / "benches" / "dummy.yaml"
     data = yaml.safe_load(bench.read_text())
     data["resources"]["ocd"] = OCD_RESOURCE
     data["resources"]["ocd-no-target"] = {**OCD_RESOURCE, "port": ocd_without_target.port}
+    data["resources"]["ocd-no-bank"] = {**OCD_RESOURCE, "port": ocd_without_bank.port}
     bench.write_text(yaml.safe_dump(data))
     return root
 
@@ -155,3 +180,17 @@ def test_running_openocd(mcp, profiles, sim, monkeypatch):
     sim.openocd.close()
     out = mcp("reset", target="dummy-device")
     assert out["error"]["code"] in ("resource_unavailable", "no_driver_available"), out
+
+
+@pytest.mark.parametrize("profiles", ["openocd-without-bank"], indirect=True)
+@pytest.mark.parametrize("verify", [True, False])
+def test_flash_outside_the_flash_banks(mcp, profiles, sim, tmp_path, verify):
+    """OpenOCD skips what no flash bank covers: a failure with and without the verify step, and
+    the error names the cause, not the checksum mismatch it ends in."""
+    image = tmp_path / "cm4.bin"
+    image.write_bytes(b"\x00" * 64)
+    out = mcp("flash", target="dummy-device", image=str(image), verify=verify)
+    assert out["error"]["code"] == "tool_failed", out
+    assert "openocd flash failed: no flash bank found for address 0x08100000, 0x081063e8" in out["summary"]
+    assert "DUAL_BANK" in out["error"]["details"]["hint"]
+    assert "** Programming Finished **" in out["error"]["details"]["output"]
