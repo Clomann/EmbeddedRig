@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+import time
+
 import anyio
 from mcp import Client
 
+from embeddedrig.bench.backends.command import CommandBackend
 from embeddedrig.frontends.mcp_server.server import create_server
 
 
-def test_ensure_state_reports_steps_and_heartbeats(lab):
+def test_ensure_state_reports_steps_and_heartbeats(lab, monkeypatch):
     lab.progress_interval = 0.05
+    build = CommandBackend.build
+
+    def slow_build(self, *args):  # the dummy's own build can end before the first heartbeat
+        time.sleep(0.5)
+        return build(self, *args)
+
+    monkeypatch.setattr(CommandBackend, "build", slow_build)
     reports: list[tuple[float, float | None, str | None]] = []
 
     async def on_progress(value: float, total: float | None, message: str | None) -> None:
