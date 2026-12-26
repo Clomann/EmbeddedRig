@@ -203,8 +203,10 @@ update:
   driver: step-updater
   interface: rest
   image: image_bin                                          # artifact used when none is given
-  image_check: [ { offset: 0, hex: "3db8f396" } ]           # e.g. MCUboot magic, checked before sending
-  status: { method: GET, path: /iap/status }                # what update_status shows
+  image_check:                                              # checked before sending
+    - { offset: 0, hex: "3db8f396" }                        # e.g. MCUboot magic
+    - { size: 393216, hint: "the padded image" }            # exact size, or multiple_of
+  status: { method: GET, path: /iap/status, reason: $.error_reason }   # what update_status shows, and why an update failed
   phases:
     prepare:   { method: GET, path: /iap/prepare, expect: { $.ok: true }, reason: $.reason }
     upload:    { method: POST, path: /iap/upload, body: "{image}", timeout: 120,
@@ -222,6 +224,9 @@ Conditions map result paths to values (all must match; a list matches when any e
 the profile needs no expression language. `reason` quotes the device's own explanation when a
 phase fails. `down_first: true` makes the updater wait until the device has actually gone away
 before it accepts the reconnect. Otherwise the old firmware could answer and pass as the new one.
+A device may restart before its answer to `activate` is out: with `down_first`, a lost answer doesn't
+fail the update, `reconnect` and `check` decide. A step that needs nothing from the answer (no
+`expect`, `reason`, ...) takes any success status, whatever the body is.
 `device_update` takes the expected version; `check` compares it with what the device runs.
 Upload progress is what the device reports it has received, polled while the upload runs;
 without such a counter it is the bytes sent, which run ahead by what the connection buffers.
@@ -341,10 +346,10 @@ safety:
 
 | Group | Tools |
 |---|---|
-| Discovery | `target_list`, `target_describe` (capabilities, chosen backends, actions, states, signals, lease holder, GDB address and ELF for an external debugger), `bench_status` (which resources are connected or available) |
+| Discovery | `target_list`, `target_describe` (capabilities, chosen backends, actions, states, signals, lease holder, GDB address and ELF for an external debugger), `bench_status(bench or target?)` (which resources are connected or available) |
 | Lifecycle | `target_acquire`, `target_release`, `ensure_state` |
-| Build / flash | `build`, `flash(image?, erase?, verify, confirm?)`, `erase` (gated) |
-| Control | `reset(hard\|soft\|halt)`, `power(on\|off\|cycle)` (when a PowerSwitch exists) |
+| Build / flash | `build`, `flash(image?, erase?, verify, confirm?, wait_s?, slot?)`: the target runs the image afterwards; `slot` for a target with an image per core. `erase` (gated) |
+| Control | `reset(hard\|soft\|halt, wait_s?)`, `power(on\|off\|cycle, wait_s?)` (when a PowerSwitch exists); `wait_s` waits until the device answers its interface's health request |
 | Console | `console_send`, `console_read(since_cursor)`, `console_expect(pattern, timeout)`. A background reader keeps a ring buffer, so no output is lost between calls |
 | CAN | `can_send(frames, count?, interval_ms?)`, `can_read(since_cursor, match?)`, `can_expect(frame, timeout)`; frames as text like `cansend`'s ([decision 0011](doc/design_decisions/0011-can-bus.md)) |
 | Device API | `device_call(op, args, via?)` for commands and reads (arguments validated against the operation's schema; `target_describe` lists operations with their schemas). `device_wait(op, args, via?, timeout)` repeats one until the device answers (after a boot; also a state step, `device.wait`). `device_events(op?, since_cursor)` reads buffered notifications. `device_interfaces` shows connection state per interface |
@@ -564,6 +569,13 @@ tests/
 - Beyond the milestones: shared operation journal `946bfc9` (export in M5),
   observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
   chosen HTTP host and port `aa09f49`, control panel `embeddedrig-panel` `c96b992`.
+- From tests on a real dual-core STM32H7 board. Updates over REST: a broken connection isn't an
+  unreachable device `cf1338a`, an upload answered with a web page `3536103`, a restart before the
+  answer to `activate` `89a3f99`, the device's reason for a failure `df6f3a7`, the image's size
+  `b01cb44`. Flashing: OpenOCD's missing flash bank `b136442`, the target runs afterwards `c6805a5`,
+  an image per core `d23d4a2`, a rejected debugger no longer blocks the probe `ac0a13d`. Waiting for
+  the device without a console `15f78ef`, no power on that can't be confirmed `605ba6b`, bench
+  status of a target `0c1ed9d`. Open: the same on the board, once deployed.
 
 The order of M2–M6 is open; it follows what you need first. A real target can be added after any
 milestone: write its profiles (bench resources, board, API bindings, `step-updater` phases) and

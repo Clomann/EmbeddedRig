@@ -57,8 +57,9 @@ command line, such as a home-made relay board; `uhubctl` for a port of a managed
 `renode` for the simulated machine. A bench names each outlet as a resource of type
 `power_switch` with the backend that switches it, so one lease covers one outlet; a target
 names its outlet and what else loses power with it, such as a probe and a USB-UART on the same
-USB cable, which EmbeddedRig closes before the cut and waits for after it. Checked on a real
-managed hub, on a free port and on a board's supply. `labgrid` switches
+USB cable, which EmbeddedRig closes before the cut and waits for after it. `power`, `reset` and
+`flash` can also wait until the device itself answers, through the `health` request of one of its
+interfaces. Checked on a real managed hub, on a free port and on a board's supply. `labgrid` switches
 smart plugs and power strips on the network with labgrid's drivers
 ([decision 0008](design_decisions/0008-labgrid-for-bench-drivers.md)); no real plug has been tried.
 
@@ -100,10 +101,11 @@ EmbeddedRig needs none of this: it also runs directly on the machine the bench i
 This is one way to share a bench, on a Linux host, because Docker on macOS can't hand a USB probe
 to a container. The host runs Docker Compose services on one network:
 
-- **openocd** is one long-running OpenOCD that owns the probe. EmbeddedRig sends flash, verify,
-  erase and reset to its Tcl port (the `openocd` backend with a resource of `backend: openocd`
-  and a `host`); debuggers connect to its GDB ports, one per core. While GDB is attached,
-  EmbeddedRig's operations fail with `target_busy` instead of disturbing the session.
+- **openocd** is one long-running OpenOCD that owns the probe. EmbeddedRig sends flash (followed
+  by a reset, so that the target runs), verify, erase and reset to its Tcl port (the `openocd`
+  backend with a resource of `backend: openocd` and a `host`); debuggers connect to
+  its GDB ports, one per core. While GDB is attached, EmbeddedRig's operations fail with
+  `target_busy` instead of disturbing the session.
 - **embeddedrig** runs `embeddedrig serve` over streamable HTTP, published on the host's loopback
   only; an agent on the dev machine reaches it through an SSH tunnel. It reads the serial ports
   itself and owns the leases and the journal, so
