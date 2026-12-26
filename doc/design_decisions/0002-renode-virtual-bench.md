@@ -323,6 +323,11 @@ passed in all 36 runs (23 on the Mac, 13 on Linux). Seen on the way:
   `test_firmware_and_shell_module_share_one_renode` cuts the shell's power while the firmware
   answers REST and resets. The Renode tests (now 9) took 126–128 s, 115–129 s on the commit
   before, the power cuts during the update included.
+- **Paused before halted** (2026-12-26). The first run on GitHub showed what the pause above left
+  open: it came a few commands after the CPUs were halted, and `machine Pause` doesn't hold the
+  virtual time. Measured with 1 s between the two, the time ran 57 s ahead and the next boot took
+  56 s. Now `pause` stops the whole emulation before CPUs are halted, for every flash, erase, reset
+  and power switch: with the same 1 s nothing is gained.
 - **The first REST request** (`3d3859b`, `8c04165`). On about 1 of 12 fresh machines the
   update's first request timed out (reported as `prepare`). The firmware prints its banner when
   it tells Zephyr's HTTP server to start, not once the server listens, and the REST interface

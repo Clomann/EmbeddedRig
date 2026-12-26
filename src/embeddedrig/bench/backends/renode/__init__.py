@@ -56,7 +56,7 @@ machine on, a halted one too), else whether Renode runs the machine and its CPUs
 Every command acts on the target's own machine, so targets can share one Renode: a machine
 that is off still runs, with its CPUs halted, because Renode keeps the machines of one emulation
 in step, and one that is paused (``pause`` stops them all, ``machine Pause`` holds the others'
-time) would stop the others too. Flash, power on and erase pause the machine for a moment only.
+time) would stop the others too. Flash, erase, reset and power pause the emulation for a moment only.
 A machine the session creates is off until it is flashed or powered on. While no CPU of the
 emulation runs, the emulation is paused (its virtual time would run ahead of the host's, and
 then stand still once a CPU runs again), and started again with the first one.
@@ -173,7 +173,7 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
         if erase:
             self.erase()
         with self._monitor() as mon:
-            mon.run("machine Pause")
+            mon.run("pause")
             mon.run(f"$bin=@{image}")
             # every later reset reloads an ELF image; a HEX image stays in flash as written
             mon.run(f'macro reset "{"sysbus LoadELF $bin" if loader == "LoadELF" else ""}"')
@@ -191,7 +191,7 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
             )
         base, size = self.flash_region
         with self._monitor() as mon:
-            mon.run("machine Pause")
+            mon.run("pause")
             mon.run('macro reset ""')  # a reset no longer loads the last ELF image
             mon.run(
                 'python "from System import Array, Byte; a = Array.CreateInstance(Byte, '
@@ -230,13 +230,14 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
             return
         with self._monitor() as mon:
             if on:
-                mon.run("machine Pause")
+                mon.run("pause")
                 if self.ram is not None:  # before the reset, which may load RAM from an ELF
                     mon.run(f"sysbus ZeroRange {self.ram[0]:#x} {self.ram[1]:#x}")
                 _restart(mon)
             else:
+                mon.run("pause")
                 mon.run(_HALT.format(True))
-                _settle(mon)
+                _resume(mon)
         self._powered = on
 
     def state(self) -> bool | None:
@@ -256,22 +257,19 @@ _HALT = 'python "for c in self.Machine.SystemBus.GetCPUs(): c.IsHalted = {}"'  #
 
 def _restart(mon: _Monitor, *, halted: bool = False) -> None:
     """Reset the machine and run it, with its CPUs halted or not."""
+    mon.run("pause")
     mon.run("machine Reset")
     mon.run(_HALT.format(halted))
-    mon.run("machine Start")
-    _settle(mon)
+    _resume(mon)
 
 
-def _settle(mon: _Monitor) -> None:
-    """Run the emulation while a CPU in it runs, else pause it. No machine's time runs before the
-    emulation starts (a new Renode); and with every CPU halted, its virtual time runs ahead of the
-    host's (11 s in 3 s), to stand still after the next power on until the host has caught up."""
+def _resume(mon: _Monitor) -> None:
+    """Start the paused emulation if a CPU in it runs. With every CPU halted, its virtual time runs
+    ahead of the host's (57 s in 1 s), to stand still after the next power on until the host has
+    caught up. So the emulation is paused before CPUs are halted (``machine Pause`` doesn't hold the
+    time), and stays so while none runs."""
     halted = 'python "print all(c.IsHalted for m in emulationManager.CurrentEmulation.Machines for c in m.SystemBus.GetCPUs())"'
-    idle = mon.run(halted) == "True"
-    started = mon.run('python "print emulationManager.CurrentEmulation.IsStarted"') == "True"
-    if idle and started:
-        mon.run("pause")
-    elif not idle and not started:
+    if mon.run(halted) != "True":
         mon.run("start")
 
 

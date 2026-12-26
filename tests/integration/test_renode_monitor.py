@@ -120,3 +120,18 @@ def test_sessions_share_one_monitor_connection(fake, monkeypatch, state_dir):
     finally:
         lab.close()
     assert _wait(lambda: fake.open == 0, 1.0)
+
+
+def test_the_emulation_is_paused_before_its_cpus_halt(fake, state_dir):
+    """With every CPU halted, Renode's virtual time runs far ahead of the host's, and the next
+    boot stays silent until the host has caught up."""
+    lab = Lab(REPO_PROFILES, env={"RENODE_HOST": "127.0.0.1", "RENODE_MONITOR_PORT": str(fake.port)},
+              state_dir=state_dir, holder="test-renode-monitor")
+    try:
+        for operation in (lambda: lab.power(TARGET, "off"), lambda: lab.reset(TARGET, "halt")):
+            fake.commands.clear()
+            assert operation().ok
+            halt = next(i for i, c in enumerate(fake.commands) if "IsHalted = True" in c)
+            assert [c for c in fake.commands[:halt] if c in ("pause", "start")] == ["pause"], fake.commands
+    finally:
+        lab.close()
