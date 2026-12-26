@@ -435,7 +435,8 @@ def test_power_cut_during_the_upload(firmware_lab, update_image, version):
         assert _boot(lab) == ("none", version)
         failed = update.outcome()
     code, phase, reason = _failure(failed)
-    assert (code, phase) == ("update_failed", "upload") and reason.startswith("device not reachable"), reason
+    assert (code, phase) == ("update_failed", "upload") and reason.startswith(
+        ("the connection to", "no answer from the device")), reason
 
     # the update's state was in RAM: nothing of the cut upload is left
     assert lab.update_status(FIRMWARE).data == {

@@ -80,4 +80,5 @@ class RequestTransport(Transport):
         timeout: float | None = None,
         progress: TransferProgress | None = None,
     ) -> Response:
-        """Send a request; ``progress`` follows the body as it goes out (when supported)."""
+        """Send a request; ``progress`` follows the body as it goes out (when supported).
+        A connection that breaks after it was made raises ``ConnectionLost``."""

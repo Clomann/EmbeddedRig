@@ -82,6 +82,15 @@ class ResourceUnavailable(EmbeddedRigError):
     code = "resource_unavailable"
 
 
+class ConnectionLost(ResourceUnavailable):
+    """The device took the connection, but it broke or timed out before the whole answer was in.
+    ``sent``: the request went out completely, so the device may have acted on it."""
+
+    def __init__(self, message: str, *, sent: bool, **details: Any) -> None:
+        super().__init__(message, sent=sent, **details)
+        self.sent = sent
+
+
 class OperationTimeout(EmbeddedRigError):
     code = "timeout"
 

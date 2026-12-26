@@ -46,7 +46,7 @@ def test_rejected_arguments_device_errors_and_a_down_device(mcp):
 
     mcp("reset", target="dummy-device", kind="halt")
     down = mcp("device_call", target="dummy-device", op="get_version")
-    assert down["error"]["code"] == "resource_unavailable" and "not reachable" in down["summary"]
+    assert down["error"]["code"] == "resource_unavailable" and "no answer from the device" in down["summary"]
     assert mcp("device_interfaces", target="dummy-device")["data"]["interfaces"]["rest"]["reachable"] is False
 
 
