@@ -27,7 +27,7 @@ from embeddedrig.core.lab import Lab
 from embeddedrig.frontends.cli.main import main
 from embeddedrig.frontends.pytest_plugin import BenchTarget, OperationFailed
 from embeddedrig.simulators.dummy_device.image import build_image
-from embeddedrig.testing.fake_embedded_debugger_mcp import install_fake_embedded_debugger_mcp
+from embeddedrig.testing.fake_embedded_debugger_mcp import Cores, install_fake_embedded_debugger_mcp
 
 firmware_elf = test_elf_tools.firmware_elf  # the release ELF, downloaded once
 
@@ -277,14 +277,13 @@ def _hit_when_running(debugger, address: int) -> threading.Thread:
     """What a GDB server reports when the core gets to a breakpoint, as soon as the core runs
     with one at ``address``: the fake executes nothing, so the hit comes from outside."""
     def hit() -> None:
+        cores = Cores(debugger / "cores.json")
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            state = json.loads((debugger / "cores.json").read_text())
-            core = state[GDB]
+            core = cores.get(GDB)
             if core["running"] and f"0x{address:08X}" in core.get("breakpoints", []):
-                core.update(running=False, halt_reason="SIGTRAP (hardware breakpoint)")
-                core["registers"]["pc"] = hex(address)
-                (debugger / "cores.json").write_text(json.dumps(state))
+                cores.update(GDB, running=False, halt_reason="SIGTRAP (hardware breakpoint)",
+                             registers={**core["registers"], "pc": hex(address)})
                 return
             time.sleep(0.02)
 

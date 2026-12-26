@@ -22,7 +22,7 @@ plain-GDB backend (``connect`` with ``backend: "gdb"``):
 Differences: ``read_memory`` formats ``hex`` only; ``unwind_exception`` needs an existing file
 as ``elf_path`` but reads no DWARF, so its frames have no file and line; ``step`` executes
 nothing: it moves the PC on by 2, one Thumb instruction. Nor does a core reach a breakpoint by
-itself: a test hits one by writing the state file, as a GDB server reports the stop.
+itself: a test hits one through ``Cores.update``, as a GDB server reports the stop.
 
 The cores live in a JSON state file (``$FAKE_EDM_STATE``), by GDB server address::
 
@@ -106,7 +106,10 @@ class Cores:
     def update(self, address: str, **changes: Any) -> None:
         state = self.load()
         state.setdefault(address, {}).update(changes)
-        self.path.write_text(json.dumps(state, indent=2))
+        # in one step: a test and the fake read this file while the other one writes it
+        new = self.path.with_suffix(f".{os.getpid()}.tmp")
+        new.write_text(json.dumps(state, indent=2))
+        os.replace(new, self.path)
 
 
 class Session:
