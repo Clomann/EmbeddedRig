@@ -1,11 +1,12 @@
 """REST/JSON protocol: an operation is a method, a path and a JSON body template.
 
-Binding keys (all strings may contain ``{arg}``)::
+Binding keys (all strings may contain ``{arg}``, or ``{arg?}`` for an optional one)::
 
     { method: PUT, path: /api/mode, query: { verbose: "{verbose}" },
       body: { mode: "{mode}" }, headers: {...}, ok_status: [200, 204],
       result: $.firmware | { fw: $.firmware, hw: $.hw_rev } }
 
+In a query a list is sent as one ``key=value`` per item, and booleans as ``true`` and ``false``.
 A ``body`` that fills to bytes (e.g. ``"{image}"``) is sent as is, as
 ``application/octet-stream``; any other body as JSON. Without ``ok_status`` any 2xx is success.
 Without ``result`` the whole JSON answer (or ``None`` for an empty body) is the result. With
@@ -21,7 +22,7 @@ from typing import Any
 
 from embeddedrig.core.errors import DeviceError, UnreadableAnswer
 from embeddedrig.device.protocols.base import DeviceProtocol
-from embeddedrig.device.protocols.templates import extract, fill
+from embeddedrig.device.protocols.templates import MISSING, extract, fill
 from embeddedrig.device.transports.base import RequestTransport, TransferProgress
 
 
@@ -43,11 +44,11 @@ class RestJsonProtocol(DeviceProtocol):
         path = urllib.parse.quote(str(fill(binding.get("path", "/"), args)), safe="/:@")
         query = {k: v for k, v in (fill(binding.get("query") or {}, args)).items() if v is not None}
         if query:
-            path += "?" + urllib.parse.urlencode(query)
+            path += "?" + urllib.parse.urlencode({k: _query(v) for k, v in query.items()}, doseq=True)
         body = None
         headers = {str(k): str(v) for k, v in (fill(binding.get("headers") or {}, args)).items()}
-        if "body" in binding:
-            value = fill(binding["body"], args)
+        value = fill(binding["body"], args) if "body" in binding else MISSING
+        if value is not MISSING:
             if isinstance(value, bytes):
                 body = value
                 headers.setdefault("Content-Type", "application/octet-stream")
@@ -90,3 +91,9 @@ class RestJsonProtocol(DeviceProtocol):
         except ValueError:
             parsed = text
         return {"status": resp.status, "headers": resp.headers, "body": parsed}
+
+
+def _query(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_query(v) for v in value]
+    return str(value).lower() if isinstance(value, bool) else value

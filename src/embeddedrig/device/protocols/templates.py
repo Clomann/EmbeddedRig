@@ -1,8 +1,10 @@
 """Argument templates and result paths shared by the declarative protocols.
 
 ``"{name}"`` in a string is replaced by the argument's text; a string that is exactly
-``"{name}"`` becomes the argument's value with its type (number, list, ...). Result paths are
-a JSONPath subset: ``$``, ``$.a.b``, ``$.items[0].name``.
+``"{name}"`` becomes the argument's value with its type (number, list, ...). ``"{name?}"`` is an
+argument that may be missing: then the mapping entry or list item it fills is left out, and
+inside a longer string it is empty. Result paths are a JSONPath subset: ``$``, ``$.a.b``,
+``$.items[0].name``.
 """
 
 from __future__ import annotations
@@ -12,22 +14,29 @@ from typing import Any
 
 from embeddedrig.core.errors import DeviceError, InvalidArgument
 
-_FIELD = re.compile(r"\{(\w+)\}")
+_FIELD = re.compile(r"\{(\w+)(\??)\}")
 _STEP = re.compile(r"\.(\w+)|\[(\d+)\]")
+
+
+MISSING: Any = object()  # what fill() returns for a template that is just a missing "{name?}"
 
 
 def fill(template: Any, args: dict[str, Any]) -> Any:
     """Substitute arguments into a string, list or mapping template."""
     if isinstance(template, dict):
-        return {k: fill(v, args) for k, v in template.items()}
+        filled = {k: fill(v, args) for k, v in template.items()}
+        return {k: v for k, v in filled.items() if v is not MISSING}
     if isinstance(template, list):
-        return [fill(v, args) for v in template]
+        return [v for v in (fill(item, args) for item in template) if v is not MISSING]
     if not isinstance(template, str):
         return template
     whole = _FIELD.fullmatch(template)
     if whole:
-        return _arg(args, whole.group(1))
-    return _FIELD.sub(lambda m: str(_arg(args, m.group(1))), template)
+        name, optional = whole.groups()
+        return MISSING if optional and name not in args else _arg(args, name)
+    return _FIELD.sub(
+        lambda m: "" if m.group(2) and m.group(1) not in args else str(_arg(args, m.group(1))), template
+    )
 
 
 def _arg(args: dict[str, Any], name: str) -> Any:

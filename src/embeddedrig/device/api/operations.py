@@ -25,15 +25,17 @@ class Operation(BaseModel):
     kind: OperationKind
     description: str = ""
     args: dict[str, dict[str, Any]] = Field(default_factory=dict)  # JSON-schema properties
+    optional: list[str] = Field(default_factory=list)  # args that may be missing ("{name?}" in bindings)
     result: dict[str, Any] | None = None  # JSON schema of the result
     bindings: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     def args_schema(self) -> dict[str, Any]:
-        """JSON schema for the arguments; arguments without a ``default`` are required."""
+        """JSON schema for the arguments; required are those without a ``default`` that aren't
+        ``optional``."""
         return {
             "type": "object",
             "properties": self.args,
-            "required": [k for k, v in self.args.items() if "default" not in v],
+            "required": [k for k, v in self.args.items() if "default" not in v and k not in self.optional],
             "additionalProperties": False,
         }
 
@@ -52,3 +54,4 @@ class ApiSpec(BaseModel):
     name: str
     operations: dict[str, Operation] = Field(default_factory=dict)
     source: str | None = None  # where the declaration came from (file, URL)
+    warnings: list[str] = Field(default_factory=list)  # what the source has and we can't use
