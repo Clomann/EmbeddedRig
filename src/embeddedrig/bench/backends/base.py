@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from embeddedrig.core.errors import NotSupported
+from embeddedrig.core.errors import ConfigError, NotSupported
 from embeddedrig.core.host import HostContext
 
 
@@ -42,3 +42,24 @@ class Backend:
 
     def close(self) -> None:
         """Release the session to the physical tool."""
+
+
+def memory_region(memory: dict[str, Any] | None, name: str) -> tuple[int, int] | None:
+    """The region ``name`` (``ram``, ``flash``) of a board's ``memory`` as (base, size), if it is
+    declared."""
+    region = (memory or {}).get(name) or {}
+    if region.get("base") is None or region.get("size") is None:
+        return None
+    return _number(region["base"]), _number(region["size"])
+
+
+def _number(value: Any) -> int:
+    """``0x20000000``, ``20K``, ``2M`` or an integer."""
+    if isinstance(value, int):
+        return value
+    text = str(value).strip().upper()
+    scale = {"K": 1024, "M": 1024 * 1024}.get(text[-1:], 1)
+    try:
+        return int(text[:-1] if scale > 1 else text, 0) * scale
+    except ValueError as exc:
+        raise ConfigError(f"board memory: not a size or address: {value!r}") from exc

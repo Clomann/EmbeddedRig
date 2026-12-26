@@ -76,12 +76,11 @@ import time
 from pathlib import Path
 from typing import Any, Self
 
-from embeddedrig.bench.backends.base import Backend
+from embeddedrig.bench.backends.base import Backend, memory_region
 from embeddedrig.bench.capabilities.flash import Flasher, FlashReport
 from embeddedrig.bench.capabilities.power import PowerSwitch
 from embeddedrig.bench.capabilities.reset import ResetKind, Resetter
 from embeddedrig.core.errors import (
-    ConfigError,
     InvalidArgument,
     NotSupported,
     OperationTimeout,
@@ -118,8 +117,9 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
         self.script = config.get("script")
         self.setup = [str(c) for c in config.get("setup") or []]
         self.timeout = float(config.get("timeout", 60))
-        self.ram = _region(config, "ram")
-        self.flash_region = _region(config, "flash")
+        memory = (config.get("board") or {}).get("memory")
+        self.ram = memory_region(memory, "ram")
+        self.flash_region = memory_region(memory, "flash")
         self._powered: bool | None = None  # what this session last did; None: ask Renode
         self._link = _link(address)
         with _links_lock:
@@ -273,15 +273,6 @@ def _resume(mon: _Monitor) -> None:
         mon.run("start")
 
 
-def _region(config: dict[str, Any], name: str) -> tuple[int, int] | None:
-    """A memory region of the board (``memory.ram``, ``memory.flash``) as (base, size), if the
-    board profile declares it."""
-    region = ((config.get("board") or {}).get("memory") or {}).get(name) or {}
-    if region.get("base") is None or region.get("size") is None:
-        return None
-    return _number(region["base"]), _number(region["size"])
-
-
 def _segments(image: Path) -> list[tuple[int, bytes]]:
     """Where an ELF or Intel HEX image puts its bytes: (address, data), contiguous runs."""
     data = image.read_bytes()
@@ -341,18 +332,6 @@ def _hex_records(data: bytes, name: str) -> list[tuple[int, bytes]]:
         elif kind == 4:
             base = int.from_bytes(payload, "big") << 16
     return out
-
-
-def _number(value: Any) -> int:
-    """``0x20000000``, ``20K``, ``2M`` or an integer."""
-    if isinstance(value, int):
-        return value
-    text = str(value).strip().upper()
-    scale = {"K": 1024, "M": 1024 * 1024}.get(text[-1:], 1)
-    try:
-        return int(text[:-1] if scale > 1 else text, 0) * scale
-    except ValueError as exc:
-        raise ConfigError(f"board memory: not a size or address: {value!r}") from exc
 
 
 class _Link:
