@@ -66,7 +66,7 @@ prints first):
 embeddedrig ensure-state dummy-device app                     # build, flash if needed, reset, wait for boot
 embeddedrig console dummy-device send version --expect 'fw=\S+'
 embeddedrig build dummy-device --variant v2
-embeddedrig flash dummy-device                                # the last build's image
+embeddedrig flash dummy-device                                # the last build's image; the target then runs it
 embeddedrig reset dummy-device --expect 'ready \(fw 2\.0\.0\)'
 embeddedrig console dummy-device read --duration 2
 embeddedrig capture dummy-device PWM_OUT --duration 0.02       # logic analyzer: frequency, duty cycle

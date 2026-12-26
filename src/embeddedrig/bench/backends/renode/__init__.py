@@ -179,7 +179,7 @@ class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
             _restart(mon)
         self._powered = True
         size = image.stat().st_size if image.exists() else 0
-        return FlashReport(image, size, False, time.monotonic() - started)
+        return FlashReport(image, size, False, time.monotonic() - started, running=True)
 
     def erase(self) -> None:
         if self.flash_region is None:

@@ -8,7 +8,8 @@ list is an optional group that is left out when one of its variables is unset::
 A profile can replace any template with ``commands: { reset_hard: [...] }``, e.g. when a tool
 version spells an option differently. Operations: ``flash``, ``erase``, ``verify`` (exit code
 0 means the target holds the image; used by ``flash.ensure_image``), ``reset_hard``,
-``reset_soft``, ``reset_halt``.
+``reset_soft``, ``reset_halt``. Probe tools leave the cores halted after ``flash``, also when it
+fails, so ``reset_hard`` follows it.
 
 Variables: every parameter of the capability and of its bench resource, plus ``exe``,
 ``image`` (absolute path), ``image_tcl`` (path quoted for Tcl), ``binary_format``
@@ -28,7 +29,13 @@ from typing import Any, ClassVar
 from embeddedrig.bench.backends.base import Backend
 from embeddedrig.bench.capabilities.flash import Flasher, FlashReport
 from embeddedrig.bench.capabilities.reset import ResetKind, Resetter
-from embeddedrig.core.errors import ConfigError, NotSupported, OperationTimeout, ToolFailed
+from embeddedrig.core.errors import (
+    ConfigError,
+    EmbeddedRigError,
+    NotSupported,
+    OperationTimeout,
+    ToolFailed,
+)
 from embeddedrig.core.host import HostContext
 
 Template = list[Any]
@@ -139,10 +146,25 @@ class CliToolBackend(Backend, Flasher, Resetter):
     def flash(self, image: Path, *, erase: bool = False, verify: bool = True) -> FlashReport:
         image = Path(image).resolve()
         start = time.monotonic()
-        if erase:
-            self.erase()
-        self.run("flash", **self.image_vars(image), **self.verify_vars(verify))
-        return FlashReport(image, image.stat().st_size, verify, time.monotonic() - start)
+        try:
+            if erase:
+                self.erase()
+            self.run("flash", **self.image_vars(image), **self.verify_vars(verify))
+        except (ToolFailed, OperationTimeout) as err:
+            halted = self._let_run()
+            state = f"the target may still be halted: {halted}" if halted else "the target was reset and runs"
+            raise type(err)(f"{err} ({state})", **err.details, running=not halted) from err
+        took = time.monotonic() - start
+        halted = self._let_run()
+        return FlashReport(image, image.stat().st_size, verify, took, running=not halted, detail=halted or "")
+
+    def _let_run(self) -> str | None:
+        """Reset the target so that it runs; why it doesn't, if that fails."""
+        try:
+            self.reset("hard")
+        except EmbeddedRigError as exc:
+            return str(exc)
+        return None
 
     def verify_vars(self, verify: bool) -> dict[str, Any]:
         return {}

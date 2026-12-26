@@ -17,7 +17,7 @@ def test_flash_and_reset(dummy, tmp_path):
     report = dummy.flash(image)
     assert report.bytes_written == 3 and dummy.image_sha256
     dummy.reset("halt")
-    assert dummy.reset_count == 1 and dummy.halted
+    assert dummy.reset_count == 2 and dummy.halted  # flashing resets too
 
 
 def test_memory_roundtrip(dummy):

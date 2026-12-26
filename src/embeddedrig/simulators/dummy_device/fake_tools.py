@@ -221,6 +221,7 @@ class FakeOpenOcd:
         options = {w for w in rest if not w[:1].isdigit()}
         addresses = [int(w, 0) for w in rest if w[:1].isdigit()]
         self.initialized = True  # 'program' runs init itself
+        self.probe("reset", kind="halt")  # and 'reset init'; without its 'reset' option the target stays halted
         if not path.endswith(".bin"):
             raise ToolError(f"fake openocd reads only raw .bin images, not {path}")
         data = _read_image(path)

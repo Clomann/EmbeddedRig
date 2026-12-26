@@ -1,7 +1,7 @@
 """Dummy backend: stand-in for a probe and instruments, so every tool runs without hardware.
 
 With ``port`` in its resource, flash, erase, reset and halt go to the dummy device simulator's
-probe port (JSON lines over TCP), so flashing changes the firmware the simulator boots, and
+probe port (JSON lines over TCP), so flashing changes the firmware the simulator runs, and
 the logic analyzer records the simulator's signals. Without it, everything stays in memory and
 the analyzer sees a 1 kHz, 50 % square wave. Debug memory and the scope are always in memory;
 a debug session (``attach``) is a stand-in on the same state, with no fault.
@@ -146,7 +146,8 @@ class DummyBackend(Backend, Flasher, Resetter, Debugger, LogicAnalyzer, Oscillos
         self.image_sha256 = hashlib.sha256(data).hexdigest()
         reply = self._probe("flash", data=base64.b64encode(data).decode())
         verified = verify and reply.get("flash_sha256", self.image_sha256) == self.image_sha256
-        return FlashReport(Path(image), len(data), verified, time.monotonic() - start)
+        self.reset("hard")
+        return FlashReport(Path(image), len(data), verified, time.monotonic() - start, running=True)
 
     def erase(self) -> None:
         self._probe("erase")

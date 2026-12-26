@@ -417,7 +417,8 @@ class Lab:
         *,
         progress: Progress | None = None,
     ) -> Result:
-        """Program an image: an artifact name, a path, or (default) the last build's image.
+        """Program an image: an artifact name, a path, or (default) the last build's image, verify
+        it, then let the target run it (``running``; a failed flash also lets it run, if it can).
         ``erase`` wipes the whole flash first: the profile must allow it, and ``confirm`` must
         be true."""
         rt = self._runtime(name)
@@ -435,9 +436,13 @@ class Lab:
             "bytes": report.bytes_written,
             "verified": report.verified,
             "duration_s": round(report.duration_s, 3),
+            "running": report.running,
         }
+        if report.running is False:
+            warnings.append(f"the target may still be halted: {report.detail}")
         check = "verified" if report.verified else "not verified"
-        summary = f"{name}: flashed {path.name} ({report.bytes_written} bytes, {check})"
+        runs = ", the target runs it" if report.running else ""
+        summary = f"{name}: flashed {path.name} ({report.bytes_written} bytes, {check}){runs}"
         return Result.success(summary, data, warnings=warnings)
 
     @_target_op

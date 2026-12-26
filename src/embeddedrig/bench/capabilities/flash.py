@@ -13,12 +13,15 @@ class FlashReport:
     bytes_written: int
     verified: bool
     duration_s: float
+    running: bool | None = None  # whether the target runs the image now; None: unknown
+    detail: str = ""  # why it doesn't
 
 
 class Flasher(ABC):
     @abstractmethod
     def flash(self, image: Path, *, erase: bool = False, verify: bool = True) -> FlashReport:
-        """Program ``image`` into the target."""
+        """Program ``image`` into the target, verify it if asked, then let the target run it.
+        When programming fails the target is let go too, if that works."""
 
     @abstractmethod
     def erase(self) -> None:

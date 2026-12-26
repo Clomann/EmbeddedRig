@@ -9,7 +9,7 @@ It reaches OpenOCD in one of two ways:
   as an OpenOCD service on a bench host. Its own config selects adapter and target, so
   ``interface_cfg``, ``target_cfg`` and ``speed`` are not used, and no ``openocd`` executable
   is needed here. Images must be readable at the same path on the OpenOCD host (a shared
-  volume). ``verify`` leaves the target running.
+  volume).
 
 Profile parameters::
 

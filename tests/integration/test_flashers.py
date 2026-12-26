@@ -48,20 +48,23 @@ def ocd_without_target():
 
 @pytest.fixture
 def ocd_without_bank(sim):
-    """A running OpenOCD without a flash bank at the image's address: ``program`` halts the target,
-    writes nothing and warns; only its verify step fails."""
+    """A running OpenOCD without a flash bank at the image's address: ``program`` writes nothing and
+    warns; only its verify step fails."""
     warnings = ["** Programming Started **", "no flash bank found for address 0x08100000",
                 "no flash bank found for address 0x081063e8", "** Programming Finished **"]
 
     def probe(cmd, **args):
         if cmd == "flash":
-            sim.device.halt()
             for line in warnings:
                 server.openocd.log(line)
-        elif cmd == "info":
+        elif cmd == "info":  # 'program ... verify' compares
             mismatch = ["** Verify Started **", "checksum mismatch - attempting binary compare"]
             raise ToolError("\n".join(warnings + mismatch))
-        return sim.probe.dispatch({"cmd": cmd, **args}) if cmd != "flash" else {}
+        else:
+            reply = sim.probe.dispatch({"cmd": cmd, **args})
+            if not reply["ok"]:
+                raise ToolError(reply["error"])
+        return {}
 
     server = OpenOcdServer(probe)
     server.start()
@@ -109,8 +112,9 @@ def test_flash_boot_and_update(mcp, profiles, fake_tools):
     assert [s["skipped"] for s in forced["data"]["steps"] if s["step"] == "flash.ensure_image"] == [True]
 
     assert mcp("build", target="dummy-device", variant="v2")["ok"]
-    assert mcp("flash", target="dummy-device")["ok"]
-    assert mcp("reset", target="dummy-device")["ok"]
+    flashed = mcp("flash", target="dummy-device")
+    assert flashed["ok"] and flashed["data"]["running"] is True and flashed["data"]["verified"], flashed
+    # it runs the new firmware without a reset by hand; OpenOCD's 'program' leaves it halted
     assert mcp("console_expect", target="dummy-device", pattern=r"ready \(fw 2\.0\.0\)", timeout=3)["ok"]
 
     calls = tool_calls(fake_tools)
@@ -121,10 +125,12 @@ def test_flash_boot_and_update(mcp, profiles, fake_tools):
         assert download[:9] == ["probe-rs", "download", "--chip", "DUMMY0001", "--verify", "--binary-format",
                                 "bin", "--base-address", "0x8000000"]
         assert {c[1] for c in calls} == {"download", "verify", "reset"}
+        assert calls[-1][1] == "reset"  # after the download, which verifies
     else:
         assert {tuple(c[:5]) for c in calls} == {("openocd", "-f", "interface/stlink.cfg", "-f", "target/dummy.cfg")}
         program = next(c[-1] for c in calls if c[-1].startswith("program "))
         assert program.startswith("program {") and program.endswith("} 0x8000000 verify exit")
+        assert calls[-1][-3:] == ["reset run", "-c", "shutdown"]
 
 
 @pytest.mark.parametrize("profiles", ["openocd", "probe-rs"], indirect=True)
@@ -194,3 +200,29 @@ def test_flash_outside_the_flash_banks(mcp, profiles, sim, tmp_path, verify):
     assert "openocd flash failed: no flash bank found for address 0x08100000, 0x081063e8" in out["summary"]
     assert "DUAL_BANK" in out["error"]["details"]["hint"]
     assert "** Programming Finished **" in out["error"]["details"]["output"]
+
+
+@pytest.mark.parametrize("profiles", ["openocd-without-bank"], indirect=True)
+def test_a_failed_flash_lets_the_target_run(mcp, profiles, sim, tmp_path, monkeypatch):
+    """``program`` halts the target first. Failed, it is let go again, and the error says so, or
+    that it may still be halted. The error stays the flash's own."""
+    image = tmp_path / "cm4.bin"
+    image.write_bytes(b"\x00" * 64)
+    failed = mcp("flash", target="dummy-device", image=str(image))
+    assert failed["summary"].startswith("openocd flash failed: no flash bank"), failed
+    assert failed["summary"].endswith("(the target was reset and runs)")
+    assert failed["error"]["details"]["running"] is True
+    assert mcp("device_wait", target="dummy-device", op="get_version", via="rest", timeout=5)["ok"]
+
+    reset = sim.device.reset
+
+    def only_halts(kind: str) -> None:
+        if kind != "halt":
+            raise ValueError("no reset line")
+        reset(kind)
+
+    monkeypatch.setattr(sim.device, "reset", only_halts)
+    failed = mcp("flash", target="dummy-device", image=str(image))
+    assert failed["summary"].startswith("openocd flash failed: no flash bank"), failed
+    assert "the target may still be halted: openocd reset_hard failed: no reset line" in failed["summary"]
+    assert failed["error"]["details"]["running"] is False and sim.device.info()["state"] == "halted"

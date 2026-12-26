@@ -30,9 +30,11 @@ def register(server: MCPServer, lab: Lab) -> None:
         confirm: bool = False,
     ) -> dict[str, Any]:
         """Program firmware into the target through its debug probe. ``image`` is a build
-        artifact name or a file path; default is the image of the last build. ``erase`` wipes
-        the whole flash first: the target profile must allow it, and the user must agree,
-        asked here if the client supports it, else pass ``confirm`` once they did."""
+        artifact name or a file path; default is the image of the last build. The target runs it
+        afterwards (``running``), so no reset is needed; follow with console_expect to wait for
+        the boot log. ``erase`` wipes the whole flash first: the target profile must allow it,
+        and the user must agree, asked here if the client supports it, else pass ``confirm``
+        once they did."""
         answered = _confirm.answer(ctx)  # the user's answer, when the client calls again
         result = await with_progress(ctx, lab.flash, target, image, erase, verify, confirm or bool(answered))
         if answered is None and _confirm.needs_confirmation(result):
