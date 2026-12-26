@@ -73,11 +73,15 @@ def profiles(tmp_path, outlets):
     target["capabilities"]["power"] = {"resource": "dut-power", "powers": ["uart-con"]}
     target_path.write_text(yaml.safe_dump(target))
     bench["resources"]["ghost"] = {"type": "serial_port", "path": str(tmp_path / "never-there")}
+    # their variables are empty and unset
+    bench["resources"]["folder"] = {"type": "serial_port", "path": f"{tmp_path}/by-id/${{NO_PORT:-}}"}
+    bench["resources"]["unset"] = {"type": "network_endpoint", "host": "${NO_HOST}", "port": 80}
     bench_path.write_text(yaml.safe_dump(bench))
     others = {
         "aux-device": {"power": {"resource": "aux-power"}},
         "no-power": {},
         "lost-device": {"power": {"resource": "aux-power", "powers": ["ghost"], "powers_timeout": 0.5}},
+        "mistaken": {"power": {"resource": "aux-power", "powers": ["folder", "unset"]}},
         "bad-powers": {"power": {"resource": "aux-power", "powers": ["nowhere", "aux-power"]},
                        "flash": {"driver": "dummy", "resource": "probe", "powers": ["uart-con"]}},
     }
@@ -187,6 +191,20 @@ def test_what_loses_power_with_the_target_comes_back(lab, outlets):
     assert "config: capabilities.power.powers: resource 'nowhere' not found on bench 'dummy'" in warnings
     assert "config: capabilities.power.powers: 'aux-power' is the outlet itself" in warnings
     assert "config: capabilities.flash: 'powers' belongs to the power capability" in warnings
+
+
+def test_no_power_on_that_can_never_be_confirmed(lab, outlets):
+    """A resource that can't come back as it is configured is refused before switching; one that is
+    just away (as ghost above, or everything while the power is off) isn't."""
+    for action in ("cycle", "on"):
+        refused = lab.power("mistaken", action)
+        assert refused.error["code"] == "config_error" and "not switched" in refused.summary, refused
+        assert "by-id/ is a directory, not a serial port" in refused.summary
+        assert "unset: unset environment variable in ${NO_HOST}" in refused.summary
+    assert _log(outlets) == []
+    off = lab.power("mistaken", "off")
+    assert off.ok and off.warnings[0].startswith("power on will be refused: folder: "), off
+    assert _log(outlets) == ["aux-off"]
 
 
 def test_power_through_mcp_the_cli_and_the_fixture(mcp, lab, profiles, env, state_dir, outlets, monkeypatch, capsys):

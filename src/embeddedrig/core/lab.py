@@ -55,7 +55,12 @@ from embeddedrig.core.journal_export import to_pytest
 from embeddedrig.core.leases import LeaseManager, default_state_dir
 from embeddedrig.core.progress import HEARTBEAT_S, Progress, heartbeat
 from embeddedrig.core.progress import report as report_progress
-from embeddedrig.core.resources import open_switch, probe_resource, wait_until_present
+from embeddedrig.core.resources import (
+    config_mistake,
+    open_switch,
+    probe_resource,
+    wait_until_present,
+)
 from embeddedrig.core.results import Artifact, Result
 from embeddedrig.core.runtime import OnDemand, TargetRuntime
 from embeddedrig.core.schema import check_result, coerce, validate_args
@@ -492,7 +497,8 @@ class Lab:
         ``off``, or ``cycle`` (off, ``off_time`` seconds, on). Sessions on the bench resources
         that lose power with the target (``powers``, e.g. a probe and a USB-UART on the same
         cable) are closed before the power goes; once it is back, this waits until they are
-        present again (``powers_timeout``) and reports when each was. Reports the outlet's
+        present again (``powers_timeout``) and reports when each was. One that never can be, as it
+        is configured, refuses ``on`` and ``cycle`` before anything is switched. Reports the outlet's
         state when its switch can tell. ``wait_s``: after power on, wait until the device answers,
         as for ``reset``. Not gated: cutting the power is a normal step on a bench."""
         if action not in _POWER_ACTIONS:
@@ -508,10 +514,16 @@ class Lab:
         switch = self._capability(rt, "power")
         spec = t.profile.capabilities["power"]
         powered = {n: r for n, r in (t.resource(ref) for ref in spec.powers) if r is not None}
+        mistakes = "; ".join(f"{n}: {m}" for n, r in powered.items() if (m := config_mistake(r)))
+        if mistakes and action != "off":
+            raise ConfigError(
+                f"{name}: not switched, as this could never come back after power on: {mistakes}",
+                hint="correct the bench resource, or take it out of the power capability's powers",
+            )
         console = t.profile.capabilities.get("console")
         console_powered = console is not None and console.resource and t.resource(console.resource)[0] in powered
         rt.state = None
-        warnings: list[str] = []
+        warnings: list[str] = [f"power on will be refused: {mistakes}"] if mistakes else []
         if action != "on":
             warnings += [f"close: {e}" for e in rt.close_sessions_on(powered)]
         if action != "off" and not console_powered:

@@ -127,9 +127,11 @@ and `target.power(...)` in a bench suite switch it, with the target's lease like
 operation. Sessions on the `powers` resources are closed before the power goes; after it
 comes back the operation waits until they are present again, as `bench_status` checks them
 (at most `powers_timeout` seconds, default 20), and reports when each was (`back`). One that
-doesn't come back fails the operation. The result has the outlet's `state` when its switch can
-tell. Power switching is not gated as dangerous: cutting the power is a normal step on a bench,
-e.g. to check that an update survives it.
+doesn't come back fails the operation; one that never can, because its configuration is wrong
+(an unset variable, a folder as serial port), refuses `on` and `cycle` before anything is
+switched. The result has the outlet's `state` when its switch can tell. Power switching is not
+gated as dangerous: cutting the power is a normal step on a bench, e.g. to check that an update
+survives it.
 
 The `uhubctl` backend switches a port of a managed USB hub with
 [uhubctl](https://github.com/mvp/uhubctl), which has to be on `PATH`: `location` and `port`

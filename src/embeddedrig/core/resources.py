@@ -11,7 +11,7 @@ from typing import Any
 from embeddedrig.core.config.models import Resource
 from embeddedrig.core.errors import ConfigError, EmbeddedRigError, ResourceUnavailable
 from embeddedrig.core.factory.registry import Registry
-from embeddedrig.core.host import HostContext, serial_path_problem
+from embeddedrig.core.host import HostContext, serial_path_mistake, serial_path_problem
 
 OK, UNAVAILABLE, UNRESOLVED, UNKNOWN = "ok", "unavailable", "unresolved", "unknown"
 OFF = "off"  # powered on demand (decision 0007) and switched off: it is switched on when used
@@ -75,9 +75,9 @@ def probe_resource(
         return ResourceStatus(name, res.type, s, detail)
 
     params = res.params
-    unresolved = sorted({v for v in _strings(params) if "${" in v})
+    unresolved = _unresolved(res)
     if unresolved:
-        return status(UNRESOLVED, f"unset environment variable in {', '.join(unresolved)}")
+        return status(UNRESOLVED, unresolved)
     if res.power is not None and outlet is not None and outlet_state(res.power.switch, outlet, registry, ctx) is False:
         return status(OFF, f"its outlet {res.power.switch} is off; it is switched on when used")
 
@@ -111,6 +111,18 @@ def probe_resource(
         return status(UNAVAILABLE, reason) if reason else status(OK, f"backend '{res.backend}' available")
 
     return status(UNKNOWN, f"no check for resource type '{res.type}'")
+
+
+def config_mistake(res: Resource) -> str | None:
+    """Why the resource can never be present, as it is configured; ``None`` for one that may just
+    be away."""
+    path = res.params.get("path") if res.type == "serial_port" else None
+    return _unresolved(res) or (serial_path_mistake(str(path)) if path and "://" not in str(path) else None)
+
+
+def _unresolved(res: Resource) -> str | None:
+    found = sorted({v for v in _strings(res.params) if "${" in v})
+    return f"unset environment variable in {', '.join(found)}" if found else None
 
 
 def wait_until_present(

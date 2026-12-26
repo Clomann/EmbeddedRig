@@ -56,11 +56,15 @@ def find_serial_port(resource: dict[str, Any]) -> tuple[str | None, str | None]:
 
 
 def serial_path_problem(path: str) -> str | None:
-    """Why the device path can't be a serial port, ``None`` if it can: a directory is none, e.g.
-    a by-id folder whose variable for the port's name is empty."""
-    if not os.path.exists(path):
-        return f"{path} does not exist"
-    if os.path.isdir(path):
+    """Why the device path isn't a serial port now, ``None`` if it is."""
+    return serial_path_mistake(path) or (None if os.path.exists(path) else f"{path} does not exist")
+
+
+def serial_path_mistake(path: str) -> str | None:
+    """Why the path can never be a serial port, whatever is plugged in: it is a directory, e.g. a
+    by-id folder whose variable for the port's name is empty (the folder itself may be missing
+    while no port is there)."""
+    if path.endswith("/") or os.path.isdir(path):
         return f"{path} is a directory, not a serial port (is the variable for its name empty?)"
     return None
 
