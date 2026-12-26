@@ -13,9 +13,10 @@ Early (0.0.1, no release yet), and in use on one lab bench.
 
 - **Tried on a real board** (dual-core STM32H745 over ST-LINK and OpenOCD): flashing each core,
   reset, power cycles through a USB hub, the firmware's own update over HTTP, and debugging.
-- **Tested in simulation only:** probe-rs, the serial test API, CAN, smart plugs, and the logic
-  analyzer (against Saleae's simulated devices).
-- **Not there yet:** oscilloscopes, RTT console. See the milestones in [PLAN.md](PLAN.md).
+- **Tested in simulation only:** probe-rs, the serial test API, CAN, smart plugs, the RTT
+  console (against a model of OpenOCD's RTT), and the logic analyzer (against Saleae's simulated
+  devices).
+- **Not there yet:** oscilloscopes. See the milestones in [PLAN.md](PLAN.md).
 
 The profiles in this repo describe a simulated dummy device and firmware running in Renode, so
 everything below can be tried without hardware.
@@ -264,8 +265,21 @@ profile's `gdb` block (`core` picks one of several), else its build's `elf` arti
   and EXC_RETURN, and gives PC and LR's call site as function and source line when an ELF is
   known. On a live core, `debug_fault` (above) reads the same registers.
 
-A serial port's `path` may also be a URL such as `socket://host:port`: a simulator's UART or
-an RTT server.
+A serial port's `path` may also be a URL such as `socket://host:port`, as a simulator offers its
+UART.
+
+A board without a free UART can have its console on SEGGER RTT, through the OpenOCD that also
+flashes it (`openocd-rtt`; the firmware needs SEGGER's RTT code, the host nothing from SEGGER):
+
+```yaml
+capabilities:
+  console: { driver: openocd-rtt, resource: probe, target: stm32h7x.cpu0, channel: 0 }
+```
+
+It searches the RAM in the board profile's `memory` for RTT's control block and finds it again
+after a reset or a flash; `ram: { base: 0x24000000, size: 512K }` narrows the search. If OpenOCD runs on
+another host, its `bindto` must let the RTT port (`rtt_port`, default 9090) through. Tested
+against a model of OpenOCD's RTT only, not yet on a board.
 
 The simulator also serves the dummy device API: REST on `$DUMMY_DEVICE_HTTP_PORT` and a
 text-command test API on `$DUMMY_DEVICE_API_PTY`. Through MCP, `device_call` runs an

@@ -506,9 +506,9 @@ tests/
   on the dummy firmware `cbf2461`. Step 2 done: `debug_step` `976cf7f`; `debug_breakpoint` at
   addresses or symbols of the ELF, and `debug_wait` for the hit `7282a63`; on the firmware in
   Renode, a REST request stops at a breakpoint on its handler `39e1370`.
-  Open: the CAN sniffer through EmbeddedRig's debug tools (its profile has
-  them; the deploy, and a read-only check on both cores with the user's OK, are still to
-  come); RTT console through OpenOCD's RTT server.
+  On the CAN sniffer's board (2026-12-26), attach, status, registers, a memory read and detach
+  passed on both cores. RTT console through OpenOCD (`openocd-rtt`), tested against a model of
+  OpenOCD's RTT. Open: the RTT console on a board; RTT as a transport for device APIs.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
   `--yes` in the CLI) `cbb51a0`. Power switches (decision 0004 `7d0baf6`): a target's outlet is
