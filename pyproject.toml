@@ -69,6 +69,7 @@ text-commands = "embeddedrig.device.protocols.text_commands:TextCommandsProtocol
 
 [project.entry-points."embeddedrig.api_providers"]
 yaml = "embeddedrig.device.api.providers.yaml_provider:YamlApiProvider"
+openapi = "embeddedrig.device.api.providers.openapi_provider:OpenApiProvider"
 
 [project.entry-points."embeddedrig.updaters"]
 step-updater = "embeddedrig.device.updaters.step_updater:StepUpdater"

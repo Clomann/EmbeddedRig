@@ -295,6 +295,26 @@ executables that flash the simulator. It also acts as a running OpenOCD: its Tcl
 `$DUMMY_DEVICE_OPENOCD_PORT` (4556 by default) takes the commands the `openocd` backend sends
 to an OpenOCD service, such as one that owns the probe on a lab host.
 
+If the firmware has an OpenAPI 3 description of its REST API, its operations are imported instead
+of written by hand. The API profile names the document (YAML or JSON) and changes or adds what
+the document can't know:
+
+```yaml
+# profiles/apis/my-device.yaml
+api: my-device
+provider: openapi
+document: openapi/my-device.yaml     # relative to this file; not in apis/ itself
+operations:
+  startScan: { name: start_scan }    # rename
+  reboot: { kind: command }          # a GET that acts: not repeated when its answer is lost
+  get_version: { bindings: { test_api: { send: "version", parse: 'fw=(?P<firmware>\S+)' } } }
+```
+
+Path, query and header parameters and the fields of a JSON body become the operation's arguments,
+the response schema checks the answers. Operations that need more than JSON (a file upload as a
+form, plain text answers) are left out, and `target_list` says which. Tested on a description of
+the dummy device's API, not yet on a real firmware's.
+
 A Saleae logic analyzer (Logic 8, Logic Pro 8/16) is a bench resource with `backend: saleae`
 and needs `pip install -e '.[saleae]'` (part of `dev`). The backend talks to a Logic 2
 automation server: the Logic 2 app with automation enabled, or the headless

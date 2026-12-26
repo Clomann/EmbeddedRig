@@ -1,0 +1,52 @@
+# The dummy device's REST API as a firmware's generator would describe it (test_openapi.py).
+openapi: 3.0.3
+info: { title: Dummy device, version: "1" }
+servers: [{ url: "http://{host}/api", variables: { host: { default: dut.local } } }]
+paths:
+  /version:
+    get:
+      operationId: get_version
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { firmware: { type: string, example: 0.9.0 }, hw_rev: { type: integer } }
+                required: [firmware, hw_rev]
+  /status:
+    get:
+      responses:
+        "200": { $ref: "#/components/responses/Status" }
+  /mode:
+    put:
+      operationId: setMode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { mode: { $ref: "#/components/schemas/Mode" } }
+              required: [mode]
+      responses:
+        "200": { description: unchanged }
+        "204": { description: ok }
+        "400": { description: no such mode }
+components:
+  schemas:
+    Mode: { type: string, enum: [idle, measure, sleep] }
+  responses:
+    Status:
+      description: ok
+      content:
+        application/json; charset=utf-8:
+          schema:
+            type: object
+            properties:
+              mode: { $ref: "#/components/schemas/Mode" }
+              uptime_s: { type: integer }
+              temp_c: { type: integer }
+              hum_pct: { type: integer }
+            required: [mode, uptime_s, temp_c, hum_pct]

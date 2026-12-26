@@ -10,7 +10,7 @@ from embeddedrig.device.api.operations import ApiSpec
 
 class ApiProvider(ABC):
     def __init__(self, config: dict[str, Any] | None = None, ctx: Any = None) -> None:
-        self.config = config or {}
+        self.config = config or {}  # ``folder``: where the API profile is, for paths in it
         self.ctx = ctx
 
     @abstractmethod

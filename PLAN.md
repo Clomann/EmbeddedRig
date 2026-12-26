@@ -465,7 +465,8 @@ tests/
 - **M2** done: simulator REST API and test API `46b8ba1`, `device_call` over REST with schema
   checks plus `device_interfaces` and `http_request` `607a333`, serial `text-commands` with
   events, `device_events`, `iface_send`/`iface_receive` and the REST/serial A/B test `c86eff4`.
-  Open: OpenAPI import (waits for a real API description).
+  OpenAPI import (`provider: openapi`): an API profile names the document and adds or changes
+  operations; checked on a description of the dummy device's API. Open: a real device's document.
 - **M3** done: sniffer-shaped IAP endpoints in the simulator `b3fca48`, `step-updater` with
   `device_update` and `update_status` `c98765f`, upload progress from the device's count.
   The first real target, the CAN sniffer on a NUCLEO-H745ZI-Q, is profiled outside

@@ -84,10 +84,11 @@ def load_profiles(
 
     for path, data in _read_folder(root, "apis", env, ps):
         try:
-            spec = _load_api(registry, data, _rel(root, path))
+            spec = _load_api(registry, data, _rel(root, path), path.parent)
         except EmbeddedRigError as exc:
             ps.errors.append(str(exc))
             continue
+        ps.warnings += [f"{_rel(root, path)}: {warning}" for warning in spec.warnings]
         _store(ps, "apis", spec.name, spec, ps.apis, path)
 
     for name, target in ps.targets.items():
@@ -167,13 +168,13 @@ def _read_folder(root: Path, folder: str, env: Mapping[str, str], ps: ProfileSet
         yield path, data
 
 
-def _load_api(registry: Registry, data: dict[str, Any], source: str) -> ApiSpec:
+def _load_api(registry: Registry, data: dict[str, Any], source: str, folder: Path) -> ApiSpec:
     provider_name = data.get("provider", "yaml")
     impl = registry.get("api_providers", provider_name)
     if impl is None:
         installed = ", ".join(i.name for i in registry.all("api_providers")) or "none"
         raise ConfigError(f"{source}: API provider '{provider_name}' not installed (installed: {installed})")
-    return impl.cls({}, None).load(data, source)
+    return impl.cls({"folder": str(folder)}, None).load(data, source)
 
 
 def _store(ps: ProfileSet, folder: str, name: str, obj: BaseModel | ApiSpec, store: dict, path: Path) -> None:
