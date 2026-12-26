@@ -17,6 +17,10 @@ id_rsa*
 id_ed25519*
 .claude/settings.local.json
 
+# Local test scripts: for one board, and for trying CI's Renode job
+/tests/stm32h7-can-sniffer/
+/tests/renode-dummy/
+
 # Recordings and logs from a bench
 *.sal
 *.pcap
