@@ -5,3 +5,27 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
+.import_linter_cache/
+
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+.claude/settings.local.json
+
+# Recordings and logs from a bench
+*.sal
+*.pcap
+*.pcapng
+*.blf
+*.log
+journal.jsonl
+
+# Editors and macOS
+.DS_Store
+.vscode/
+.idea/
