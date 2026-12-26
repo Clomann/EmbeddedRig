@@ -79,6 +79,8 @@ class RequestTransport(Transport):
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
         progress: TransferProgress | None = None,
+        retry: bool = True,
     ) -> Response:
         """Send a request; ``progress`` follows the body as it goes out (when supported).
-        A connection that breaks after it was made raises ``ConnectionLost``."""
+        A connection that breaks after it was made raises ``ConnectionLost``; with ``retry=False``
+        the request isn't sent again then, as the device may have acted on it."""

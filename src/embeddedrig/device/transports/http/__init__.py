@@ -81,6 +81,7 @@ class HttpTransport(RequestTransport):
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
         progress: TransferProgress | None = None,
+        retry: bool = True,
     ) -> Response:
         url = self.base_url + path
         headers = {**self.headers, **(headers or {})}
@@ -114,7 +115,7 @@ class HttpTransport(RequestTransport):
             except (OSError, http.client.HTTPException) as exc:  # the request is out
                 error = ConnectionLost(f"no answer from the device at {self.base_url}: {exc}", sent=True, url=url)
                 cause = exc
-            if attempt + 1 == attempts:
+            if attempt + 1 == attempts or (not retry and isinstance(error, ConnectionLost)):
                 raise error from cause
             time.sleep(0.2)
         raise AssertionError("unreachable")

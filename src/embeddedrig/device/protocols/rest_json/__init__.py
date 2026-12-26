@@ -7,8 +7,10 @@ Binding keys (all strings may contain ``{arg}``)::
       result: $.firmware | { fw: $.firmware, hw: $.hw_rev } }
 
 A ``body`` that fills to bytes (e.g. ``"{image}"``) is sent as is, as
-``application/octet-stream``; any other body as JSON. Without ``ok_status`` any 2xx is success. Without ``result`` the whole JSON answer (or
-``None`` for an empty body) is the result.
+``application/octet-stream``; any other body as JSON. Without ``ok_status`` any 2xx is success.
+Without ``result`` the whole JSON answer (or ``None`` for an empty body) is the result. With
+``retry: false`` a GET isn't sent again when its answer is lost, for one that makes the device
+act; so it is for every ``command`` of the API and an update's ``activate``.
 """
 
 from __future__ import annotations
@@ -52,7 +54,10 @@ class RestJsonProtocol(DeviceProtocol):
             else:
                 body = json.dumps(value).encode()
                 headers.setdefault("Content-Type", "application/json")
-        resp = self.transport.request(method, path, body=body, headers=headers, timeout=timeout, progress=progress)
+        resp = self.transport.request(
+            method, path, body=body, headers=headers, timeout=timeout, progress=progress,
+            retry=bool(binding.get("retry", True)),
+        )
 
         ok = binding.get("ok_status")
         if not (resp.status in ok if ok else 200 <= resp.status < 300):

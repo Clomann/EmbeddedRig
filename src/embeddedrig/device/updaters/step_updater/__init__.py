@@ -50,6 +50,13 @@ the path of the device's uptime in the step's result, the step runs before ``act
 a lower uptime afterwards counts as the restart. So that a restart shows in whole seconds, it
 waits there (up to ``UPTIME_WAIT_S``) until the uptime is at least ``UPTIME_FLOOR``: a device
 just booted, or a simulator whose clock runs slow while it takes the upload, starts near 0.
+
+A device may restart before its answer to ``activate`` is out. With ``down_first``, an answer
+that is lost after the request went out doesn't fail the update: ``reconnect`` and ``check``
+decide. By the time the lost answer is given up the restart may be over already, so
+``down_first`` then waits no longer than ``RESTART_WAIT_S`` after the request for the device to
+go down. A short ``timeout`` of ``activate`` lets it see the restart, and finish sooner.
+
 ``check`` reads the version at path ``version`` before and after the update and compares it with
 the expected one.
 """
@@ -63,6 +70,7 @@ from typing import Any
 
 from embeddedrig.core.errors import (
     ConfigError,
+    ConnectionLost,
     DeviceError,
     EmbeddedRigError,
     InvalidArgument,
@@ -89,6 +97,7 @@ _MISSING = object()
 _DOWN = object()  # the device didn't answer
 UPTIME_FLOOR = 2  # the uptime a restart goes down from, at least
 UPTIME_WAIT_S = 10.0  # the longest wait for it before activate
+RESTART_WAIT_S = 10.0  # after activate without an answer: the longest wait for the device to go down
 
 
 class _PhaseFailed(Exception):
@@ -116,6 +125,8 @@ class StepUpdater(Updater):
         expected = image.version or self.image_version(data)
         args = {"image": data, "size": image.size, "crc32": image.crc32, "version": expected, "name": image.path.name}
         durations: dict[str, float] = {}
+        restarted = True
+        unanswered: float | None = None  # when activate was sent, if its answer was lost
         old = new = uptime = None
         phase = PHASES[0]
         reconnect = self.phases.get("reconnect") or {}
@@ -133,20 +144,27 @@ class StepUpdater(Updater):
                 if phase == restart_after and reconnect.get("uptime"):
                     uptime = self._uptime_before_restart(device, reconnect, args)
                 if phase == "reconnect":
-                    self._reconnect(device, step, args, uptime)
+                    restarted = self._reconnect(device, step, args, uptime, unanswered)
                 elif phase == "check":
                     new = self._version(device, step, args)
                     if expected is not None and new != expected:
                         raise _PhaseFailed(f"the device runs {new}, expected {expected}")
                 elif "until" in step:
                     self._poll(device, phase, step, args, progress)
+                elif phase == "activate" and reconnect.get("down_first"):
+                    if not self._activate(device, step, args, progress):
+                        unanswered = started
                 else:
-                    self._once(device, phase, step, args, progress)
+                    self._expect(phase, step, self._once(device, phase, step, args, progress), args)
                 durations[phase] = round(time.monotonic() - started, 3)
                 _report(progress, phase, 1.0, f"{phase} done")
         except (_PhaseFailed, EmbeddedRigError) as err:
-            return UpdateReport(False, old, new, durations, phase, str(err), expected)
-        return UpdateReport(True, old, new, durations, expected_version=expected)
+            detail = f"{err} (activate got no answer)" if unanswered is not None else str(err)
+            return UpdateReport(False, old, new, durations, phase, detail, expected)
+        warnings = []
+        if not restarted and (new is None or new == old):  # another version proves the restart
+            warnings.append("activate got no answer, and nothing shows that the device restarted")
+        return UpdateReport(True, old, new, durations, expected_version=expected, warnings=warnings)
 
     def image_version(self, data: bytes) -> str | None:
         match = self._version_pattern.search(data) if self._version_pattern else None
@@ -183,7 +201,7 @@ class StepUpdater(Updater):
         step: dict[str, Any],
         args: dict[str, Any],
         progress: ProgressCallback | None,
-    ) -> None:
+    ) -> Any:
         percent = 0
 
         def sent(done: int, total: int) -> None:
@@ -201,19 +219,38 @@ class StepUpdater(Updater):
             watcher.start()
         timeout = step.get("timeout")
         try:
-            result = self._call(
+            return self._call(
                 device, step, args, float(timeout) if timeout is not None else None, None if watcher else sent
             )
         except UnreadableAnswer:
             if _NEEDS_ANSWER & set(step):
                 raise
-            result = None  # the device did it; what it says doesn't matter
+            return None  # the device did it; what it says doesn't matter
         finally:
             stop.set()
             if watcher is not None:
                 watcher.join()
+
+    @staticmethod
+    def _expect(phase: str, step: dict[str, Any], result: Any, args: dict[str, Any]) -> None:
         if "expect" in step and not _holds(result, step["expect"], args):
             raise _PhaseFailed(f"{phase} refused{_reason(result, step)}")
+
+    def _activate(
+        self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any], progress: ProgressCallback | None
+    ) -> bool:
+        """Run the step after which the device restarts; whether its answer came. Sent once only:
+        after the restart, a second request would be refused."""
+        try:
+            result = self._once(device, "activate", {"retry": False, **step}, args, progress)
+        except ConnectionLost as err:
+            if not err.sent:
+                raise
+            return False
+        if result is None and "expect" in step:
+            return False  # the connection closed before the body
+        self._expect("activate", step, result, args)
+        return True
 
     def _poll(
         self,
@@ -261,15 +298,24 @@ class StepUpdater(Updater):
                 _report(progress, phase, fraction, f"{phase} {int(done) // 1024}/{int(total) // 1024} KiB received")
 
     def _reconnect(
-        self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any], uptime: float | None
-    ) -> None:
+        self,
+        device: DeviceAccess,
+        step: dict[str, Any],
+        args: dict[str, Any],
+        uptime: float | None,
+        unanswered: float | None,
+    ) -> bool:
+        """Wait until the device is back; ``False`` if ``down_first`` saw no restart, which only
+        a lost answer to ``activate`` (sent at ``unanswered``) excuses."""
         timeout, interval = float(step.get("timeout", 60)), float(step.get("interval", 0.5))
         deadline = time.monotonic() + timeout
         if step.get("down_first"):
             while (result := self._answer(device, step, args)) is not _DOWN:
                 now = _number(_value(result, str(step["uptime"]))) if uptime is not None else None
                 if now is not None and now < uptime:
-                    return  # it restarted between two polls and answers again
+                    return True  # it restarted between two polls and answers again
+                if unanswered is not None and time.monotonic() - unanswered >= RESTART_WAIT_S:
+                    return False
                 if time.monotonic() >= deadline:
                     raise _PhaseFailed(f"the device did not restart within {timeout:g} s")
                 time.sleep(interval)
@@ -277,6 +323,7 @@ class StepUpdater(Updater):
             if time.monotonic() >= deadline:
                 raise _PhaseFailed(f"the device did not come back within {timeout:g} s")
             time.sleep(interval)
+        return True
 
     def _answer(self, device: DeviceAccess, step: dict[str, Any], args: dict[str, Any]) -> Any:
         try:

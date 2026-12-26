@@ -38,6 +38,7 @@ class UpdateReport:
     failed_phase: str | None = None
     detail: str = ""
     expected_version: str | None = None  # given, or read from the image; None: not checked
+    warnings: list[str] = field(default_factory=list)
 
 
 class DeviceAccess(ABC):

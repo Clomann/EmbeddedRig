@@ -123,6 +123,7 @@ class MockRequestTransport(RequestTransport):
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
         progress: TransferProgress | None = None,
+        retry: bool = True,
     ) -> Response:
         self.requests.append((method, path, body))
         handler = self.routes.get((method.upper(), path))

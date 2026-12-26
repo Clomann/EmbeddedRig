@@ -9,6 +9,7 @@ import json
 import socket
 import struct
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -16,6 +17,7 @@ import yaml
 from helpers import REPO_PROFILES
 
 from embeddedrig.core.lab import Lab
+from embeddedrig.device.updaters import step_updater
 from embeddedrig.simulators.dummy_device.image import build_image
 
 TARGET = "odd-device"
@@ -28,6 +30,10 @@ class Board(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.version = "1.0.0"
         self.accepts = True  # False: it refuses the image and closes the connection mid-upload
+        self.applies = True  # False: it refuses to install the image
+        self.down_s = 0.0  # how long it is down after ``apply``
+        self.up_at = 0.0
+        self.leaves = False  # True: it stops listening once the image is verified
         self.requests: list[str] = []
         self.status = {"upload_state": "idle", "error_reason": "none", "apply_ready": False}
         threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
@@ -57,16 +63,36 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         board = self.server
         board.requests.append(f"GET {self.path}")
+        if (left := board.up_at - time.monotonic()) > 0:
+            time.sleep(left)  # down: no answer
+            return
         if self.path == "/api/version":
             self._answer(200, f'{{"firmware": "{board.version}", "hw_rev": 1}}')
         elif self.path == "/iap/prepare":
             self._answer(200, '{"ok": true}')
+        elif self.path == "/iap/apply":
+            self._apply()
         elif self.path == "/iap/status":
+            if board.leaves:
+                board.close()
             self._answer(200, json.dumps(board.status))
         elif self.path == "/index.html":
             self._answer(200, "<html>Uploaded</html>")
         else:
             self._answer(404)
+
+    def _apply(self) -> None:
+        board = self.server
+        if not board.applies or not board.status["apply_ready"]:
+            reason = "image_not_verified" if board.applies else "logger_running"
+            self._answer(200, json.dumps({"ok": False, "reason": reason}))
+            return
+        self.send_response(200)
+        self.end_headers()  # the header is out, then the board resets: no body, and nobody hangs up
+        board.version = "2.0.0"
+        board.status.update(upload_state="idle", apply_ready=False)
+        board.up_at = time.monotonic() + board.down_s
+        time.sleep(3)
 
     def do_POST(self) -> None:
         board = self.server
@@ -123,6 +149,8 @@ def make_lab(board, tmp_path):
             "boards": {"board": "dummy-board"},
             "apis": yaml.safe_load((REPO_PROFILES / "apis" / "dummy-device.yaml").read_text()),
         }
+        docs["apis"]["operations"]["apply"] = {
+            "kind": "command", "bindings": {"rest": {"method": "GET", "path": "/iap/apply"}}}
         for folder, doc in docs.items():
             (root / folder / "odd.yaml").write_text(yaml.safe_dump(doc))
         labs.append(Lab(root, env={}, state_dir=tmp_path / "state", holder=f"test-{len(labs)}"))
@@ -163,3 +191,33 @@ def test_an_upload_answered_with_a_redirect_to_a_page(board, image, make_lab):
         result = lab.device_update(TARGET, image)
         assert result.error["details"]["failed_phase"] == "upload" and reason in result.summary, result.summary
         assert lab.release(TARGET).ok
+
+
+@pytest.mark.parametrize("activate", [{"timeout": 0.5}, {"op": "apply"}], ids=["request", "operation"])
+@pytest.mark.parametrize(("down_s", "before"), [(1.8, "1.0.0"), (0.2, "1.0.0"), (0.2, "2.0.0")])
+def test_a_restart_before_the_answer_to_activate(board, image, make_lab, monkeypatch, activate, down_s, before):
+    """The board resets once the header of its answer is out. The update goes on: it sees the
+    board down, or, back before the answer was given up, gives it a while to go down. The request
+    isn't repeated, which the restarted board would refuse. Only a new version proves a restart
+    nobody saw."""
+    monkeypatch.setattr(step_updater, "RESTART_WAIT_S", 1.2)
+    board.down_s, board.version = down_s, before
+    result = make_lab({"activate": activate}).device_update(TARGET, image, "2.0.0")
+    assert result.ok, result.summary
+    assert (result.data["old_version"], result.data["new_version"]) == (before, "2.0.0")
+    assert board.requests.count("GET /iap/apply") == 1
+    unproven = "activate got no answer, and nothing shows that the device restarted"
+    assert (unproven in result.warnings) is (before == "2.0.0"), result.warnings
+
+
+def test_activate_that_did_not_restart_the_device(board, image, make_lab):
+    """A refusal still fails, and so does a request that never reached the device."""
+    board.applies = False
+    lab = make_lab()
+    refused = lab.device_update(TARGET, image)
+    assert refused.error["details"]["reason"] == "activate refused: logger_running", refused.summary
+
+    board.applies = board.leaves = True
+    gone = lab.device_update(TARGET, image)
+    assert gone.error["details"]["failed_phase"] == "activate", gone.summary
+    assert "device not reachable" in gone.summary

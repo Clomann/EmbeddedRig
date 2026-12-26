@@ -1078,6 +1078,8 @@ class Lab:
             raise InvalidArgument(f"'{op}' is an {operation.kind.value} operation; use device_events for events")
         args = validate_args(operation.args_schema(), args or {}, op)
         iface, binding = resolve_binding(operation, via, rt.target.profile.default_interface)
+        if operation.kind is OperationKind.COMMAND:
+            binding = {"retry": False, **binding}  # a command whose answer is lost may have run
         raw = self._interface(rt, iface).protocol.call(binding, args, timeout)
         return iface, check_result(operation.result, raw, op)
 
@@ -1121,6 +1123,7 @@ class Lab:
                 reason=report.detail,
                 **data,
             )
+        warnings += report.warnings
         if report.expected_version is None:
             warnings.append("no version given or found in the image, so the new version was not compared")
         elif report.old_version == report.expected_version:
