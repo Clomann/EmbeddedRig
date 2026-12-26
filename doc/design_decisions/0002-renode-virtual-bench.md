@@ -235,7 +235,7 @@ keeps the image and its trailer until the copy is done, and only then are they e
   all of them, and a machine paused on its own (`machine Pause`) holds the others' virtual time
   as well. In a Renode shared by several targets, a power cut on one stops them all until it is
   on again, and a flash or reset of another target (`start`) runs a machine that is off.
-  Settled in stage 3 (`80a5fd4`, below): power off halts the machine's CPUs instead.
+  Settled in stage 3 (`ec16c45`, below): power off halts the machine's CPUs instead.
 - Renode's STM32F4 flash controller gives sector 4 16 KB and sector 5 64 KB (the chip has 64 and
   128 KB). A write stores the value as written, where the chip can only clear bits, and flash
   never written reads 0, not the erased 0xFF. So MCUboot's erase of slot 0's first sector leaves
@@ -268,7 +268,7 @@ and the reconnect comes in steps of the REST timeout (3 s). A scenario without a
 uploads that fail verify. On Linux, connects to the monitor in quick succession took 1 s at
 times (up to 6 of 20: a retransmitted SYN while Renode still frees the last client's slot), and
 the backend opens one per operation and per availability check (one connection since
-`3dc6abe`, below). Docker Desktop's port forward
+`a6d49d3`, below). Docker Desktop's port forward
 hides that on the Mac. An idle Renode kept one core 70–85 % busy (Mac).
 
 Run unchanged, with `dummy-device` swapped for the firmware and a fresh flash before each test,
@@ -289,31 +289,31 @@ passed in all 36 runs (23 on the Mac, 13 on Linux). Seen on the way:
   which only MCUboot checks. MCUboot rejects the image and boots the old one faster than the
   reconnect polls, so `down_first` never sees the device go down and the update fails after
   120 s. The example bench suite and `test_update.py` flip that byte. It fails fast since
-  `90095f6` (below).
+  `e630a83` (below).
 - The first REST request on a newly created machine timed out once (3 s, no retries).
 - On the firmware a serial reply can arrive in pieces; a test that reads it with one
   `iface_receive` gets the first bytes only.
 
 **Stage 3 gaps closed (2026-12-25).** On the Linux bench as above, Renode in the bench's image.
 
-- **One monitor connection** (`3dc6abe`). Renode's monitor serves one client at a time: a second
+- **One monitor connection** (`a6d49d3`). Renode's monitor serves one client at a time: a second
   one connects but gets its prompt only once the first has gone. The backend keeps one
   connection per Renode for all sessions of its process, the availability checks included, and
   closes it after 2 s without an operation, so other clients get their turn, or when the last
   backend on it closes. `target_describe` took 1.02 s in each of 20 runs, now 2 ms; a describe
   and a reset 1.28 s, now 0.14 s; a power cycle 0.30 s, now 0.13–0.20 s. The two Renode test
   files took 89 s before and after: their time goes into updates and boots.
-- **`matches` and `erase`** (`672d876`). Reading flash back through the monitor is slow (64 KB
+- **`matches` and `erase`** (`cfd6058`). Reading flash back through the monitor is slow (64 KB
   in 15 s), so `matches` hashes the image's segments in Renode's own Python (192 KB in 0.02 s):
   `ensure_image` skips a flash the machine holds and redoes one whose flash changed. `erase`
   writes 0xFF over the board's flash and leaves the CPUs halted.
-- **A restart quicker than the poll** (`90095f6`, `e1fcf5f`). The reconnect reads the device's
+- **A restart quicker than the poll** (`e630a83`, `41adc0f`). The reconnect reads the device's
   uptime (`get_status`, `$.uptime_s`) before `activate` and counts a lower one afterwards as the
   restart. Right after a boot the uptime read 0 at `activate`, as Renode's clock runs slow while
   it takes the upload, so the updater first waits until it reads 2. The flipped last byte now
   ends the update in 9–18 s (3 of 3), not after 120 s. The pinned release updates to its own
   version, so its check passes all the same; the update says so in a warning.
-- **One machine's power** (`80a5fd4`). In Renode 1.16.1 `machine Pause` on one machine holds
+- **One machine's power** (`ec16c45`). In Renode 1.16.1 `machine Pause` on one machine holds
   the others' virtual time as well; halting its CPUs (`IsHalted`) doesn't. So power off halts
   the machine's CPUs, and flash, erase and reset pause and restart only their own machine.
   Renode's reset keeps the CPUs halted, and `machine Start` runs nothing in an emulation that was
@@ -323,7 +323,7 @@ passed in all 36 runs (23 on the Mac, 13 on Linux). Seen on the way:
   `test_firmware_and_shell_module_share_one_renode` cuts the shell's power while the firmware
   answers REST and resets. The Renode tests (now 9) took 126–128 s, 115–129 s on the commit
   before, the power cuts during the update included.
-- **The first REST request** (`ebd40d9`, `b573d20`). On about 1 of 12 fresh machines the
+- **The first REST request** (`3d3859b`, `8c04165`). On about 1 of 12 fresh machines the
   update's first request timed out (reported as `prepare`). The firmware prints its banner when
   it tells Zephyr's HTTP server to start, not once the server listens, and the REST interface
   has no retries on purpose, as one after the 3 s timeout could miss a restart. `device_wait`

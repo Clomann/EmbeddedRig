@@ -456,128 +456,128 @@ tests/
 
 ### Status
 
-- **M0** done: `15c045d`..`770447a`.
-- **M1** done: simulator console and probe port `e4995f9`, dummy backend on the simulator
-  `edac219`, `command` build `72500cf`, serial console `e8b9c5f`, leases `df837ef`,
-  build/flash/reset/console tools `b9dbb86`, `ensure_state` `ae2626e`, fake probe tools
-  `8429b04` `e5e84d1`, probe-rs and OpenOCD backends `dea152a`. Follow-ups: CLI target commands
-  `9b7cdd4`, MCP progress `70f3cc6`, idle lease release `9a39093`.
-- **M2** done: simulator REST API and test API `cffe03c`, `device_call` over REST with schema
-  checks plus `device_interfaces` and `http_request` `3747a1f`, serial `text-commands` with
-  events, `device_events`, `iface_send`/`iface_receive` and the REST/serial A/B test `2a01706`.
+- **M0** done: `15c045d`..`b9453ec`.
+- **M1** done: simulator console and probe port `4ea6b1c`, dummy backend on the simulator
+  `d3f1afe`, `command` build `cad6a65`, serial console `6176124`, leases `109a396`,
+  build/flash/reset/console tools `76af591`, `ensure_state` `7600250`, fake probe tools
+  `7aabc75` `ef8360e`, probe-rs and OpenOCD backends `eb113fc`. Follow-ups: CLI target commands
+  `8b8adfa`, MCP progress `3a6eefc`, idle lease release `c672225`.
+- **M2** done: simulator REST API and test API `46b8ba1`, `device_call` over REST with schema
+  checks plus `device_interfaces` and `http_request` `607a333`, serial `text-commands` with
+  events, `device_events`, `iface_send`/`iface_receive` and the REST/serial A/B test `c86eff4`.
   Open: OpenAPI import (waits for a real API description).
-- **M3** done: sniffer-shaped IAP endpoints in the simulator `71470f4`, `step-updater` with
-  `device_update` and `update_status` `ddcfa63`, upload progress from the device's count.
+- **M3** done: sniffer-shaped IAP endpoints in the simulator `b3fca48`, `step-updater` with
+  `device_update` and `update_status` `c98765f`, upload progress from the device's count.
   The first real target, the CAN sniffer on a NUCLEO-H745ZI-Q, is profiled outside
   this repo, next to its bench. Tried on the board (2026-12-26): each core flashed at its own
   address, a reset, a power cycle and the encrypted update over REST, each waiting until the
   device answers; the wrong update image is refused before the upload.
-- **M4** in progress: `signal_capture` over the wiring map `8ef919a`, simulator PWM output
-  that follows the device mode `4f4b90a`, Saleae backend (Logic 2 automation API, headless
-  server) with the dummy/Saleae A/B test `d5ff5d2`. `signal_measure` on fresh and recorded
-  captures `f54ec49`; `signal_decode` with decoders in the core (decision 0005) for UART and SPI
-  `b8bc83d`, I2C `a72fe42`, CAN `d2d183c`. Open: SCPI scope, `scope_screenshot`, analog
+- **M4** in progress: `signal_capture` over the wiring map `e4dba2e`, simulator PWM output
+  that follows the device mode `3e7f6ba`, Saleae backend (Logic 2 automation API, headless
+  server) with the dummy/Saleae A/B test `a33af74`. `signal_measure` on fresh and recorded
+  captures `39a712f`; `signal_decode` with decoders in the core (decision 0005) for UART and SPI
+  `7946485`, I2C `1e6ede6`, CAN `dbd03a9`. Open: SCPI scope, `scope_screenshot`, analog
   quantities in `signal_measure` (from the scope), decoding real traffic on the bench (needs its
   wiring in the target profile).
 - **M5** done: pytest plugin with the `target` fixture and an example bench suite for the
-  dummy device `1aa53cb`, `test_run` (MCP) and `embeddedrig test` (CLI) on a target profile's
-  `tests` suites `7195a3e`; updates check the version the image names (`image_version`)
-  `f7c0d4b`. The CAN sniffer's bench suite lives in its firmware repo (`tests/bench`); it ran
+  dummy device `c7149bb`, `test_run` (MCP) and `embeddedrig test` (CLI) on a target profile's
+  `tests` suites `89f6b97`; updates check the version the image names (`image_version`)
+  `8c961d6`. The CAN sniffer's bench suite lives in its firmware repo (`tests/bench`); it ran
   against a fake of its API, not yet on hardware. `journal_export` (MCP) and `embeddedrig
-  journal-export` (CLI) turn the journaled operations into a pytest replay `710d079`. A test
-  that takes the `via` fixture runs once per device interface `3bb9a47`. M5 is done.
+  journal-export` (CLI) turn the journaled operations into a pytest replay `de3b8b2`. A test
+  that takes the `via` fixture runs once per device interface `77ce83b`. M5 is done.
 - **M6** started: `embeddedrig hold` keeps a target's lease while another tool runs, e.g. a
-  debugger's MCP server (decision 0003) `cd90ec7`; `target_describe` reports the GDB server's
+  debugger's MCP server (decision 0003) `b0eebb1`; `target_describe` reports the GDB server's
   address and the ELF from the profile's `gdb` block (Renode's GDB server for the shell
-  target) `ed46ff0`, one server per core for a target with several `b7500e5`. The debugger
+  target) `835bc9c`, one server per core for a target with several `d2c607d`. The debugger
   is embedded-debugger-mcp with a plain-GDB backend of ours, in the user's fork, a submodule
-  in `third_party/` `483955b`; the bench host's image includes it. Checked on
+  in `third_party/` `0f064f2`; the bench host's image includes it. Checked on
   Renode, QEMU and both cores of the real board
   (decision 0003); upstream PRs drafted. ELF tools that need no target, through pyelftools
   (extra `elf`), checked against binutils on the dummy firmware's release: `elf_symbolize`
-  `3e5b5a4`, `elf_size_report` per memory region `c6427f2`, `fault_decode` for Cortex-M dumps
-  (Zephyr's, register lines), which takes a HardFault from a log to a source line `51ad57d`.
+  `e044b10`, `elf_size_report` per memory region `b20d737`, `fault_decode` for Cortex-M dumps
+  (Zephyr's, register lines), which takes a HardFault from a log to a source line `b81277d`.
   Decision 0006, step 1 done: embedded-debugger-mcp is the backend of the debug capability.
-  The session-based `Debugger` `ad8c6e2`; the backend (the binary as a child MCP server per
+  The session-based `Debugger` `3aa2bd1`; the backend (the binary as a child MCP server per
   session, its tools and result texts in one place, a fake for tests), debug sessions under
   the lease that refuse flash, reset and power, `debug_call` for its other tools, the mode
-  switch and the MCP tools `503df61`; `target.debug()` and the journal export `b0ec1cc`;
-  `embeddedrig debug` and `debug-mode` `173b683`; the Renode targets, checked with the real binary
-  on the dummy firmware `3249bb5`. Step 2 done: `debug_step` `56741d9`; `debug_breakpoint` at
-  addresses or symbols of the ELF, and `debug_wait` for the hit `2306938`; on the firmware in
-  Renode, a REST request stops at a breakpoint on its handler `b535371`.
+  switch and the MCP tools `824e0a7`; `target.debug()` and the journal export `67514c8`;
+  `embeddedrig debug` and `debug-mode` `550fd51`; the Renode targets, checked with the real binary
+  on the dummy firmware `cbf2461`. Step 2 done: `debug_step` `976cf7f`; `debug_breakpoint` at
+  addresses or symbols of the ELF, and `debug_wait` for the hit `7282a63`; on the firmware in
+  Renode, a REST request stops at a breakpoint on its handler `39e1370`.
   Open: the CAN sniffer through EmbeddedRig's debug tools (its profile has
   them; the deploy, and a read-only check on both cores with the user's OK, are still to
   come); RTT console through OpenOCD's RTT server.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
-  `--yes` in the CLI) `d3c8df7`. Power switches (decision 0004 `3e89258`): a target's outlet is
+  `--yes` in the CLI) `cbb51a0`. Power switches (decision 0004 `7d0baf6`): a target's outlet is
   a bench resource (`power_switch`) with its own lease, switched by `power` (MCP), `embeddedrig
-  power` (CLI) and `target.power` `c5e9902` `74a4fa4`; what loses power with it (`powers`, e.g.
+  power` (CLI) and `target.power` `2d26023` `c3aac53`; what loses power with it (`powers`, e.g.
   a probe and a USB-UART on one cable) is closed before the cut and waited for after it
-  `7681b81`. Backends: `command`, `uhubctl` for a managed USB hub's port (tested against a fake
-  uhubctl) `6911995`, `renode` (pauses; boots with the RAM cleared) `24cef1b`. A real hub: a free
+  `5906ac8`. Backends: `command`, `uhubctl` for a managed USB hub's port (tested against a fake
+  uhubctl) `0634848`, `renode` (pauses; boots with the RAM cleared) `03314a6`. A real hub: a free
   port switched by `embeddedrig power` (uhubctl in a container on the Linux bench); the CAN
   sniffer's cut on the ST-LINK's port, which supplies the board, boots it afresh, but the kernel
   powers the port back on within 1.5 s (decision 0004). Instruments powered on demand (decision
   0007): an instrument with `power` is switched on at its outlet when a target uses it, and off
-  after `idle_off` or when the lease ends `ff2788d`; bench status tells an instrument that is
+  after `idle_off` or when the lease ends `03a2b4b`; bench status tells an instrument that is
   off from one that is missing, and whether the Saleae itself is connected, not only Logic 2
-  `6177621`. A longer cut on the real hub: uhubctl runs on the host with sysfs,
-  reached through the outlet's `exe` `46178d3`
-  `5f86ff6`; tried for 8.6 and 21 s. During a cut OpenOCD still answers, so bench status asks it
-  to poll the target `2825136`. Open: a target that captures
+  `8f4c2b7`. A longer cut on the real hub: uhubctl runs on the host with sysfs,
+  reached through the outlet's `exe` `a74d366`
+  `9523f29`; tried for 8.6 and 21 s. During a cut OpenOCD still answers, so bench status asks it
+  to poll the target `8ed947e`. Open: a target that captures
   with the Saleae (after its rewiring); smart plugs.
 - **M8** stage 1 done: serial ports and the serial transport open URLs such as
-  `socket://host:port` `4bf396a` (checked in `bench_status` `8056a82`); `renode` backend (flash,
+  `socket://host:port` `35a371f` (checked in `bench_status` `3300b56`); `renode` backend (flash,
   reset over Renode's monitor) with the `zephyr-shell-renode` target and the `renode` test marker
-  `43129d6`. Checked against Renode 1.16.1 on the lab server: 14 s from a fresh Renode, 2.4 s
-  once its machine exists. The first flash on a fresh Renode keeps its boot output `86e799d`.
+  `18dffee`. Checked against Renode 1.16.1 on the lab server: 14 s from a fresh Renode, 2.4 s
+  once its machine exists. The first flash on a fresh Renode keeps its boot output `cbab76e`.
   On the bench Renode runs as a service, with simulated Ethernet through a TAP device and
-  port forwards (spike in decision 0002 `825968b`).
+  port forwards (spike in decision 0002 `46771dc`).
 - **M8** stage 2 in progress: the dummy firmware has its own repo
   (EmbeddedMCP-Renode-Dummy-Firmware) and reaches EmbeddedRig as pinned releases. Step 1, the
   UARTs: target `dummy-firmware-renode` (machine from the profile's setup alone) and the A/B
-  test against the Python simulator, `test_dummy_firmware.py` `49cc0f3`, on a local build
+  test against the Python simulator, `test_dummy_firmware.py` `05c817b`, on a local build
   until the first release. Step 2, REST over Ethernet: interface `rest` through Renode's TAP
-  and a port forward, A/B test over REST too `6c83d81`. The A/B test runs on the pinned release
-  `0c14157`, and the profile builds the machine from the same release's Renode script (v0.1.1)
-  `3a690c1`. Step 3, the update with MCUboot: the `renode` backend also flashes HEX images
+  and a port forward, A/B test over REST too `4dc7089`. The A/B test runs on the pinned release
+  `d0ae504`, and the profile builds the machine from the same release's Renode script (v0.1.1)
+  `98e4e46`. Step 3, the update with MCUboot: the `renode` backend also flashes HEX images
   (MCUboot and the application), kept across resets like a real flash; the target updates over
   REST like the simulator, and `test_dummy_firmware.py` runs the update scenario on both targets
   (a corrupted image, a refusal while measuring, A to B, B after a reset). The tests run on the
   pinned release v0.3.0 (HEX image, Renode script and signed image); its update keeps the
   version, and `DUMMY_FIRMWARE_UPDATE` names another build's image for A to B. Power cuts
-  during the update (decision 0002 `2f30b4c`): cut during the upload, the old version boots with
-  a clean update state `92daae5`; cut while MCUboot copies, the next boot copies again and the
-  new version comes up `8093d40`. Stage 3 gate measured on the Mac and the Linux bench (decision
-  0002 `09d363b`): boots, resets and REST calls are fast enough (under 1 s, 10–34 ms), updates are
+  during the update (decision 0002 `1f412c8`): cut during the upload, the old version boots with
+  a clean update state `771b139`; cut while MCUboot copies, the next boot copies again and the
+  new version comes up `bde1aa8`. Stage 3 gate measured on the Mac and the Linux bench (decision
+  0002 `2d1883d`): boots, resets and REST calls are fast enough (under 1 s, 10–34 ms), updates are
   not (7–15 s against 0.5 s); moving every scenario would take the suite from about 2 to 4–9
   minutes. Since then (decision 0002): one monitor connection per Renode, a describe in 2 ms
-  instead of 1 s on Linux `3dc6abe`; `matches` and `erase` in the `renode` backend `672d876`; the
+  instead of 1 s on Linux `a6d49d3`; `matches` and `erase` in the `renode` backend `cfd6058`; the
   updater sees a restart quicker than its poll, so an image MCUboot rejects fails in seconds, not
-  120 s `90095f6`, with a warning when an update can't be told from a rejected image `e1fcf5f`; a
-  power cut on one target in a shared Renode leaves the others running `80a5fd4`; the first REST
-  request waits until the firmware's HTTP server answers `b573d20`, through `device_wait`
-  `ebd40d9`. The decision is open; before it: a B release. On the way: the simulator stops 1.5 s
-  faster per test `0902b34`, a lease read in `describe_target` that lost the race against an idle
-  release on Linux `497987e`.
-- **M9** in progress (results in decision 0008). Step 0: a killed lease holder `4aacffd`, fast gate and
-  smoke test for real boards `37f6f5e` (run on the simulator and in Renode, not on a real board yet).
-  Step 1: the console on labgrid's serial driver `f6bf362`. Step 2: smart plugs and network power
-  strips through labgrid `3adb4b7`; no real plug tried. Step 5: CAN as our own backend on python-can
-  `d1aedd7` (decision 0011); no real adapter tried. Open: whether steps 3 and 4 (OpenOCD and Saleae as
+  120 s `e630a83`, with a warning when an update can't be told from a rejected image `41adc0f`; a
+  power cut on one target in a shared Renode leaves the others running `ec16c45`; the first REST
+  request waits until the firmware's HTTP server answers `8c04165`, through `device_wait`
+  `3d3859b`. The decision is open; before it: a B release. On the way: the simulator stops 1.5 s
+  faster per test `73b3eec`, a lease read in `describe_target` that lost the race against an idle
+  release on Linux `90d1d1f`.
+- **M9** in progress (results in decision 0008). Step 0: a killed lease holder `25460c6`, fast gate and
+  smoke test for real boards `c1ae46b` (run on the simulator and in Renode, not on a real board yet).
+  Step 1: the console on labgrid's serial driver `72e37d9`. Step 2: smart plugs and network power
+  strips through labgrid `b92f218`; no real plug tried. Step 5: CAN as our own backend on python-can
+  `170a19d` (decision 0011); no real adapter tried. Open: whether steps 3 and 4 (OpenOCD and Saleae as
   labgrid drivers) are worth it; the recommendation is only if labgrid wants them.
-- Beyond the milestones: shared operation journal `946bfc9` (export in M5),
-  observation resources for profiles, leases, journal and console `08b5a08`, `serve` on a
-  chosen HTTP host and port `aa09f49`, control panel `embeddedrig-panel` `c96b992`.
+- Beyond the milestones: shared operation journal `27c196b` (export in M5),
+  observation resources for profiles, leases, journal and console `762b97d`, `serve` on a
+  chosen HTTP host and port `c734952`, control panel `embeddedrig-panel` `bcc9a89`.
 - From tests on a real dual-core STM32H7 board. Updates over REST: a broken connection isn't an
-  unreachable device `cf1338a`, an upload answered with a web page `3536103`, a restart before the
-  answer to `activate` `89a3f99`, the device's reason for a failure `df6f3a7`, the image's size
-  `b01cb44`. Flashing: OpenOCD's missing flash bank `b136442`, the target runs afterwards `c6805a5`,
-  an image per core `d23d4a2`, a rejected debugger no longer blocks the probe `ac0a13d`. Waiting for
-  the device without a console `15f78ef`, no power on that can't be confirmed `605ba6b`, bench
-  status of a target `0c1ed9d`. Open: the same on the board, once deployed.
+  unreachable device `318ee24`, an upload answered with a web page `548fb5b`, a restart before the
+  answer to `activate` `aebec7d`, the device's reason for a failure `32dcc4e`, the image's size
+  `d09c86f`. Flashing: OpenOCD's missing flash bank `13b73c1`, the target runs afterwards `e2223ec`,
+  an image per core `47325d2`, a rejected debugger no longer blocks the probe `32d5755`. Waiting for
+  the device without a console `6c85ad5`, no power on that can't be confirmed `9f0625f`, bench
+  status of a target `6afe871`. Open: the same on the board, once deployed.
 
 The order of M2–M6 is open; it follows what you need first. A real target can be added after any
 milestone: write its profiles (bench resources, board, API bindings, `step-updater` phases) and

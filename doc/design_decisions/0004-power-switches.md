@@ -106,7 +106,7 @@ through `command`.
   client can do the same; tools run in worker threads). The journal records an operation when
   it ends, so its export lists the cut before the update it cut short.
 - **In a Renode shared by several targets, a cut leaves the others running** (decision 0002,
-  `80a5fd4`): Renode keeps its machines in step, and a paused machine would hold the others, so
+  `ec16c45`): Renode keeps its machines in step, and a paused machine would hold the others, so
   off halts the machine's CPUs instead. While no CPU of the emulation runs, the emulation is
   paused, else its virtual time runs ahead and a machine powered on later boots slowly.
 
