@@ -39,6 +39,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     serve.add_argument("--host", default="127.0.0.1", help="for streamable-http (default: 127.0.0.1)")
     serve.add_argument("--port", type=int, default=8000, help="for streamable-http (default: 8000)")
+    serve.add_argument("--allowed-host", action="append", default=[], metavar="NAME",
+                       help="for streamable-http on a network address: accept only requests to this host "
+                       "name (repeatable; local names always)")
     sub.add_parser("targets", help="list targets")
     describe = sub.add_parser("describe", help="describe a target")
     describe.add_argument("target")
@@ -258,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
 
     profiles = args.profiles or default_profiles_root()
     if args.command == "serve":
-        run(profiles, args.transport, args.lease_idle or None, args.host, args.port)
+        run(profiles, args.transport, args.lease_idle or None, args.host, args.port, args.allowed_host)
         return 0
     lab = Lab(profiles)
     try:

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 
 from embeddedrig import __version__
 from embeddedrig.core.lab import Lab
@@ -43,6 +46,8 @@ embeddedrig://<target>/console (buffered output, without moving the console_read
 """
 
 LEASE_IDLE_S = 300.0
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 
 
 def default_profiles_root() -> Path:
@@ -65,12 +70,24 @@ def create_server(lab: Lab) -> MCPServer:
     return server
 
 
+def _security(host: str, allowed: Sequence[str]) -> TransportSecuritySettings | None:
+    """Which Host and Origin headers to accept, against web pages that reach the server through
+    the user's browser. ``None``: the SDK's default, local names on a loopback address and
+    everything on any other."""
+    if not allowed:
+        return None
+    names = [*LOOPBACK_NAMES, *allowed]
+    hosts = [h for name in names for h in (name, f"{name}:*")]
+    return TransportSecuritySettings(allowed_hosts=hosts, allowed_origins=[f"http://{h}" for h in hosts])
+
+
 def run(
     profiles: Path | None = None,
     transport: Literal["stdio", "streamable-http"] = "stdio",
     lease_idle_s: float | None = LEASE_IDLE_S,
     host: str = "127.0.0.1",
     port: int = 8000,
+    allowed_hosts: Sequence[str] = (),
 ) -> None:
     lab = Lab(profiles or default_profiles_root(), lease_idle_s=lease_idle_s)
     try:
@@ -78,6 +95,14 @@ def run(
         if transport == "stdio":
             server.run("stdio")
         else:
-            server.run("streamable-http", host=host, port=port)
+            if host not in LOOPBACK:
+                print(
+                    f"warning: serving on {host}:{port} without a login: whoever reaches it can flash and "
+                    "power the targets. Prefer 127.0.0.1 and an SSH tunnel.",
+                    file=sys.stderr,
+                )
+            server.run(
+                "streamable-http", host=host, port=port, transport_security=_security(host, allowed_hosts)
+            )
     finally:
         lab.close()
