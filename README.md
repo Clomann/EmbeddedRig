@@ -68,6 +68,7 @@ embeddedrig console dummy-device send version --expect 'fw=\S+'
 embeddedrig build dummy-device --variant v2
 embeddedrig flash dummy-device                                # the last build's image; the target then runs it
 embeddedrig reset dummy-device --expect 'ready \(fw 2\.0\.0\)'
+embeddedrig reset dummy-device --wait 20                      # until the device answers over its network interface
 embeddedrig console dummy-device read --duration 2
 embeddedrig capture dummy-device PWM_OUT --duration 0.02       # logic analyzer: frequency, duty cycle
 embeddedrig measure dummy-device PWM_OUT --duration 0.02       # periods, pulse widths, edges, levels
@@ -75,6 +76,11 @@ embeddedrig decode dummy-device uart rx=PWM_OUT baud=2000      # protocol frames
 embeddedrig update dummy-device --version 2.0.0                # the device's own update path (REST + IAP)
 embeddedrig test dummy-device --image new.bin --baseline old.bin  # the target's bench suite (exit 1 on a failure)
 ```
+
+`flash`, `reset` and `power` take `--wait SECONDS` (`wait_s` in MCP and in bench suites): the
+operation then returns once the device answers the `health` request of an interface (e.g.
+`rest: { transport: http, health: /api/health, ... }`) and says after how long it did, or fails with
+`timeout`. It suits a target without a console; one with a console shows its boot with `--expect`.
 
 Bench suites are pytest files that use the plugin's `target` fixture (each method one
 operation; a failed one raises `OperationFailed`). A target profile lists them under `tests`;
@@ -116,7 +122,7 @@ capabilities:
   power: { resource: dut-power, powers: [probe, uart-con], powers_timeout: 20 }
 ```
 
-`embeddedrig power TARGET on|off|cycle [--off-time S] [--expect PATTERN]`, the MCP tool `power`
+`embeddedrig power TARGET on|off|cycle [--off-time S] [--wait S] [--expect PATTERN]`, the MCP tool `power`
 and `target.power(...)` in a bench suite switch it, with the target's lease like any other
 operation. Sessions on the `powers` resources are closed before the power goes; after it
 comes back the operation waits until they are present again, as `bench_status` checks them

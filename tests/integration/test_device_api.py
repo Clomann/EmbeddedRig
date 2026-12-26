@@ -11,6 +11,7 @@ import yaml
 from helpers import REPO_PROFILES, Proxy
 
 from embeddedrig.core.lab import Lab
+from embeddedrig.simulators.dummy_device.image import build_image
 
 
 def result(out: dict) -> dict:
@@ -148,3 +149,26 @@ def test_events_and_raw_serial_access(mcp):
     got = mcp("iface_receive", target="dummy-device", iface="test_api", timeout=1)["data"]["text"]
     assert got.startswith("ERR 2 invalid mode 'turbo'\r\n")
     assert mcp("iface_send", target="dummy-device", iface="rest", data="x")["error"]["code"] == "not_supported"
+
+
+def test_reset_and_flash_wait_until_the_device_answers(mcp, sim, tmp_path):
+    """For a target without a console: with wait_s, reset and flash return once the interface's
+    health request is answered, by the firmware that boots then, not the one that ran before."""
+    sim.device.boot_delay = 0.2  # four lines of boot output
+    back = mcp("reset", target="dummy-device", wait_s=10)
+    assert back["ok"] and back["data"]["up"]["interface"] == "rest", back
+    assert back["data"]["up"]["after_s"] >= 0.7 and "rest answers after" in back["summary"]
+    assert sim.device.boots == 2 and result(mcp("device_call", target="dummy-device", op="get_status"))["uptime_s"] == 0
+
+    image = tmp_path / "v2.bin"
+    image.write_bytes(build_image("2.0.0"))
+    flashed = mcp("flash", target="dummy-device", image=str(image), wait_s=10)
+    assert flashed["ok"] and flashed["data"]["up"]["after_s"] >= 0.7, flashed
+    assert result(mcp("device_call", target="dummy-device", op="get_version"))["fw"] == "2.0.0"
+
+    # a firmware that never comes up: what was done stays in the message
+    image.write_bytes(b"\x00" * 64)
+    lost = mcp("flash", target="dummy-device", image=str(image), wait_s=1.0)
+    assert lost["error"]["code"] == "timeout" and "but rest did not answer within 1 s" in lost["summary"], lost
+    assert lost["summary"].startswith("dummy-device: flashed v2.bin")
+    assert mcp("reset", target="dummy-device", kind="halt", wait_s=1)["error"]["code"] == "invalid_argument"

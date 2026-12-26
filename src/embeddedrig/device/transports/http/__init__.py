@@ -120,12 +120,13 @@ class HttpTransport(RequestTransport):
             time.sleep(0.2)
         raise AssertionError("unreachable")
 
-    def health(self) -> tuple[bool | None, str]:
-        """Whether the health endpoint answers 2xx; ``None`` if no endpoint is configured."""
+    def health(self, timeout: float | None = None) -> tuple[bool | None, str]:
+        """Whether the health endpoint answers 2xx (within ``timeout``, if that is shorter than the
+        interface's); ``None`` if no endpoint is configured."""
         if self.health_path is None:
             return None, "no health endpoint configured"
         try:
-            status = self.request("GET", self.health_path).status
+            status = self.request("GET", self.health_path, timeout=min(self.timeout, timeout or self.timeout)).status
         except ResourceUnavailable as exc:
             return False, str(exc)
         ok = 200 <= status < 300

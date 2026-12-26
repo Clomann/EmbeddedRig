@@ -31,6 +31,8 @@ def test_build_flash_reset_and_console(cli, env, state_dir):
     # A/B: the v2 build, flashed by a later command, boots with the new version
     assert cli("build", "dummy-device", "--variant", "v2")[0] == 0
     assert cli("flash", "dummy-device")[0] == 0
+    code, out = cli("reset", "dummy-device", "--wait", "5")
+    assert code == 0 and out.startswith("dummy-device: hard reset; rest answers after"), out
     code, out = cli("reset", "dummy-device", "--expect", r"ready \(fw 2\.0\.0\)")
     assert code == 0, out
     code, out = cli("console", "dummy-device", "read", "--duration", "0.2")

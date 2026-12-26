@@ -89,6 +89,7 @@ _MAX_CAPTURE_S = 60.0
 _POWER_ACTIONS = ("on", "off", "cycle")
 _MAX_OFF_S = 600.0
 _MAX_CAN_S = 600.0
+_HEALTH_INTERVAL_S = 0.2
 
 
 def _guarded(fn: Callable[..., Result]) -> Callable[..., Result]:
@@ -414,14 +415,16 @@ class Lab:
         erase: bool = False,
         verify: bool = True,
         confirm: bool = False,
+        wait_s: float | None = None,
         *,
         progress: Progress | None = None,
     ) -> Result:
         """Program an image: an artifact name, a path, or (default) the last build's image, verify
         it, then let the target run it (``running``; a failed flash also lets it run, if it can).
         ``erase`` wipes the whole flash first: the profile must allow it, and ``confirm`` must
-        be true."""
+        be true. ``wait_s``: then wait until the device answers, as for ``reset``."""
         rt = self._runtime(name)
+        iface = self._health_interface(rt, wait_s)
         debug.check_free(rt, "flash")
         if erase:
             _check_dangerous(rt.target, "flash.erase_all", "erasing the whole flash", confirm)
@@ -431,7 +434,8 @@ class Lab:
         warnings = self._mark_outputs(rt)
         with heartbeat(progress, f"{name}: flashing {path.name}", interval=self.progress_interval):
             report = flasher.flash(path, erase=erase, verify=verify)
-        data = {
+        runs_since = time.monotonic()
+        data: dict[str, Any] = {
             "image": str(report.image),
             "bytes": report.bytes_written,
             "verified": report.verified,
@@ -443,37 +447,62 @@ class Lab:
         check = "verified" if report.verified else "not verified"
         runs = ", the target runs it" if report.running else ""
         summary = f"{name}: flashed {path.name} ({report.bytes_written} bytes, {check}){runs}"
+        if iface is not None:
+            data["up"] = self._wait_until_up(rt, iface, wait_s, runs_since, summary, progress)
+            summary += f"; {iface} answers after {data['up']['after_s']:.1f} s"
         return Result.success(summary, data, warnings=warnings)
 
     @_target_op
-    def reset(self, name: str, kind: str = "hard") -> Result:
-        """Reset the target: ``hard``, ``soft`` or ``halt`` (stay halted after reset)."""
+    def reset(
+        self, name: str, kind: str = "hard", wait_s: float | None = None, *, progress: Progress | None = None
+    ) -> Result:
+        """Reset the target: ``hard``, ``soft`` or ``halt`` (stay halted after reset). ``wait_s``:
+        then wait, at most this many seconds, until the device answers the ``health`` request of
+        an interface (the default one, else the first that has one); ``up`` says after how long.
+        Fails with ``timeout`` if it doesn't."""
         if kind not in ("hard", "soft", "halt"):
             raise InvalidArgument(f"unknown reset kind '{kind}'", available=["hard", "soft", "halt"])
+        if kind == "halt" and wait_s is not None:
+            raise InvalidArgument("a halted target answers nothing: leave out wait_s, or reset it hard or soft")
         rt = self._runtime(name)
+        iface = self._health_interface(rt, wait_s)
         debug.check_free(rt, "reset")
         rt.state = None
         resetter = self._capability(rt, "reset")
         warnings = self._mark_outputs(rt)
         resetter.reset(kind)
-        return Result.success(
-            f"{name}: {kind} reset", {"kind": kind, "console_cursor": rt.console_mark}, warnings=warnings
-        )
+        done = time.monotonic()
+        summary, data = f"{name}: {kind} reset", {"kind": kind, "console_cursor": rt.console_mark}
+        if iface is not None:
+            data["up"] = self._wait_until_up(rt, iface, wait_s, done, summary, progress)
+            summary += f"; {iface} answers after {data['up']['after_s']:.1f} s"
+        return Result.success(summary, data, warnings=warnings)
 
     @_target_op
-    def power(self, name: str, action: str, off_time: float = 1.0, *, progress: Progress | None = None) -> Result:
+    def power(
+        self,
+        name: str,
+        action: str,
+        off_time: float = 1.0,
+        wait_s: float | None = None,
+        *,
+        progress: Progress | None = None,
+    ) -> Result:
         """Switch the target's power through its outlet (the ``power`` capability): ``on``,
         ``off``, or ``cycle`` (off, ``off_time`` seconds, on). Sessions on the bench resources
         that lose power with the target (``powers``, e.g. a probe and a USB-UART on the same
         cable) are closed before the power goes; once it is back, this waits until they are
         present again (``powers_timeout``) and reports when each was. Reports the outlet's
-        state when its switch can tell. Not gated: cutting the power is a normal step on a
-        bench."""
+        state when its switch can tell. ``wait_s``: after power on, wait until the device answers,
+        as for ``reset``. Not gated: cutting the power is a normal step on a bench."""
         if action not in _POWER_ACTIONS:
             raise InvalidArgument(f"unknown power action '{action}'", available=list(_POWER_ACTIONS))
         if not 0 <= off_time <= _MAX_OFF_S:
             raise InvalidArgument(f"off_time must be between 0 and {_MAX_OFF_S:g} s")
+        if action == "off" and wait_s is not None:
+            raise InvalidArgument("a target without power answers nothing: leave out wait_s")
         rt = self._runtime(name)
+        iface = self._health_interface(rt, wait_s)
         debug.check_free(rt, "power")
         t = rt.target
         switch = self._capability(rt, "power")
@@ -494,6 +523,7 @@ class Lab:
                 switch.cycle(off_time)
             else:
                 switch.set(action == "on")
+            switched = time.monotonic()
             if action != "off" and powered:
                 back = wait_until_present(powered, self.registry, self.ctx, spec.powers_timeout)
         took = time.monotonic() - started
@@ -522,6 +552,9 @@ class Lab:
         summary = f"{name}: power {action} (outlet {shown})"
         if back:
             summary += "; back: " + ", ".join(f"{n} after {s['after_s']:.1f} s" for n, s in back.items())
+        if iface is not None:
+            data["up"] = self._wait_until_up(rt, iface, wait_s, switched, summary, progress)
+            summary += f"; {iface} answers after {data['up']['after_s']:.1f} s"
         return Result.success(summary, data, warnings=warnings)
 
     # -- signals -----------------------------------------------------------------------
@@ -972,6 +1005,44 @@ class Lab:
             if notes is not None:
                 notes.append(f"{name}: switched on at {power.switch}, present after {time.monotonic() - started:.1f} s")
         self._start_reaper()
+
+    def _health_interface(self, rt: TargetRuntime, wait_s: float | None) -> str | None:
+        """The interface to ask whether the device is up, looked up before anything is done to it;
+        ``None`` without ``wait_s``."""
+        if wait_s is None:
+            return None
+        if wait_s <= 0:
+            raise InvalidArgument("wait_s must be more than 0")
+        profile = rt.target.profile
+        found = [n for n, i in profile.interfaces.items() if i.params.get("health")]
+        if not found:
+            raise NotSupported(
+                f"{rt.target.name}: no interface has a health request to wait for",
+                hint="add health (e.g. health: /api/version) to an interface in the target profile",
+            )
+        return profile.default_interface if profile.default_interface in found else found[0]
+
+    def _wait_until_up(
+        self, rt: TargetRuntime, iface: str, wait_s: float, since: float, done: str, progress: Progress | None
+    ) -> dict[str, Any]:
+        """Ask the interface's health request until it is answered, at most ``wait_s`` seconds after
+        ``since``, when the reset, flash or power on was over. All requests go out after that, on
+        connections of their own, so no answer is from before it. ``done`` starts the error."""
+        attempts = 0
+        with heartbeat(progress, f"{rt.target.name}: waiting until {iface} answers", interval=self.progress_interval):
+            while True:
+                left = since + wait_s - time.monotonic()
+                attempts += 1
+                up, detail = self._interface(rt, iface).transport.health(max(left, 0.1))
+                after = time.monotonic() - since
+                if up:
+                    return {"interface": iface, "after_s": round(after, 3), "attempts": attempts}
+                if after + _HEALTH_INTERVAL_S > wait_s:
+                    raise OperationTimeout(
+                        f"{done}, but {iface} did not answer within {wait_s:g} s ({attempts} attempts): {detail}",
+                        interface=iface, attempts=attempts,
+                    )
+                time.sleep(_HEALTH_INTERVAL_S)
 
     def _mark_outputs(self, rt: TargetRuntime) -> list[str]:
         """Remember where console output and CAN frames start before an action that triggers some.

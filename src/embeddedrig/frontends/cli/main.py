@@ -66,6 +66,7 @@ def _parser() -> argparse.ArgumentParser:
     flash.add_argument("--erase", action="store_true", help="erase the whole flash first (needs safety allow)")
     flash.add_argument("--yes", action="store_true", help="confirm a dangerous step such as --erase")
     flash.add_argument("--no-verify", dest="verify", action="store_false")
+    _wait_option(flash)
     update = sub.add_parser("update", help="update the device through its own update path")
     update.add_argument("target")
     update.add_argument("--image", help="artifact name or file path (default: the last build's)")
@@ -111,12 +112,14 @@ def _parser() -> argparse.ArgumentParser:
     reset = sub.add_parser("reset", help="reset the target, optionally wait for console output")
     reset.add_argument("target")
     reset.add_argument("--kind", choices=["hard", "soft", "halt"], default="hard")
+    _wait_option(reset)
     _expect_options(reset)
     power = sub.add_parser("power", help="switch the target's power, optionally wait for console output")
     power.add_argument("target")
     power.add_argument("switch", choices=["on", "off", "cycle"], metavar="on|off|cycle")
     power.add_argument("--off-time", type=float, default=1.0, metavar="SECONDS",
                        help="for cycle: how long the power stays off (default: 1)")
+    _wait_option(power)
     _expect_options(power)
     state = sub.add_parser("ensure-state", help="bring the target into a named state")
     state.add_argument("target")
@@ -224,6 +227,11 @@ def _setting(text: str) -> tuple[str, object]:
         return key, value
 
 
+def _wait_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--wait", type=float, dest="wait_s", metavar="SECONDS",
+                   help="then wait, at most this long, until the device answers its interface's health request")
+
+
 def _expect_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--expect", metavar="PATTERN", help="then wait for this regex on the console")
     p.add_argument("--timeout", type=float, default=5.0, help="for --expect (default: 5 s)")
@@ -279,7 +287,7 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
     if args.command == "build":
         return _print(lab.build(args.target, args.variant), out)
     if args.command == "flash":
-        return _print(lab.flash(args.target, args.image, args.erase, args.verify, args.yes), out)
+        return _print(lab.flash(args.target, args.image, args.erase, args.verify, args.yes, args.wait_s), out)
     if args.command == "update":
         return _print(lab.device_update(args.target, args.image, args.version), out)
     if args.command == "test":
@@ -319,9 +327,9 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
             out,
         )
     if args.command == "reset":
-        return _then_expect(lab, args, lab.reset(args.target, args.kind))
+        return _then_expect(lab, args, lab.reset(args.target, args.kind, args.wait_s))
     if args.command == "power":
-        return _then_expect(lab, args, lab.power(args.target, args.switch, args.off_time))
+        return _then_expect(lab, args, lab.power(args.target, args.switch, args.off_time, args.wait_s))
     if args.command == "can":
         return _can(lab, args)
     if args.action == "send":

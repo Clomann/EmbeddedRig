@@ -124,16 +124,28 @@ def test_power_off_on_and_cycle(lab, profiles, env, state_dir, outlets):
     finally:
         other.close()
 
+    # wait for the device itself, where an interface can tell; else refused before switching
+    waited = lab.power(TARGET, "on", wait_s=5)
+    assert waited.ok and waited.data["up"]["interface"] == "rest", waited.summary
+    assert "; rest answers after" in waited.summary
+    assert lab.power(TARGET, "off", wait_s=5).error["code"] == "invalid_argument"
+    deaf = lab.power("aux-device", "off", wait_s=5)
+    assert deaf.error["code"] == "invalid_argument"
+    deaf = lab.power("aux-device", "cycle", wait_s=5)
+    assert deaf.error["code"] == "not_supported" and "no interface has a health request" in deaf.summary
+
     refused = lab.power("no-power", "on")
     assert refused.error["code"] == "not_supported" and "no 'power' capability" in refused.summary
     assert lab.power(TARGET, "toggle").error["code"] == "invalid_argument"
-    assert _log(outlets) == ["dut-off", "dut-on", "dut-off", "dut-on", "aux-off", "aux-on"]
+    assert _log(outlets) == ["dut-off", "dut-on", "dut-off", "dut-on", "aux-off", "aux-on", "dut-on"]
 
     entries = [e for e in lab.journal_read(start).data["entries"] if e["op"] == "power"]
     assert [(e["target"], e["args"]["action"], e["ok"], e["error"]) for e in entries] == [
         (TARGET, "off", True, None), (TARGET, "on", True, None), (TARGET, "cycle", True, None),
         ("aux-device", "off", True, None), (TARGET, "off", False, "target_busy"),
-        ("aux-device", "on", True, None), ("no-power", "on", False, "not_supported"),
+        ("aux-device", "on", True, None), (TARGET, "on", True, None), (TARGET, "off", False, "invalid_argument"),
+        ("aux-device", "off", False, "invalid_argument"), ("aux-device", "cycle", False, "not_supported"),
+        ("no-power", "on", False, "not_supported"),
         (TARGET, "toggle", False, "invalid_argument"),
     ]
     assert entries[2]["args"]["off_time"] == 0.3

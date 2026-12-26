@@ -50,17 +50,21 @@ class BenchTarget:
         Fails with code ``timeout``."""
         return _data(self.lab.device_wait(self.name, op, args or None, via, timeout, interval))["result"]
 
-    def flash(self, image: str | Path | None = None, verify: bool = True) -> dict[str, Any]:
-        """Flash ``image`` (default: the last build's)."""
-        return _data(self.lab.flash(self.name, _path(image), verify=verify))
+    def flash(
+        self, image: str | Path | None = None, verify: bool = True, wait_s: float | None = None
+    ) -> dict[str, Any]:
+        """Flash ``image`` (default: the last build's); ``wait_s`` as for ``reset``."""
+        return _data(self.lab.flash(self.name, _path(image), verify=verify, wait_s=wait_s))
 
-    def reset(self, kind: str = "hard") -> dict[str, Any]:
-        return _data(self.lab.reset(self.name, kind))
+    def reset(self, kind: str = "hard", wait_s: float | None = None) -> dict[str, Any]:
+        """Reset, and with ``wait_s`` wait that long at most until the device answers its
+        interface's health request; ``up`` says after how long it did."""
+        return _data(self.lab.reset(self.name, kind, wait_s))
 
-    def power(self, action: str, off_time: float = 1.0) -> dict[str, Any]:
+    def power(self, action: str, off_time: float = 1.0, wait_s: float | None = None) -> dict[str, Any]:
         """Switch the power: ``on``, ``off`` or ``cycle``; the outlet's ``state`` and when
-        what loses power with the target was ``back``."""
-        return _data(self.lab.power(self.name, action, off_time))
+        what loses power with the target was ``back``; ``wait_s`` as for ``reset``."""
+        return _data(self.lab.power(self.name, action, off_time, wait_s))
 
     def update(self, image: str | Path | None = None, version: str | None = None) -> dict[str, Any]:
         """Update through the device's own update path; ``old_version``, ``new_version``, ..."""

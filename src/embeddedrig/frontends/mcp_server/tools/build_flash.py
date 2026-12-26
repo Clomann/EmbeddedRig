@@ -28,37 +28,47 @@ def register(server: MCPServer, lab: Lab) -> None:
         erase: bool = False,
         verify: bool = True,
         confirm: bool = False,
+        wait_s: float | None = None,
     ) -> dict[str, Any]:
         """Program firmware into the target through its debug probe. ``image`` is a build
         artifact name or a file path; default is the image of the last build. The target runs it
         afterwards (``running``), so no reset is needed; follow with console_expect to wait for
-        the boot log. ``erase`` wipes the whole flash first: the target profile must allow it,
+        the boot log, or give ``wait_s`` to wait until the device answers, as for reset. ``erase`` wipes the whole flash first: the target profile must allow it,
         and the user must agree, asked here if the client supports it, else pass ``confirm``
         once they did."""
         answered = _confirm.answer(ctx)  # the user's answer, when the client calls again
-        result = await with_progress(ctx, lab.flash, target, image, erase, verify, confirm or bool(answered))
+        result = await with_progress(ctx, lab.flash, target, image, erase, verify, confirm or bool(answered), wait_s)
         if answered is None and _confirm.needs_confirmation(result):
             asked = await _confirm.ask(ctx, result)
             if isinstance(asked, InputRequiredResult):
                 return asked  # type: ignore[return-value]  # the client asks and calls again
             if asked:
-                result = await with_progress(ctx, lab.flash, target, image, erase, verify, True)
+                result = await with_progress(ctx, lab.flash, target, image, erase, verify, True, wait_s)
         return result
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
-    def reset(target: str, kind: Literal["hard", "soft", "halt"] = "hard") -> dict[str, Any]:
+    async def reset(
+        target: str, ctx: Context, kind: Literal["hard", "soft", "halt"] = "hard", wait_s: float | None = None
+    ) -> dict[str, Any]:
         """Reset the target. ``halt`` keeps the core halted after reset. Follow with
-        console_expect to wait for the boot log."""
-        return lab.reset(target, kind).to_dict()
+        console_expect to wait for the boot log. For a target without a console, ``wait_s`` waits
+        up to that many seconds until the device answers its interface's health request; ``up``
+        says after how long it did."""
+        return await with_progress(ctx, lab.reset, target, kind, wait_s)
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
     async def power(
-        target: str, action: Literal["on", "off", "cycle"], ctx: Context, off_time: float = 1.0
+        target: str,
+        action: Literal["on", "off", "cycle"],
+        ctx: Context,
+        off_time: float = 1.0,
+        wait_s: float | None = None,
     ) -> dict[str, Any]:
         """Switch the target's power through the outlet its profile names: ``on``, ``off``, or
         ``cycle`` (off, ``off_time`` seconds, on). What loses power with it (e.g. a probe and
         a USB-UART on the same cable) is closed first and waited for after power on; ``back``
         says when each was present again. ``state`` is the outlet's, if its switch can tell.
-        Follow with console_expect to wait for the boot log. Cutting the power is a normal
-        step on a bench, so it needs no confirmation."""
-        return await with_progress(ctx, lab.power, target, action, off_time)
+        Follow with console_expect to wait for the boot log, or give ``wait_s`` to wait until the
+        device answers, as for reset. Cutting the power is a normal step on a bench, so it needs
+        no confirmation."""
+        return await with_progress(ctx, lab.power, target, action, off_time, wait_s)
