@@ -10,7 +10,7 @@ generic interface and is created by a factory.
 - **Instruments:** Saleae logic analyzer, oscilloscope (SCPI), later PSU, DMM, power switching.
 - **Device interfaces:** the DUT itself exposes interfaces. Today that is a **REST API** over the network, plus **text commands** over serial as the test API. Bluetooth LE, CAN, USB and binary protocols are possible later, so the layers stay open for extension. The interfaces are used for software update, control commands and status reads, and they are test objects in their own right.
 - **Software update:** today **IAP** (in-application programming): the application receives the image through the REST API, writes it to flash itself and then activates it.
-- **Lab:** home lab with the hardware attached to the dev machine (macOS). Remote or shared use must remain possible without redesign.
+- **Lab:** a small lab with the hardware attached to the dev machine (macOS). Remote or shared use must remain possible without redesign.
 - **Test framework:** none yet. This plan adopts **pytest** and ships its own plugin.
 
 ## Guiding principles
@@ -61,7 +61,7 @@ The details are in the "Device interfaces" section below.
 
 ### Resources → Backends → Capabilities
 
-- A **resource** is a physical thing described in the bench config, such as an ST-Link with S/N `066D…`, a USB-UART identified by VID/PID/serial, a Saleae device, or a scope at `TCPIP::192.0.2.50::INSTR`.
+- A **resource** is a physical thing described in the bench config, such as an ST-Link with a given serial number, a USB-UART identified by VID/PID/serial, a Saleae device, or a scope at `TCPIP::192.0.2.50::INSTR`.
 - A **backend** owns the session to one resource or tool. One probe-rs session can provide *several* capabilities (Flasher, Resetter, Debugger, RTT Console). This matters because a probe can't be opened twice concurrently.
 - A **capability** is a facet that a backend exposes, typed by its interface.
 
@@ -268,9 +268,9 @@ The examples below show the structure. All target-specific values in them are **
 ```yaml
 bench: home
 resources:
-  stlink-a: { type: debug_probe, vendor: stlink, serial: "000000000000000000000000" }
-  uart-a:   { type: serial_port, match: { vid: 0x0483, pid: 0x374b, serial: "000000000000000000000000" } }
-  uart-b:   { type: serial_port, match: { vid: 0x0403, pid: 0x6001, serial: "A10K3XYZ" } }   # FTDI on test-API UART
+  stlink-a: { type: debug_probe, vendor: stlink, serial: "<probe-serial>" }
+  uart-a:   { type: serial_port, match: { vid: 0x0483, pid: 0x374b, serial: "<probe-serial>" } }
+  uart-b:   { type: serial_port, match: { vid: 0x0403, pid: 0x6001, serial: "<uart-serial>" } }   # FTDI on test-API UART
   dut-net:  { type: network_endpoint, host: dummy-device.local, fallback_ip: 192.0.2.80 }   # mDNS name or IP
   saleae:   { type: logic_analyzer, backend: saleae-logic2, api_port: 10430 }
   scope:    { type: oscilloscope, backend: scpi, model: rigol-ds1054z, address: "TCPIP::192.0.2.50::INSTR" }
@@ -463,8 +463,8 @@ tests/
   Open: OpenAPI import (waits for a real API description).
 - **M3** done: sniffer-shaped IAP endpoints in the simulator `71470f4`, `step-updater` with
   `device_update` and `update_status` `ddcfa63`, upload progress from the device's count.
-  The first real target, the CAN sniffer on a NUCLEO-H745ZI-Q, is profiled in the bench-host
-  project next to its bench (`docker/embeddedrig/profiles`); it is not tried on hardware yet.
+  The first real target, the CAN sniffer on a NUCLEO-H745ZI-Q, is profiled outside
+  this repo, next to its bench; it is not tried on hardware yet.
 - **M4** in progress: `signal_capture` over the wiring map `8ef919a`, simulator PWM output
   that follows the device mode `4f4b90a`, Saleae backend (Logic 2 automation API, headless
   server) with the dummy/Saleae A/B test `d5ff5d2`. `signal_measure` on fresh and recorded
@@ -484,7 +484,7 @@ tests/
   address and the ELF from the profile's `gdb` block (Renode's GDB server for the shell
   target) `ed46ff0`, one server per core for a target with several `b7500e5`. The debugger
   is embedded-debugger-mcp with a plain-GDB backend of ours, in the user's fork, a submodule
-  in `third_party/` `483955b`; the home lab builds it into the embeddedrig image. Checked on
+  in `third_party/` `483955b`; the bench host's image includes it. Checked on
   Renode, QEMU and both cores of the real board
   (decision 0003); upstream PRs drafted. ELF tools that need no target, through pyelftools
   (extra `elf`), checked against binutils on the dummy firmware's release: `elf_symbolize`
@@ -499,7 +499,7 @@ tests/
   on the dummy firmware `3249bb5`. Step 2 done: `debug_step` `56741d9`; `debug_breakpoint` at
   addresses or symbols of the ELF, and `debug_wait` for the hit `2306938`; on the firmware in
   Renode, a REST request stops at a breakpoint on its handler `b535371`.
-  Open: the CAN sniffer through EmbeddedRig's debug tools (its profile in the home lab has
+  Open: the CAN sniffer through EmbeddedRig's debug tools (its profile has
   them; the deploy, and a read-only check on both cores with the user's OK, are still to
   come); RTT console through OpenOCD's RTT server.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
@@ -516,17 +516,17 @@ tests/
   0007): an instrument with `power` is switched on at its outlet when a target uses it, and off
   after `idle_off` or when the lease ends `ff2788d`; bench status tells an instrument that is
   off from one that is missing, and whether the Saleae itself is connected, not only Logic 2
-  `6177621`. A longer cut on the real hub: the home lab switches its ports through a small root
-  service on the host, uhubctl with sysfs, reached through the outlet's `exe` `46178d3`
+  `6177621`. A longer cut on the real hub: uhubctl runs on the host with sysfs,
+  reached through the outlet's `exe` `46178d3`
   `5f86ff6`; tried for 8.6 and 21 s. During a cut OpenOCD still answers, so bench status asks it
-  to poll the target `2825136`. Open: the service deployed on the lab; a target that captures
+  to poll the target `2825136`. Open: a target that captures
   with the Saleae (after its rewiring); smart plugs.
 - **M8** stage 1 done: serial ports and the serial transport open URLs such as
   `socket://host:port` `4bf396a` (checked in `bench_status` `8056a82`); `renode` backend (flash,
   reset over Renode's monitor) with the `zephyr-shell-renode` target and the `renode` test marker
   `43129d6`. Checked against Renode 1.16.1 on the lab server: 14 s from a fresh Renode, 2.4 s
   once its machine exists. The first flash on a fresh Renode keeps its boot output `86e799d`.
-  The bench-host project runs Renode as a service, with simulated Ethernet through a TAP device and
+  On the bench Renode runs as a service, with simulated Ethernet through a TAP device and
   port forwards (spike in decision 0002 `825968b`).
 - **M8** stage 2 in progress: the dummy firmware has its own repo
   (EmbeddedMCP-Renode-Dummy-Firmware) and reaches EmbeddedRig as pinned releases. Step 1, the

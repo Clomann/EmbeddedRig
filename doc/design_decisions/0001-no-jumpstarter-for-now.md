@@ -76,7 +76,7 @@ How the architecture would look on top of Jumpstarter. Source:
   (143) and the resource sessions plus part of the leases (~100): about 300 of 7,700 lines.
   OpenOCD (203) and Saleae Logic 2 (237) have no upstream driver, so we would rewrite them as
   Jumpstarter drivers rather than drop them.
-- **We already solved remote access.** EmbeddedRig runs next to the bench in the home lab and is
+- **We already solved remote access.** EmbeddedRig runs next to the bench on its host and is
   reached over an SSH tunnel; one process owns the leases.
 - **Its main strengths aren't needed yet.** Sharing boards between people and hosts, access
   policies and a large driver catalogue matter for shared labs, not for one bench and one

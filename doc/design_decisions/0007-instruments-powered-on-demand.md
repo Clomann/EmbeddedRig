@@ -5,7 +5,7 @@
 
 ## Context
 
-The home lab's Saleae sits on a port of the managed USB hub, and it should be off while nobody
+The bench's Saleae sits on a port of a managed USB hub, and it should be off while nobody
 captures: it draws power and keeps Logic 2 busy. Decision 0004 switches a target's power and
 waits for what loses power with it (`powers`). Nothing switches an instrument of the bench on
 for an operation and off afterwards.
@@ -23,11 +23,10 @@ counts as present (default 0), for an instrument that comes up in stages; `timeo
 to wait for it after that.
 
 ```yaml
-# benches/lab-host.yaml
+# benches/my-bench.yaml
 la:       { type: logic_analyzer, backend: saleae, host: logic2, port: 10430,
             power: { switch: la-power, idle_off: 300, settle: 15, timeout: 60 } }
-la-power: { type: power_switch, backend: uhubctl, exe: /opt/bench/bin/uhubctl-host,
-            location: "1-1", port: 3 }
+la-power: { type: power_switch, backend: uhubctl, location: "1-1", port: 3 }
 ```
 
 **When it's switched.**
@@ -66,17 +65,17 @@ cut what it does in the background.
 
 ## Consequences
 
-- **The first capture after an idle period takes longer:** the analyzer enumerates, and in the
-  home lab Logic 2 restarts when it reconnects. Tried on the home lab (2026-12-25): Logic 2 listed
+- **The first capture after an idle period takes longer:** the analyzer enumerates, and on
+  this bench Logic 2 restarts when it reconnects. Tried there (2026-12-25): Logic 2 listed
   the Saleae 0.7 s after its port came on, but the capture then failed with
   `LIBUSB_ERROR_NO_DEVICE`. The analyzer shows up without firmware, Logic 2 loads it, the
-  analyzer reconnects under a new address, and the home lab restarts Logic 2 twice (4 and 9 s
+  analyzer reconnects under a new address, and Logic 2 is restarted twice (4 and 9 s
   after the port came on); it is stable after about 11 s. Hence `settle`; `timeout` covers the
   rest. Switching off after `idle_off` worked as planned.
 - **A CLI command switches the analyzer on and off again for each run,** since its lease ends when
   it exits. A long session belongs in the MCP server or under `embeddedrig hold`.
-- **Linux can switch a hub port back on by itself.** This happened with the ST-LINK on the home
-  lab's hub, within 0.5 s: the kernel re-powers a port that was switched off behind its back,
+- **Linux can switch a hub port back on by itself.** This happened with the ST-LINK on the
+  bench's hub, within 0.5 s: the kernel re-powers a port that was switched off behind its back,
   unless the port's own `disable` file in sysfs switches it off. The Saleae's port stayed off.
   Where a port comes back, the outlet has to switch through sysfs; that is the bench host's
   setup, not EmbeddedRig's.

@@ -42,9 +42,9 @@ through it: flashing (we have it) and RTT (see below).
 
 | Where | Change | Size |
 |---|---|---|
-| **OpenOCD config** (home lab) | It needs `gdb_memory_map disable`, or it rejects the connection. That also affects the IDE's GDB: without the memory map GDB doesn't know where flash is and sets software breakpoints there, which fail. `gdb_breakpoint_override hard` makes OpenOCD use hardware breakpoints instead; whether Cortex-Debug still works the same needs checking. | 2 lines, but it changes your own debugging |
-| **embeddedrig image** (home lab) | Build the binary in a Rust stage of the Dockerfile; there are no prebuilt releases. Pin a version. | Dockerfile stage |
-| **Where it runs** | It speaks MCP over stdio only. The agent starts it through SSH in the embeddedrig container: `ssh lab-host docker exec -i embeddedrig embedded-debugger-mcp serve`. It reaches `openocd:3333` on the compose network; no new ports. | agent config |
+| **OpenOCD config** (bench host) | It needs `gdb_memory_map disable`, or it rejects the connection. That also affects the IDE's GDB: without the memory map GDB doesn't know where flash is and sets software breakpoints there, which fail. `gdb_breakpoint_override hard` makes OpenOCD use hardware breakpoints instead; whether Cortex-Debug still works the same needs checking. | 2 lines, but it changes your own debugging |
+| **embeddedrig image** (bench host) | Build the binary in a Rust stage of the Dockerfile; there are no prebuilt releases. Pin a version. | Dockerfile stage |
+| **Where it runs** | It speaks MCP over stdio only. The agent starts it through SSH in the embeddedrig container: `ssh BENCH_HOST docker exec -i CONTAINER embedded-debugger-mcp serve`. It reaches `openocd:3333` on the compose network; no new ports. | agent config |
 | **Arbitration, debugger → us** | Nothing to do. The OpenOCD config already raises `target_busy` for our operations while any GDB is attached, and this tool is a GDB client. | — |
 | **Arbitration, us → debugger** | It doesn't know our leases, so it can attach in the middle of an update and halt the core (our attach event halts it). New CLI command `embeddedrig hold TARGET -- COMMAND`: takes the lease for the life of the command, using the shared lease state as `test_run` does. The agent config starts it through that. | ~60 lines, CLI + core |
 | **IDE's GDB vs. it** | OpenOCD allows one GDB connection per core, so they exclude each other. Nothing to do. | — |
@@ -137,7 +137,7 @@ own `monitor reset halt`.
 
 **Both cores (2026-12-23):** the lab's OpenOCD first ran `stlink.cfg` (hla mode, one core only)
 without `DUAL_CORE`. It now runs `stlink-dap.cfg` with `OPENOCD_DUAL_CORE=1`, CM7 on 3333 and
-CM4 on 3334 (bench-host `2230215`, `cb2f0d4`). The read-only check passes 26/26:
+CM4 on 3334. The read-only check passes 26/26:
 - on the CM4 alone: halt, registers, memory, step and a breakpoint match OpenOCD, while the
   CM7 keeps running and its web server answers
 - with both cores in one server: one session per core, each reporting its own core; halting
@@ -174,7 +174,7 @@ shows. If embedded-debugger-mcp fails it, we look for another debugger MCP serve
 against Renode is done, and so is the plain-GDB backend, tested on Renode and on the real
 board's CM7 and CM4, reset included (above). The patch lives on the branch `feat/gdb-backend`
 of the user's fork (github.com/Clomann/embedded-debugger-mcp), a submodule at
-`third_party/embedded-debugger-mcp`; the home lab builds it into the embeddedrig image with memory
+`third_party/embedded-debugger-mcp`; the bench host's image includes it, with memory
 writes and flash erase off. The fork also has the two upstream PR branches: `pr/gdb-backend`
 and, stacked on it, `pr/memory-write-off`. Still open:
 - the ELF matching the board's image, for symbols: the Release ELF is a later build

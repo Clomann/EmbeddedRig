@@ -110,10 +110,10 @@ Renode is good at that: pause the CPU, cut the network, corrupt flash through th
 - **Linux only for the full bench:** TAP (Ethernet) and SocketCAN don't work on macOS. On a Mac,
   console and GDB work natively; for REST, Renode probably has to run in a Linux container with
   the port forwarded (to verify in the spike).
-- **Home lab:** a `renode` service from the `antmicro/renode` image, headless (`--disable-xwt`).
+- **Bench host:** a `renode` service from the `antmicro/renode` image, headless (`--disable-xwt`).
   Its entrypoint needs `NET_ADMIN` and `/dev/net/tun` to create the TAP device; Renode itself
-  runs without them (see the spike results). CAN needs a vcan interface on the host, created by
-  Ansible like the udev rule. Images come from `/workspace`, as for the hardware.
+  runs without them (see the spike results). CAN needs a vcan interface on the host.
+  Images come from `/workspace`, as for the hardware.
 - **CI:** the same container. Images about 1 GB.
 
 ## Risks
@@ -130,7 +130,7 @@ Renode is good at that: pause the CPU, cut the network, corrupt flash through th
 ## Spike results
 
 **Stage 1 (2026-12-22):** the `renode` backend flashes, resets and halts Zephyr's `shell_module`
-in Renode 1.16.1 on the home lab server; console and text commands go over a UART socket
+in Renode 1.16.1 on a Linux server; console and text commands go over a UART socket
 terminal (`socket://`). A boot from a fresh Renode takes about 9 s in the test, a run on an
 existing machine about 3 s. Not yet checked: GDB, and Renode on the Mac.
 
@@ -168,7 +168,7 @@ and error replies. About 18 s from a fresh Renode, 7 s on an existing machine. F
 **Stage 2, step 2: REST over Ethernet (2026-12-23):** the firmware answers the dummy device's
 REST API with Zephyr's HTTP server on 192.0.2.1:80; Renode connects its MAC through a switch to
 the host's TAP device `tap0` (192.0.2.2/24), and the bench reaches it through a port forward on
-Renode's host (`dut-net`, `renode:8080` in the bench-host). The A/B scenario now also covers REST:
+Renode's host (`dut-net`). The A/B scenario now also covers REST:
 the operations, health, and the error replies for invalid modes and unknown paths and methods,
 with the same results on both targets (3 of 3 runs, about 32 s with the shell module test).
 Found on the way:
@@ -202,7 +202,7 @@ and the boot about 5 s). Found on the way:
   firmware's machine maps the flash at 0 as well, as the board does when it boots from flash.
 - Renode's STM32F4 flash controller erases and programs as Zephyr's driver expects, but each
   program operation costs a few register accesses. With the SoC default of byte writes, on the
-  busy lab server, the upload and MCUboot's copy took about a minute each; the firmware programs
+  busy server, the upload and MCUboot's copy took about a minute each; the firmware programs
   words instead (four times fewer operations).
 - The firmware is down for only a few seconds after `apply`. With the REST interface's retry, a
   request that timed out was repeated after the new version was up, so the update's reconnect
@@ -244,9 +244,9 @@ keeps the image and its trailer until the copy is done, and only then are they e
   Renode flash programmed without an erase goes unnoticed.
 
 **Stage 3 gate: measured (2026-12-24).** Measurements only; whether stage 3 goes ahead is
-still open. Renode 1.16.1 in Docker with the pinned release v0.2.0. On the Mac (2-core i5 from
-2017, Docker Desktop) pytest ran on macOS through the port forwards; on the lab server (4-core
-i7 from 2011) it ran in a Python container on Renode's Docker network. Ranges cover at least 3
+still open. Renode 1.16.1 in Docker with the pinned release v0.2.0. On a Mac (2 cores,
+Docker Desktop) pytest ran on macOS through the port forwards; on a Linux server (4
+cores) it ran in a Python container on Renode's Docker network. Ranges cover at least 3
 runs; the load average is given where it differed.
 
 | | Mac | Linux |
@@ -294,7 +294,7 @@ passed in all 36 runs (23 on the Mac, 13 on Linux). Seen on the way:
 - On the firmware a serial reply can arrive in pieces; a test that reads it with one
   `iface_receive` gets the first bytes only.
 
-**Stage 3 gaps closed (2026-12-25).** On the Linux bench as above, Renode in the home lab's image.
+**Stage 3 gaps closed (2026-12-25).** On the Linux bench as above, Renode in the bench's image.
 
 - **One monitor connection** (`3dc6abe`). Renode's monitor serves one client at a time: a second
   one connects but gets its prompt only once the first has gone. The backend keeps one

@@ -11,7 +11,7 @@ a board that hangs so that no reset reaches it, a cold boot. The `PowerSwitch` i
 used it.
 
 The switches differ a lot. Renode's simulated machine, a port of a managed USB hub (one arrives
-for the home lab), a relay board with its own command line tool, a smart plug. Several targets
+for the bench), a relay board with its own command line tool, a smart plug. Several targets
 can hang off one switch with several outlets, such as a hub with four ports. And on the
 bench, more than the target loses power: a Nucleo board's ST-LINK and its USB-UART get their
 power from the same USB cable as the MCU, so they disappear with it and enumerate again.
@@ -99,7 +99,6 @@ through `command`.
   Over libusb, though, the kernel powers a port with a device behind it back on within seconds;
   only sysfs keeps it off. So the backend's `exe` can name a wrapper that has the port switched
   by uhubctl on the host, as root and with sysfs.
-  The home lab sets this up (bench-host `5677efb`).
 - **A second lease per target**, the outlet's, is held with every lease on that target. That
   is the intent: whoever holds a target can cut its power, and nobody else can.
 - **A cut during another operation** works on the same Lab: the lease is its holder's, not one
@@ -127,27 +126,24 @@ through `command`.
 - `tests/integration/test_dummy_firmware.py` (marked `renode`): cuts during the dummy firmware's
   update, during the upload and while MCUboot copies the image; decision 0002 has the results.
 
-**A real hub (2026-12-24):** a 7-port USB 2.1 hub built from two Realtek RTS5411 chips, both
-reporting per-port power switching. `embeddedrig power` switched a free port off, on and through a
-3 s cycle, with uhubctl 2.5.0 in a container on the Linux bench; the port's status followed each
-time, and the port's LED went out with uhubctl's off (seen on site). After the home lab deploy,
-`embeddedrig power can-sniffer` switched port 2 of the hub's other chip, the port of the board's
-second cable, which looked like its power: uhubctl reported the port off for 5 s, but the
-board's network link and OpenOCD stayed up, so the board took no cut. Checked on site
-(2026-12-25): that cable feeds the board's peripherals; the board takes its supply over the
-ST-LINK's cable. uhubctl numbers that chip's ports the other way round from the hub's case (its
-port 4 is the hub's first), so the sniffer's outlet is port 4, with `powers: [probe, uart-con]`:
-the ST-LINK and its virtual COM port go with the board, and the home lab restarts its OpenOCD
-when the probe reconnects. Tried the same day, with the user on site: uhubctl's off on port 4
-cut the board, which booted afresh (REST answered again 8–9 s later), and the ST-LINK came
-back. But the port stayed off for only 0.5–1.5 s: the Linux kernel powers a port with a device
-behind it back on. Through the port's `disable` file in sysfs, which uhubctl uses where it can,
-the port stayed off as long as wanted (5.7 s tried). The container can't write `/sys`
-(Docker's AppArmor profile, and it runs as a user), hence `-S -N`. The analyzer's port (3 by
-uhubctl) stayed off until switched on again. The home lab chose a small service as root on the
-host over a container without AppArmor confinement: it runs uhubctl with sysfs for a list of
-allowed ports only, and the outlets reach it through a client named by the backend's `exe`.
-Through it the port stayed off for the whole 8.6 s and 21 s tried (in test containers on the
-bench, with every capability dropped); the board booted afresh about 7.5 s after the power came
-back. During the cut OpenOCD's Tcl port kept answering, but its `poll` failed ("Fail reading
-CTRL/STAT register"), so bench status now asks for that (`check_present`).
+**A real hub (2026-12-24, 2026-12-25):** a managed USB 2.1 hub that reports per-port power
+switching, with uhubctl 2.5.0 on the Linux bench.
+
+- **A free port:** `embeddedrig power` switched it off, on and through a 3 s cycle; the port's
+  status followed each time, and its LED went out.
+- **Find the port that supplies the board.** The first one tried fed only the peripherals:
+  uhubctl reported it off for 5 s, but the board's network link and OpenOCD stayed up. The board
+  took its supply over the probe's cable. uhubctl can also number a hub's ports in another order
+  than its case does.
+- **The probe goes with the board** then, and its virtual COM port too, so the target has
+  `powers: [probe, uart-con]`. The board booted afresh and REST answered again after 8–9 s;
+  OpenOCD has to be restarted when the probe reconnects, which is the bench host's job.
+- **Over libusb the port stayed off for only 0.5–1.5 s:** the Linux kernel powers a port with a
+  device behind it back on. Through the port's `disable` file in sysfs, which uhubctl uses where it
+  can, it stayed off as long as wanted. A container usually can't write `/sys`, hence `-S -N`.
+- **uhubctl on the host:** a small service there runs it as root with sysfs, for a list of allowed
+  ports only, and the outlets reach it through a client named by the backend's `exe`. That was
+  chosen over a container without AppArmor confinement. Through it the port stayed off for the
+  whole 8.6 s and 21 s tried, and the board booted afresh about 7.5 s after the power came back.
+- **During the cut** OpenOCD's Tcl port kept answering, but its `poll` failed ("Fail reading
+  CTRL/STAT register"), so bench status now asks for that (`check_present`).

@@ -109,9 +109,9 @@ A target's debug access is in one of two modes, switched at run time: `debug_mod
   switches back or the lease ends; the idle timeout doesn't end it, as nothing runs through
   EmbeddedRig meanwhile. Agents don't need it: they debug through the layers.
 
-OpenOCD allows one GDB connection per core, so the modes exclude each other anyway. Logic 2's
-`logic2-mode server|ui` in the home lab works the same way. `embeddedrig hold TARGET -- COMMAND`
-stays for tools that aren't MCP clients.
+OpenOCD allows one GDB connection per core, so the modes exclude each other anyway. The
+bench's Logic 2 switches between its server and its UI the same way.
+`embeddedrig hold TARGET -- COMMAND` stays for tools that aren't MCP clients.
 
 ## Testing
 
@@ -143,7 +143,7 @@ From every access point:
   this robust.
 - **Registers are PC, SP and LR** for now: the fork has no tool that reads the register file,
   and `diagnose_fault` reads those three. A register tool in the fork would give the rest.
-- **The binary has to be on the host.** The home lab's image has it. On a Mac, `cargo build`
+- **The binary has to be on the host.** The bench host's image has it. On a Mac, `cargo build`
   runs in `third_party/embedded-debugger-mcp`, with its target dir outside the synced folder.
 - **The MCP client is async**, and the backends are sync. The backend runs the client on its own
   event loop thread, which is new in this codebase.

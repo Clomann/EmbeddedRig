@@ -58,7 +58,7 @@ command line, such as a home-made relay board; `uhubctl` for a port of a managed
 `power_switch` with the backend that switches it, so one lease covers one outlet; a target
 names its outlet and what else loses power with it, such as a probe and a USB-UART on the same
 USB cable, which EmbeddedRig closes before the cut and waits for after it. Checked on a real
-managed hub, on a free port; the board's own port waits for the home lab deploy. `labgrid` switches
+managed hub, on a free port and on a board's supply. `labgrid` switches
 smart plugs and power strips on the network with labgrid's drivers
 ([decision 0008](design_decisions/0008-labgrid-for-bench-drivers.md)); no real plug has been tried.
 
@@ -96,8 +96,9 @@ architecture diagram. It replaces that diagram when the migration (M9) is done.
 Source: [images/deployment.drawio](images/deployment.drawio), exported like the architecture
 diagram.
 
-On the home lab the bench hangs off a Linux host, because Docker on macOS can't hand a USB
-probe to a container. The host runs Docker Compose services on one network:
+EmbeddedRig needs none of this: it also runs directly on the machine the bench is attached to.
+This is one way to share a bench, on a Linux host, because Docker on macOS can't hand a USB probe
+to a container. The host runs Docker Compose services on one network:
 
 - **openocd** is one long-running OpenOCD that owns the probe. EmbeddedRig sends flash, verify,
   erase and reset to its Tcl port (the `openocd` backend with a resource of `backend: openocd`
@@ -105,7 +106,7 @@ probe to a container. The host runs Docker Compose services on one network:
   EmbeddedRig's operations fail with `target_busy` instead of disturbing the session.
 - **embeddedrig** runs `embeddedrig serve` over streamable HTTP, published on the host's loopback
   only; an agent on the dev machine reaches it through an SSH tunnel. It reads the serial ports
-  itself (the host's `/dev` is mounted at `/host/dev`) and owns the leases and the journal, so
+  itself and owns the leases and the journal, so
   all access to the bench goes through this one process. The image also holds
   embedded-debugger-mcp, which the debug capability starts for each session, with its safety
   switches from the target profile.
@@ -118,10 +119,10 @@ probe to a container. The host runs Docker Compose services on one network:
 - **dev** is the IDE with the toolchain.
 
 Images and sources live in `/workspace`, at the same path in every container, so a path in a
-command needs no translation. The dev machine deploys with Ansible from the bench-host project,
-which builds EmbeddedRig into a wheel from a checkout; the lab host needs no checkout. What
-differs between hosts (probe serial, console port, analyzer ID) comes from the bench-host `.env`,
-not from edited profiles. The oscilloscope (SCPI over the LAN) comes later.
+command needs no translation. The deployment lives outside this repo: it builds EmbeddedRig into
+a wheel, so the bench host needs no checkout. What differs between hosts (probe serial, console
+port, analyzer ID) comes from environment variables that the profiles name, not from edited
+profiles. The oscilloscope (SCPI over the LAN) comes later.
 
 ## Dummy target
 
