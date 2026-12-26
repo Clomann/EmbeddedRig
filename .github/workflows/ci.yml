@@ -33,7 +33,45 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install -e '.[dev]'
-      # Hardware and Renode tests are skipped: they need a bench.
+      # Skips the hardware tests, which need a board, and the Renode tests, which have their own job.
       - run: pytest -q -n 4 --dist loadfile
       - run: lint-imports
       - run: ruff check src tests
+
+  renode:
+    name: Firmware in Renode
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true # the debugger, for the debug test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e '.[dev]'
+      - run: sudo apt-get update -q && sudo apt-get install -y -q socat pkg-config libudev-dev
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/embeddedrig-renode
+          key: renode-${{ hashFiles('tests/renode-up.sh') }}
+      - id: debugger
+        run: echo "commit=$(git rev-parse HEAD:third_party/embedded-debugger-mcp)" >> "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/embedded-debugger-mcp
+          key: embedded-debugger-mcp-${{ steps.debugger.outputs.commit }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        working-directory: third_party/embedded-debugger-mcp
+        run: |
+          cargo build --release --locked --bin embedded-debugger-mcp
+          install -D target/release/embedded-debugger-mcp ~/.cache/embedded-debugger-mcp/embedded-debugger-mcp
+      - run: tests/renode-up.sh
+      - run: pytest -q --run-renode -m renode -rs
+        env:
+          EMBEDDED_DEBUGGER_MCP: /home/runner/.cache/embedded-debugger-mcp/embedded-debugger-mcp
+      - if: failure()
+        run: tail -200 ~/.cache/embeddedrig-renode/renode.log

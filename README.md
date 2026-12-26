@@ -47,6 +47,10 @@ pytest -n 4 --dist loadfile --gate   # the fast gate: only the scenarios through
 RENODE_HOST=... RENODE_SHARED_DIR=... pytest --run-renode   # and those that need a running Renode
 ```
 
+On Linux `tests/renode-up.sh` starts a Renode for them on the same machine, with the simulated
+Ethernet that the dummy firmware needs; then `pytest --run-renode -m renode` needs no variables.
+CI does the same on GitHub's runners, so it depends on no lab server.
+
 The smoke test in `tests/hardware` checks a real board through its target profile: bench, device
 API, flashing, console and a power cut. It flashes the board and switches its power;
 `-k "bench or answers"` only reads:

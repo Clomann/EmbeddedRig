@@ -73,6 +73,7 @@ them all.
 - `tests/hardware/` is marked `hardware` and skipped by default: a smoke test for a real board, any
   target profile. It flashes and cuts the power, so ask before running it on a board. Tests that need a running Renode
   are marked `renode` (`RENODE_HOST`, `RENODE_SHARED_DIR`) and skipped by default too;
+  CI runs them against a Renode of its own (`tests/renode-up.sh`, Linux);
   `test_dummy_firmware.py` downloads the dummy firmware's pinned release, or takes a local
   build (`DUMMY_FIRMWARE_HEX` with `DUMMY_FIRMWARE_RESC`; `DUMMY_FIRMWARE_UPDATE` for an update
   to another version).
