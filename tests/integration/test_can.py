@@ -130,8 +130,13 @@ def test_command_line(env, state_dir, profiles, ecu, monkeypatch, capsys):
 
     code, out = cli("send", "7DF#020902", "--expect", "7E8#21*")
     assert code == 0 and "received 7E8#21314434" in out
-    beat = threading.Timer(0.3, ecu.send, (0x700, b"\x05"))
-    beat.start()
+    open_bus = VirtualBus.__init__
+
+    def open_and_hear_a_beat(bus, *args, **kwargs):  # only once it listens, however long that took
+        open_bus(bus, *args, **kwargs)
+        threading.Timer(0.1, ecu.send, (0x700, b"\x05")).start()
+
+    monkeypatch.setattr(VirtualBus, "__init__", open_and_hear_a_beat)
     code, out = cli("read", "--duration", "0.8", "--match", "7??")
     assert code == 0 and out.endswith(" 700#05\n") and out.count("\n") == 1
     assert cli("expect", "123", "--timeout", "0.1")[0] == 1
