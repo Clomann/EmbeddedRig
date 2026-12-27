@@ -23,7 +23,8 @@ Without it the backend can't tell. ``on`` and ``off`` must exit with 0. ``cwd`` 
 apply as for a build; ``timeout`` defaults to 30 s per power command.
 
 Executables are also looked up next to the running Python, so tools installed into the same
-environment as embeddedrig are found even when it is not activated.
+environment as embeddedrig are found even when it is not activated. One given as a relative
+path, such as ``./build.sh``, is relative to ``cwd``.
 """
 
 from __future__ import annotations
@@ -92,7 +93,11 @@ class CommandBackend(Backend, BuildSystem, PowerSwitch):
             exe = _executable(cmd)
             if exe is None:
                 return f"empty command {cmd!r}"
-            if ctx.which(exe) is None and shutil.which(exe, path=_search_path()) is None:
+            if "/" in exe:  # a path, which the command itself takes relative to its cwd
+                path = Path(str(config.get("cwd") or ".")).expanduser().resolve() / exe
+                if ctx.which(str(path)) is None:
+                    return f"executable '{path}' not found"
+            elif ctx.which(exe) is None and shutil.which(exe, path=_search_path()) is None:
                 return f"executable '{exe}' not found on PATH"
         return None
 
