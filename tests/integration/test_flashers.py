@@ -1,5 +1,5 @@
 """A/B over flashers: the same build, flash, boot and update flow through the dummy driver,
-probe-rs, OpenOCD run per operation and a running OpenOCD. The tools are the simulator's fake
+probe-rs, a tool described in the profile, OpenOCD run per operation and a running OpenOCD. The tools are the simulator's fake
 executables and its fake OpenOCD Tcl port, so the real backends build and send their
 commands."""
 
@@ -22,6 +22,10 @@ from embeddedrig.simulators.dummy_device.openocd_server import OpenOcdServer
 FLASHERS = {
     "dummy": {"driver": "dummy", "resource": "probe"},
     "probe-rs": {"driver": "probe-rs", "resource": "probe"},
+    "cli-tool": {"driver": "cli-tool", "resource": "probe", "exe": "probe-rs", "verifies": True, "commands": {
+        "flash": ["{exe}", "download", "--chip", "{chip}", "--binary-format", "bin", "--base-address", "{base_address}", "{image}"],
+        "verify": ["{exe}", "verify", "--chip", "{chip}", "--binary-format", "bin", "--base-address", "{base_address}", "{image}"],
+        "reset_hard": ["{exe}", "reset", "--chip", "{chip}"]}},
     "openocd": {"driver": "openocd", "resource": "probe", "target_cfg": "target/dummy.cfg"},
     "openocd-server": {"driver": "openocd", "resource": "ocd"},
 }
@@ -129,6 +133,10 @@ def test_flash_boot_and_update(mcp, profiles, fake_tools):
                                 "bin", "--base-address", "0x8000000"]
         assert {c[1] for c in calls} == {"download", "verify", "reset"}
         assert calls[-1][1] == "reset"  # after the download, which verifies
+    elif flasher["driver"] == "cli-tool":
+        assert next(c for c in calls if c[1] == "download")[:8] == [
+            "probe-rs", "download", "--chip", "DUMMY0001", "--binary-format", "bin", "--base-address", "0x8000000"]
+        assert calls[-1] == ["probe-rs", "reset", "--chip", "DUMMY0001"]
     else:
         assert {tuple(c[:5]) for c in calls} == {("openocd", "-f", "interface/stlink.cfg", "-f", "target/dummy.cfg")}
         program = next(c[-1] for c in calls if c[-1].startswith("program "))

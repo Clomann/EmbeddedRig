@@ -156,6 +156,23 @@ Dangerous steps, such as erasing the whole flash (`flash --erase`), need the tar
 `safety.allow` and a confirmation: `--yes` in the CLI, `confirm` in MCP. The MCP `flash` tool
 asks the user itself when the client supports elicitation.
 
+A board whose flashing tool has no backend here needs no code either: `driver: cli-tool` runs the
+commands its profile gives, here for a board with a UART bootloader.
+
+```yaml
+capabilities:
+  flash:
+    driver: cli-tool
+    resource: uart        # {path}: its serial port
+    exe: esptool
+    base_address: 0
+    verifies: true        # the flash command checks what it wrote
+    commands:
+      flash:      ["{exe}", "--port", "{path}", "write-flash", "{base_address}", "{image}"]
+      reset_hard: ["{exe}", "--port", "{path}", "--after", "hard-reset", "run"]
+  reset: { via: flash }
+```
+
 Power is switched through an outlet: a bench resource of type `power_switch` that names the
 backend switching it. A target names its outlet in `capabilities.power` (without a `driver`, a
 capability uses the backend its bench resource names), and `powers` lists the bench resources

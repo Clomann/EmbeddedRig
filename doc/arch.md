@@ -49,6 +49,12 @@ core and the MCP tools don't change.
   EmbeddedRig, such as the IDE's. What needs only the ELF stays ours and needs no target:
   `elf_symbolize`, `elf_size_report` and `fault_decode` (a Cortex-M fault dump from a log).
 
+## Flashing tools
+
+`probe-rs` and `openocd` have backends of their own. Any other tool with a command line needs only
+its command templates in the target profile (`driver: cli-tool`), such as `esptool` for a UART
+bootloader.
+
 ## Power switches
 
 One `power` capability (on, off, cycle) with one backend per kind of switch
