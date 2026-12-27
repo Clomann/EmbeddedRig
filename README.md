@@ -7,6 +7,30 @@ replaceable, factory-selected implementations.
 - Plan: [PLAN.md](PLAN.md)
 - Architecture: [doc/arch.md](doc/arch.md)
 
+## Use cases
+
+A developer, an AI agent and CI use one core library, through the CLI, the MCP server and the pytest
+plugin. They can share a bench: whoever uses a target holds a lease on it, so nobody flashes it in the
+middle of someone else's test. What can do lasting damage, such as erasing the whole flash, has to be
+allowed in the target's profile and confirmed.
+
+**Develop and debug firmware:** build, flash and watch it run, on a board or in simulation. The
+operations are the same for both; a target's YAML profile says what is behind them.
+
+![Use case diagram: a developer or an AI agent builds and flashes firmware, watches the console, calls the device's API, debugs the running firmware, traces a crash to its source line, and checks signals and CAN traffic](doc/images/use-cases-develop.png)
+
+**Test firmware:** turn what you tried in a session into a pytest test, and run it again in CI
+without an agent.
+
+![Use case diagram: a developer or an AI agent turns a session into a test; they and CI run bench suites, which can compare two firmware builds, and test software updates, also with a corrupt image or a power cut](doc/images/use-cases-test.png)
+
+Not all of this has been tried on real hardware yet: signals, CAN traffic and a power cut during an
+update have only run in simulation. [Status](#status) has the details.
+
+The diagrams' sources are [use-cases-develop.drawio](doc/images/use-cases-develop.drawio) and
+[use-cases-test.drawio](doc/images/use-cases-test.drawio), exported like the
+[architecture diagram](doc/arch.md).
+
 ## Status
 
 Early (0.1.0, see the [changelog](CHANGELOG.md)), and in use on one lab bench.
@@ -14,9 +38,9 @@ Early (0.1.0, see the [changelog](CHANGELOG.md)), and in use on one lab bench.
 - **Tried on a real board** (dual-core STM32H745 over ST-LINK and OpenOCD): flashing each core,
   reset, power cuts through a USB hub, REST, the firmware's own update over HTTP, and debugging. An
   ESP8266 over its serial port: build and flash with tools in a container of their own, console.
-- **Tested in simulation only:** probe-rs, the serial test API, CAN, smart plugs, the RTT
-  console (against a model of OpenOCD's RTT), updates through MCUmgr (against a model of a
-  Zephyr board), and the logic analyzer (against Saleae's simulated devices).
+- **Tested in simulation only:** probe-rs, the serial test API, CAN, smart plugs, a power cut
+  during an update, the RTT console (against a model of OpenOCD's RTT), updates through MCUmgr
+  (against a model of a Zephyr board), and the logic analyzer (against Saleae's simulated devices).
 - **Not there yet:** oscilloscopes. See the milestones in [PLAN.md](PLAN.md).
 
 The profiles in this repo describe a simulated dummy device and firmware running in Renode, so
