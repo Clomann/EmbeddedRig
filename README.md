@@ -157,7 +157,8 @@ Dangerous steps, such as erasing the whole flash (`flash --erase`), need the tar
 asks the user itself when the client supports elicitation.
 
 A board whose flashing tool has no backend here needs no code either: `driver: cli-tool` runs the
-commands its profile gives, here for a board with a UART bootloader.
+commands its profile gives, here for a board with a UART bootloader. The console may use the same
+serial port; it lets go of it while the tool runs.
 
 ```yaml
 capabilities:
@@ -170,7 +171,8 @@ capabilities:
     commands:
       flash:      ["{exe}", "--port", "{path}", "write-flash", "{base_address}", "{image}"]
       reset_hard: ["{exe}", "--port", "{path}", "--after", "hard-reset", "run"]
-  reset: { via: flash }
+  reset:   { via: flash }
+  console: { driver: serial_console, resource: uart }
 ```
 
 Power is switched through an outlet: a bench resource of type `power_switch` that names the

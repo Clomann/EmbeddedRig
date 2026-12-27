@@ -455,9 +455,10 @@ class Lab:
             _check_dangerous(rt.target, "flash.erase_all", "erasing the whole flash", confirm)
         path, slot, base = self._flash_image(rt, image, slot)
         rt.state = None
-        flasher = self._capability(rt, "flash")
-        warnings = self._mark_outputs(rt)
-        with heartbeat(progress, f"{name}: flashing {path.name}", interval=self.progress_interval):
+        with (
+            self._flash_tool(rt, "flash") as (flasher, warnings),
+            heartbeat(progress, f"{name}: flashing {path.name}", interval=self.progress_interval),
+        ):
             report = flasher.flash(path, erase=erase, verify=verify, base_address=base)
         runs_since = time.monotonic()
         data: dict[str, Any] = {
@@ -495,9 +496,8 @@ class Lab:
         iface = self._health_interface(rt, wait_s)
         debug.check_free(rt, "reset")
         rt.state = None
-        resetter = self._capability(rt, "reset")
-        warnings = self._mark_outputs(rt)
-        resetter.reset(kind)
+        with self._flash_tool(rt, "reset") as (resetter, warnings):
+            resetter.reset(kind)
         done = time.monotonic()
         summary, data = f"{name}: {kind} reset", {"kind": kind, "console_cursor": rt.console_mark}
         if iface is not None:
@@ -973,6 +973,8 @@ class Lab:
     @_guarded
     def _ensure_image(self, rt: TargetRuntime, image: str | None, slot: str | None) -> Result:
         path, _, base = self._flash_image(rt, image, slot)
+        if port := self._tool_port(rt, "flash"):
+            rt.close_sessions_on({port})
         if self._capability(rt, "flash").matches(path, base_address=base) is True:
             return Result.success(f"{rt.target.name}: {path.name} already on target", {"skipped": True})
         return self.flash(rt.target.name, image, slot=slot)
@@ -1077,6 +1079,34 @@ class Lab:
                         interface=iface, attempts=attempts,
                     )
                 time.sleep(_HEALTH_INTERVAL_S)
+
+    @contextmanager
+    def _flash_tool(self, rt: TargetRuntime, kind: str) -> Iterator[tuple[Any, list[str]]]:
+        """The ``flash`` or ``reset`` capability and a list of warnings, with the outputs marked
+        before it is used. A tool that works over a serial port needs the port to itself: the
+        console and interfaces on it are closed first, and the outputs marked once the tool is
+        done, also when it failed."""
+        port = self._tool_port(rt, kind)
+        if port is None:
+            tool = self._capability(rt, kind)
+            yield tool, self._mark_outputs(rt)
+            return
+        warnings = [f"close: {e}" for e in rt.close_sessions_on({port})]
+        try:
+            yield self._capability(rt, kind), warnings
+        finally:
+            warnings += self._mark_outputs(rt)
+        console = rt.target.profile.capabilities.get("console")
+        if console and console.resource and rt.target.resource(console.resource)[0] == port:
+            warnings.append(f"the {kind} tool had the console's port: output until it was done is not captured")
+
+    def _tool_port(self, rt: TargetRuntime, kind: str) -> str | None:
+        """The serial port the capability's tool works over (e.g. a UART bootloader's), if it does."""
+        caps = rt.target.profile.capabilities
+        spec = caps.get(kind)
+        base = caps.get(spec.via) if spec and spec.via else spec
+        name, res = rt.target.resource(base.resource) if base and base.resource else (None, None)
+        return name if res is not None and res.type == "serial_port" else None
 
     def _mark_outputs(self, rt: TargetRuntime) -> list[str]:
         """Remember where console output and CAN frames start before an action that triggers some.

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import sys
 
 import pytest
 import yaml
@@ -294,3 +295,60 @@ def test_an_image_per_core(env, tmp_path, state_dir, monkeypatch, capsys):
         monkeypatch.setenv(key, value)
     assert main(["--profiles", str(root), "flash", "dummy-device", "--slot", "cm7"]) == 0, capsys.readouterr().out
     assert ran("program") == ["cm7.bin 0x8020000"]
+
+
+def test_flash_through_the_consoles_serial_port(env, sim, fake_tools, tmp_path, state_dir):
+    """A UART bootloader's tool opens the port that the console and an interface use: they let go of
+    it for flash, reset and the image check, and work again afterwards, also when the tool failed. The
+    tool is a script that locks the port as esptool does, then flashes the simulator."""
+    tool = tmp_path / "uart-tool"
+    tool.write_text(f"""#!{sys.executable}
+import os, sys, serial
+serial.Serial(sys.argv[1], exclusive=True)  # raises while another process or session has it
+os.execvp("probe-rs", ["probe-rs", *sys.argv[2:]])
+""")
+    tool.chmod(0o755)
+    image = ["--chip", "{chip}", "--binary-format", "{binary_format}", ["--base-address", "{base_address}"], "{image}"]
+    root = tmp_path / "profiles"
+    shutil.copytree(REPO_PROFILES, root)
+    path = root / "targets" / "dummy-device.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["capabilities"]["console"]["resource"] = "uart-api"
+    data["capabilities"]["flash"] = {
+        "driver": "cli-tool", "resource": "uart-api", "exe": str(tool), "commands": {
+            "flash": ["{exe}", "{path}", "download", *image], "verify": ["{exe}", "{path}", "verify", *image],
+            "reset_hard": ["{exe}", "{path}", "reset", "--chip", "{chip}"]}}
+    data["states"]["flashed"] = ["flash.ensure_image"]
+    path.write_text(yaml.safe_dump(data))
+    lab = Lab(root, env=env, state_dir=state_dir, holder="test-lab")
+
+    def console_answers() -> bool:
+        lab.console_send("dummy-device", "version")
+        return lab.console_expect("dummy-device", r"fw=\S+", timeout=3).ok
+
+    try:
+        assert lab.build("dummy-device", "v2").ok and console_answers()
+        flashed = lab.flash("dummy-device", wait_s=5)
+        assert flashed.ok and flashed.data["running"] and flashed.data["verified"] is False, flashed
+        assert "output until it was done is not captured" in flashed.warnings[-1]
+        assert lab.device_call("dummy-device", "get_version", via="rest").data["result"]["fw"] == "2.0.0"
+        assert console_answers()
+        assert lab.reset("dummy-device", wait_s=5).ok and console_answers()
+        checked = lab.ensure_state("dummy-device", "flashed", force=True)
+        assert checked.ok and checked.data["steps"][0]["skipped"], checked
+
+        corrupt = tmp_path / "corrupt.hex"
+        corrupt.write_text(":00000001FF\n")
+        assert lab.flash("dummy-device", str(corrupt)).error["code"] == "tool_failed"
+        assert lab.device_wait("dummy-device", "get_version", via="rest", timeout=5).ok  # it was reset
+        assert console_answers()
+    finally:
+        lab.close()
+
+    lab = Lab(root, env=env, state_dir=state_dir, holder="test-lab")
+    try:  # an interface on the port lets go of it as well
+        assert lab.device_call("dummy-device", "get_version", via="test_api").ok
+        reset = lab.reset("dummy-device")
+        assert reset.ok, reset
+    finally:
+        lab.close()

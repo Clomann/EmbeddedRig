@@ -53,7 +53,9 @@ core and the MCP tools don't change.
 
 `probe-rs` and `openocd` have backends of their own. Any other tool with a command line needs only
 its command templates in the target profile (`driver: cli-tool`), such as `esptool` for a UART
-bootloader.
+bootloader. A tool whose bench resource is a serial port gets the port to itself: `flash` and `reset`
+close the console and the interfaces on it first and open the console again afterwards, so the output
+in between, such as a boot message, is not captured.
 
 ## Power switches
 
