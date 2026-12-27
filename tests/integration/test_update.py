@@ -11,6 +11,7 @@ from helpers import REPO_PROFILES, Proxy
 from mcp import Client
 
 from embeddedrig.core.lab import Lab
+from embeddedrig.device.updaters import step_updater
 from embeddedrig.frontends.mcp_server.server import create_server
 from embeddedrig.simulators.dummy_device.image import build_image
 
@@ -57,10 +58,11 @@ def test_update_takes_the_expected_version_from_the_image(mcp, tmp_path):
     assert again["warnings"][0].startswith("the device ran 1.3.0 before too: an image its bootloader rejected")
 
 
-def test_update_sees_a_restart_quicker_than_its_poll(sim, env, tmp_path):
+def test_update_sees_a_restart_quicker_than_its_poll(sim, env, tmp_path, monkeypatch):
     """A restart between two polls of the reconnect (1 s apart here, the device down for 0.3 s)
     still counts: the device's uptime went down. The device just booted, so the update waits
     until its uptime can go down."""
+    monkeypatch.setattr(step_updater, "UPTIME_FLOOR", 2)  # shorter, as the simulator answers at once
     root = tmp_path / "profiles"
     shutil.copytree(REPO_PROFILES, root)
     target = root / "targets" / f"{TARGET}.yaml"

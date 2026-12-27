@@ -34,6 +34,9 @@ class Board(ThreadingHTTPServer):
         self.applies = True  # False: it refuses to install the image
         self.down_s = 0.0  # how long it is down after ``apply``
         self.up_at = 0.0
+        self.clock: float | None = None  # its speed: the board answers ``apply``, and requests from
+        # its down time once it is up again, but late, as when TCP sends them again
+        self.booted = time.monotonic()
         self.leaves = False  # True: it stops listening once the image is verified
         self.requests: list[str] = []
         self.status = {"upload_state": "idle", "error_reason": "none", "apply_ready": False}
@@ -66,9 +69,14 @@ class Handler(BaseHTTPRequestHandler):
         board.requests.append(f"GET {self.path}")
         if (left := board.up_at - time.monotonic()) > 0:
             time.sleep(left)  # down: no answer
-            return
+            if board.clock is None:
+                return
+            time.sleep(0.5)
         if self.path == "/api/version":
             self._answer(200, f'{{"firmware": "{board.version}", "hw_rev": 1}}')
+        elif self.path == "/api/status":
+            uptime = int((time.monotonic() - board.booted) * (board.clock or 1))
+            self._answer(200, json.dumps({"mode": "idle", "uptime_s": uptime, "temp_c": 21, "hum_pct": 40}))
         elif self.path == "/iap/prepare":
             self._answer(200, '{"ok": true}')
         elif self.path == "/iap/apply":
@@ -88,12 +96,16 @@ class Handler(BaseHTTPRequestHandler):
             reason = "image_not_verified" if board.applies else "logger_running"
             self._answer(200, json.dumps({"ok": False, "reason": reason}))
             return
-        self.send_response(200)
-        self.end_headers()  # the header is out, then the board resets: no body, and nobody hangs up
+        if board.clock is not None:
+            self._answer(200, '{"ok": true}')
+        else:
+            self.send_response(200)
+            self.end_headers()  # the header is out, then the board resets: no body, and nobody hangs up
         board.version = "2.0.0"
         board.status.update(upload_state="idle", apply_ready=False)
-        board.up_at = time.monotonic() + board.down_s
-        time.sleep(3)
+        board.booted = board.up_at = time.monotonic() + board.down_s
+        if board.clock is None:
+            time.sleep(3)
 
     def do_POST(self) -> None:
         board = self.server
@@ -224,6 +236,15 @@ def test_activate_that_did_not_restart_the_device(board, image, make_lab):
     gone = lab.device_update(TARGET, image)
     assert gone.error["details"]["failed_phase"] == "activate", gone.summary
     assert "device not reachable" in gone.summary
+
+
+def test_a_restart_seen_only_by_a_late_answer(board, image, make_lab):
+    """The poll during a short restart is answered seconds of the device's time after the boot, as in
+    Renode, whose clock runs fast then: the uptime still shows that it restarted."""
+    board.clock, board.down_s, board.booted = 8.0, 0.2, time.monotonic()
+    lab = make_lab({"reconnect": {"op": "get_status", "uptime": "$.uptime_s", "interval": 0.1, "timeout": 5}})
+    done = lab.device_update(TARGET, image)
+    assert done.ok, done.summary
 
 
 def test_an_image_of_the_wrong_size_is_not_sent(board, image, make_lab, monkeypatch):

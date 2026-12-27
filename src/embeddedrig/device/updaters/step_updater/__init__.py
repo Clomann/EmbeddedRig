@@ -58,9 +58,10 @@ found (e.g. an encrypted one) is updated without the comparison.
 device stops answering, so the old firmware can't pass for the new one. A restart can be quicker
 than the poll, e.g. a bootloader that rejects the image and boots the old one: with ``uptime``,
 the path of the device's uptime in the step's result, the step runs before ``activate`` too, and
-a lower uptime afterwards counts as the restart. So that a restart shows in whole seconds, it
-waits there (up to ``UPTIME_WAIT_S``) until the uptime is at least ``UPTIME_FLOOR``: a device
-just booted, or a simulator whose clock runs slow while it takes the upload, starts near 0.
+a lower uptime afterwards counts as the restart. It waits there (up to ``UPTIME_WAIT_S``) until
+the uptime is at least ``UPTIME_FLOOR``, more than a device can have when it first answers after
+the restart: a request sent while it was down may be answered only seconds after the boot (TCP
+sends it again after 1 and 3 s), and Renode's clock can run several times too fast then.
 
 A device may restart before its answer to ``activate`` is out. With ``down_first``, an answer
 that is lost after the request went out doesn't fail the update: ``reconnect`` and ``check``
@@ -106,8 +107,8 @@ _CONTROL = frozenset(
 _NEEDS_ANSWER = frozenset({"expect", "until", "fail_if", "reason", "version"})
 _MISSING = object()
 _DOWN = object()  # the device didn't answer
-UPTIME_FLOOR = 2  # the uptime a restart goes down from, at least
-UPTIME_WAIT_S = 10.0  # the longest wait for it before activate
+UPTIME_FLOOR = 10  # the uptime a restart goes down from, at least
+UPTIME_WAIT_S = 30.0  # the longest wait for it before activate
 STATUS_TIMEOUT_S = 3.0  # for the update state after a failure
 RESTART_WAIT_S = 10.0  # after activate without an answer: the longest wait for the device to go down
 
