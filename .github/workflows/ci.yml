@@ -38,6 +38,22 @@ jobs:
       - run: lint-imports
       - run: ruff check src tests
 
+  package:
+    name: Installed package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install build && python -m build
+      - run: tests/check-package.sh dist/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+
   renode:
     name: Firmware in Renode
     runs-on: ubuntu-latest

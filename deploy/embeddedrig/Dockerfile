@@ -31,6 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
 ARG EXTRAS=serial,http,saleae,labgrid,can,mcumgr,pytest,elf
 COPY pyproject.toml README.md LICENSE /src/
 COPY src /src/src
+COPY profiles /src/profiles
 RUN --mount=type=cache,id=embeddedrig-pip,target=/root/.cache/pip \
     python3 -m venv /opt/embeddedrig \
     && /opt/embeddedrig/bin/pip install "/src[${EXTRAS}]"

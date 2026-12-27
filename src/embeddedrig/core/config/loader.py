@@ -48,6 +48,14 @@ def profile_folders(value: str) -> list[Path]:
     return [Path(part).expanduser().resolve() for part in value.split(os.pathsep) if part]
 
 
+def default_profile_folders(env: Mapping[str, str] = os.environ) -> list[Path]:
+    """``$EMBEDDEDRIG_PROFILES``, else ``./profiles``; without either the examples in the installed
+    package, which need no hardware."""
+    folders = profile_folders(env.get("EMBEDDEDRIG_PROFILES") or "profiles")
+    examples = Path(__file__).parents[2] / "example_profiles"
+    return [examples] if not env.get("EMBEDDEDRIG_PROFILES") and not folders[0].is_dir() and examples.is_dir() else folders
+
+
 def expand_env(value: Any, env: Mapping[str, str], unresolved: set[str]) -> Any:
     """Expand ``${VAR}`` and ``${VAR:-default}`` in all strings; unset ones stay literal."""
     if isinstance(value, str):

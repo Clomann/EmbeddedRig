@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -12,7 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
 from embeddedrig import __version__
-from embeddedrig.core.config.loader import profile_folders
+from embeddedrig.core.config.loader import default_profile_folders
 from embeddedrig.core.lab import Lab
 from embeddedrig.frontends.mcp_server import resources
 from embeddedrig.frontends.mcp_server.tools import (
@@ -49,10 +48,6 @@ embeddedrig://<target>/console (buffered output, without moving the console_read
 LEASE_IDLE_S = 300.0
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
-
-
-def default_profile_folders() -> list[Path]:
-    return profile_folders(os.environ.get("EMBEDDEDRIG_PROFILES") or "profiles")
 
 
 def create_server(lab: Lab) -> MCPServer:

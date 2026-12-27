@@ -80,6 +80,10 @@ mcumgr = "embeddedrig.device.updaters.mcumgr:McumgrUpdater"
 [tool.hatch.build.targets.wheel]
 packages = ["src/embeddedrig", "src/embeddedrig_panel"]
 
+# The simulated benches' profiles, so that an installed package has something to try.
+[tool.hatch.build.targets.wheel.force-include]
+"profiles" = "embeddedrig/example_profiles"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
