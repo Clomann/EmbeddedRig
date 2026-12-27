@@ -23,6 +23,17 @@ docker compose up --build --wait     # the first build takes a few minutes
 ./smoke-test.sh                      # flashes a firmware into Renode and talks to it
 ```
 
+**Without building:** each release has its images on GitHub, for x86-64. Check out its tag, put these lines
+into `.env`, and use `docker compose pull` and `docker compose up --no-build --wait`:
+
+```sh
+EMBEDDEDRIG_IMAGES=ghcr.io/clomann/
+EMBEDDEDRIG_VERSION=0.1.0
+```
+
+The image of `logic2` isn't published, and the published `embeddedrig` can't drive a Saleae, because both
+would contain Saleae's software. For a Saleae build the images yourself.
+
 Then connect an MCP client, e.g. `claude mcp add --transport http embeddedrig
 http://127.0.0.1:8765/mcp`, and ask it for the targets; or use the CLI in the container:
 

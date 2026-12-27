@@ -4,11 +4,23 @@ build-backend = "hatchling.build"
 
 [project]
 name = "embeddedrig"
-version = "0.0.1"
+version = "0.1.0"
 description = "Generic MCP server and test library for embedded integration tests"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{ name = "Clemens Bromann" }]
+keywords = ["embedded", "firmware", "testing", "hardware-in-the-loop", "mcp", "pytest"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: Pytest",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Embedded Systems",
+    "Topic :: Software Development :: Testing",
+]
 requires-python = ">=3.11"
 dependencies = [
     "jsonschema>=4.0",
@@ -32,6 +44,11 @@ dev = [
     "logic2-automation>=2.4.51", "pyelftools>=0.30", "labgrid==26.1",
     "python-can>=4.5", "smp>=4.3",
 ]
+
+[project.urls]
+Repository = "https://github.com/Clomann/EmbeddedRig"
+Changelog = "https://github.com/Clomann/EmbeddedRig/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Clomann/EmbeddedRig/issues"
 
 [project.scripts]
 embeddedrig = "embeddedrig.frontends.cli.main:main"
@@ -83,6 +100,9 @@ packages = ["src/embeddedrig", "src/embeddedrig_panel"]
 # The simulated benches' profiles, so that an installed package has something to try.
 [tool.hatch.build.targets.wheel.force-include]
 "profiles" = "embeddedrig/example_profiles"
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/profiles", "/README.md", "/LICENSE", "/CHANGELOG.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -26,7 +26,7 @@ services:
     build: !override
       context: ./tools
       target: esp
-    image: embeddedrig-esp-tools:local
+    image: ${EMBEDDEDRIG_IMAGES:-}embeddedrig-esp-tools:${EMBEDDEDRIG_VERSION:-local}
     device_cgroup_rules:
       - "c 166:* rmw"
       - "c 188:* rmw"
@@ -38,7 +38,7 @@ services:
   # devices, so the probe survives a reconnect; udev rules on the host make it writable.
   openocd:
     build: ./openocd
-    image: embeddedrig-openocd:local
+    image: ${EMBEDDEDRIG_IMAGES:-}embeddedrig-openocd:${EMBEDDEDRIG_VERSION:-local}
     restart: unless-stopped
     init: true
     environment:

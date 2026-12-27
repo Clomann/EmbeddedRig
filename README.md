@@ -9,10 +9,11 @@ replaceable, factory-selected implementations.
 
 ## Status
 
-Early (0.0.1, no release yet), and in use on one lab bench.
+Early (0.1.0, see the [changelog](CHANGELOG.md)), and in use on one lab bench.
 
 - **Tried on a real board** (dual-core STM32H745 over ST-LINK and OpenOCD): flashing each core,
-  reset, power cycles through a USB hub, the firmware's own update over HTTP, and debugging.
+  reset, power cuts through a USB hub, REST, the firmware's own update over HTTP, and debugging. An
+  ESP8266 over its serial port: build and flash with tools in a container of their own, console.
 - **Tested in simulation only:** probe-rs, the serial test API, CAN, smart plugs, the RTT
   console (against a model of OpenOCD's RTT), updates through MCUmgr (against a model of a
   Zephyr board), and the logic analyzer (against Saleae's simulated devices).
@@ -21,7 +22,25 @@ Early (0.0.1, no release yet), and in use on one lab bench.
 The profiles in this repo describe a simulated dummy device and firmware running in Renode, so
 everything below can be tried without hardware.
 
-## Setup
+## Quick start
+
+With Python 3.11 or newer, on Linux or macOS. The package has example profiles for a simulated device:
+
+```sh
+python3 -m venv venv && . venv/bin/activate
+pip install 'embeddedrig[serial,http] @ https://github.com/Clomann/EmbeddedRig/releases/download/v0.1.0/embeddedrig-0.1.0-py3-none-any.whl'
+embeddedrig-dummy-device run --env-file device.env >/dev/null &     # the simulated device
+sleep 1; . ./device.env
+embeddedrig ensure-state dummy-device app                    # build, flash, reset, wait for the boot
+embeddedrig console dummy-device send version --expect 'fw=\S+'
+kill %1
+```
+
+For your own board, write its profiles ([deploy/README.md](deploy/README.md#a-real-board) has a small
+set) and put them into `./profiles`, or name their folder with `--profiles`. The bench in containers and
+its published images are described there too.
+
+## Setup for development
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate

@@ -1,0 +1,90 @@
+name: Release
+
+# A tag vX.Y.Z: CI once more, then the package and the images on GitHub. The images leave out
+# everything that contains Saleae's software: the driver extra 'saleae' and the image 'logic2'.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: The tag is the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          grep -qx "version = \"$version\"" pyproject.toml
+          grep -qx "## $version" CHANGELOG.md
+          grep -q "embeddedrig-$version-py3" README.md
+          grep -qx "EMBEDDEDRIG_VERSION=$version" deploy/README.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    name: Images
+    needs: [version, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true # the debugger, built into the image
+      - name: Log in to the registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
+      - name: Build all, then push all
+        run: |
+          prefix=$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}
+          build() {
+            local name=$1; shift
+            docker build -t "$prefix/$name:$VERSION" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" "$@"
+          }
+          build embeddedrig -f deploy/embeddedrig/Dockerfile \
+            --build-arg EXTRAS=serial,http,labgrid,can,mcumgr,pytest,elf .
+          if docker run --rm "$prefix/embeddedrig:$VERSION" python -c 'import saleae' 2>/dev/null; then
+            echo "Saleae's package is in the image" >&2; exit 1
+          fi
+          build embeddedrig-renode deploy/renode
+          build embeddedrig-openocd deploy/openocd
+          build embeddedrig-tools --target base deploy/tools
+          build embeddedrig-esp-tools --target esp deploy/tools
+          for name in embeddedrig embeddedrig-renode embeddedrig-openocd embeddedrig-tools embeddedrig-esp-tools; do
+            docker push --quiet "$prefix/$name:$VERSION"
+          done
+
+  release:
+    name: GitHub release
+    needs: [version, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: |
+          awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "EmbeddedRig $VERSION" --notes-file notes.md

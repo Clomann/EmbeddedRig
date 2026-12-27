@@ -82,6 +82,13 @@ them all.
 - `test_elf_tools.py` runs by default on the same release's ELF, downloaded once into pytest's
   cache (SHA-256 checked); without a network and no cached copy it skips.
 
+## Releases
+
+Set the version in `pyproject.toml`, the README's quick start and `deploy/README.md`, and describe it in
+`CHANGELOG.md`. The maintainer pushes the tag `vX.Y.Z`; `.github/workflows/release.yml` runs CI again and
+then publishes the package and the images on GitHub. Nothing with Saleae's software may be published
+(decision 0012).
+
 ## Commits
 
 Follow the commit skill in [.agents/skills/commit-notes/SKILL.md](.agents/skills/commit-notes/SKILL.md):

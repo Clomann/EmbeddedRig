@@ -3,7 +3,7 @@
 #   docker compose up --build --wait
 #
 # EmbeddedRig then serves MCP on http://127.0.0.1:8765/mcp. For a real board add
-# compose.hardware.yml; README.md has the steps and the variables.
+# compose.hardware.yml; README.md has the steps and the variables, also for the published images.
 
 name: embeddedrig
 
@@ -14,7 +14,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/embeddedrig/Dockerfile
-    image: embeddedrig:local
+    image: ${EMBEDDEDRIG_IMAGES:-}embeddedrig:${EMBEDDEDRIG_VERSION:-local}
     restart: unless-stopped
     init: true
     environment:
@@ -33,7 +33,7 @@ services:
   # firmware's REST API. Renode itself runs unprivileged.
   renode:
     build: ./renode
-    image: embeddedrig-renode:local
+    image: ${EMBEDDEDRIG_IMAGES:-}embeddedrig-renode:${EMBEDDEDRIG_VERSION:-local}
     restart: unless-stopped
     init: true
     environment:
@@ -53,7 +53,7 @@ services:
     build:
       context: ./tools
       target: base
-    image: embeddedrig-tools:local
+    image: ${EMBEDDEDRIG_IMAGES:-}embeddedrig-tools:${EMBEDDEDRIG_VERSION:-local}
     restart: unless-stopped
     init: true
     volumes:

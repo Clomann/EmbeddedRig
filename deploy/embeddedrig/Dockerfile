@@ -36,6 +36,7 @@ RUN --mount=type=cache,id=embeddedrig-pip,target=/root/.cache/pip \
     python3 -m venv /opt/embeddedrig \
     && /opt/embeddedrig/bin/pip install "/src[${EXTRAS}]"
 COPY --from=debugger /out/embedded-debugger-mcp /opt/embeddedrig/bin/
+COPY third_party/embedded-debugger-mcp/LICENSE /opt/embeddedrig/share/licenses/embedded-debugger-mcp/
 COPY profiles/benches/renode.yaml /opt/embeddedrig/profiles/benches/
 COPY profiles/boards/renode-*.yaml /opt/embeddedrig/profiles/boards/
 COPY profiles/targets/*-renode.yaml /opt/embeddedrig/profiles/targets/
