@@ -89,6 +89,8 @@ class Factory:
             return f"does not provide '{kind}'"
         if impl.hosts is not None and self.ctx.os not in impl.hosts:
             return f"not supported on host OS '{self.ctx.os}'"
+        if config.get("tool_host") and not impl.runs_on:
+            return "can't run its tool on another host ('runs_on')"
         for exe in impl.requires_exe:
             if self.ctx.which(exe) is None:
                 return f"executable '{exe}' not found on PATH"

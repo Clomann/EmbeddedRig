@@ -1,0 +1,45 @@
+#!/bin/sh
+# Let EmbeddedRig run this container's tools over SSH (doc/design_decisions/0013-tool-hosts.md).
+# Needs an OpenSSH server and bash, but no root. Everything the container's environment holds, such
+# as PATH, is there for the tools too.
+#
+# TOOL_LOGIN: a folder shared with EmbeddedRig. The first tool host makes the keys in it:
+#   id_ed25519   EmbeddedRig's key, the only one that may log in
+#   host_ed25519 the host key of every tool host here, which known_hosts names
+set -eu
+login=${TOOL_LOGIN:-/run/tool-login}
+port=${TOOL_PORT:-22}
+umask 077
+
+if [ ! -f "$login/known_hosts" ]; then
+    [ -w "$login" ] || { echo "tool-host: $login is not writable for user $(id -u)" >&2; exit 1; }
+    if mkdir "$login/.lock" 2>/dev/null; then
+        rm -f "$login"/id_ed25519* "$login"/host_ed25519*
+        ssh-keygen -q -t ed25519 -N '' -C embeddedrig -f "$login/id_ed25519"
+        ssh-keygen -q -t ed25519 -N '' -C tool-host -f "$login/host_ed25519"
+        echo "* $(cut -d' ' -f1,2 "$login/host_ed25519.pub")" > "$login/known_hosts.new"
+        mv "$login/known_hosts.new" "$login/known_hosts"  # last: the login is complete
+        rmdir "$login/.lock"
+    fi
+    n=0  # another container is making them
+    while [ ! -f "$login/known_hosts" ]; do
+        n=$((n + 1))
+        [ $n -le 20 ] || { rmdir "$login/.lock"; echo "tool-host: no keys in $login" >&2; exit 1; }
+        sleep 1
+    done
+fi
+
+run=$(mktemp -d)
+export -p > "$run/environment"
+cat > "$run/command" <<EOF
+. "$run/environment"
+exec sh -c "\$SSH_ORIGINAL_COMMAND"
+EOF
+
+echo "tool-host: ready on port $port"
+exec "$(command -v sshd || echo /usr/sbin/sshd)" -D -e -f /dev/null \
+    -o Port="$port" -o ListenAddress="${TOOL_ADDRESS:-0.0.0.0}" -o PidFile=none -o LogLevel=ERROR \
+    -o HostKey="$login/host_ed25519" -o AuthorizedKeysFile="$login/id_ed25519.pub" -o StrictModes=no \
+    -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o UsePAM=no \
+    -o DisableForwarding=yes -o PermitTTY=no -o ClientAliveInterval=5 -o ClientAliveCountMax=3 \
+    -o ForceCommand="sh $run/command"

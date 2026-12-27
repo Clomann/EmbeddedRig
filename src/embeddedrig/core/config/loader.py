@@ -130,6 +130,11 @@ def check_target(t: TargetProfile, ps: ProfileSet) -> list[str]:
     for kind, cap in t.capabilities.items():
         if cap.resource:
             check_resource(cap.resource, f"capabilities.{kind}")
+        if cap.runs_on:
+            check_resource(cap.runs_on, f"capabilities.{kind}.runs_on")
+            host = bench.resources.get(t.resource_name(cap.runs_on)) if bench else None
+            if host is not None and host.type != "tool_host":
+                problems.append(f"capabilities.{kind}.runs_on: '{cap.runs_on}' is a {host.type}, not a tool_host")
         if cap.powers and kind != "power":
             problems.append(f"capabilities.{kind}: 'powers' belongs to the power capability")
         if cap.slots and kind != "flash":

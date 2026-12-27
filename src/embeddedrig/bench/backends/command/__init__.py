@@ -25,6 +25,8 @@ apply as for a build; ``timeout`` defaults to 30 s per power command.
 Executables are also looked up next to the running Python, so tools installed into the same
 environment as embeddedrig are found even when it is not activated. One given as a relative
 path, such as ``./build.sh``, is relative to ``cwd``.
+
+With ``runs_on`` the commands run on a tool host (``bench/tool_host.py``), in the same ``cwd`` there.
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ from typing import Any
 from embeddedrig.bench.backends.base import Backend
 from embeddedrig.bench.capabilities.build import BuildReport, BuildSystem
 from embeddedrig.bench.capabilities.power import PowerSwitch
+from embeddedrig.bench.tool_host import tool_host
 from embeddedrig.core.errors import ConfigError, NotSupported, OperationTimeout, ToolFailed
 from embeddedrig.core.host import HostContext
 
@@ -61,6 +64,10 @@ def _executable(cmd: Any) -> str | None:
     return None
 
 
+def _cwd(config: dict[str, Any]) -> Path:
+    return Path(str(config.get("cwd") or ".")).expanduser().resolve()
+
+
 def _power_commands(config: dict[str, Any]) -> dict[str, Any]:
     """``on``, ``off`` and ``state`` from the capability, else from its bench resource."""
     resource = config.get("resource") or {}
@@ -69,6 +76,7 @@ def _power_commands(config: dict[str, Any]) -> dict[str, Any]:
 
 class CommandBackend(Backend, BuildSystem, PowerSwitch):
     PROVIDES = frozenset({"build", "power"})
+    RUNS_ON = True
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)
@@ -76,7 +84,8 @@ class CommandBackend(Backend, BuildSystem, PowerSwitch):
         self.power_commands = _power_commands(config)
         if _executable(self.cmd) is None and self.power_commands["on"] is None:
             raise ConfigError("command backend needs 'cmd' (a build) or 'on' and 'off' (a power switch)")
-        self.cwd = Path(str(config.get("cwd") or ".")).expanduser().resolve()
+        self.cwd = _cwd(config)
+        self.host = tool_host(config)
         self.env = {str(k): str(v) for k, v in (config.get("env") or {}).items()}
         self.variants: dict[str, dict[str, Any]] = dict(config.get("variants") or {})
         self.timeout = float(config.get("timeout", 600))
@@ -87,19 +96,38 @@ class CommandBackend(Backend, BuildSystem, PowerSwitch):
         power = _power_commands(config)
         if config.get("cmd") is None and (power["on"] is None or power["off"] is None):
             return "needs 'cmd' (a build) or 'on' and 'off' commands (a power switch)"
+        host = tool_host(config)
         for cmd in (config.get("cmd"), *power.values()):
             if cmd is None:
                 continue
             exe = _executable(cmd)
             if exe is None:
                 return f"empty command {cmd!r}"
-            if "/" in exe:  # a path, which the command itself takes relative to its cwd
-                path = Path(str(config.get("cwd") or ".")).expanduser().resolve() / exe
+            if host:
+                if reason := host.missing(exe, cwd=_cwd(config)):
+                    return reason
+            elif "/" in exe:  # a path, which the command itself takes relative to its cwd
+                path = _cwd(config) / exe
                 if ctx.which(str(path)) is None:
                     return f"executable '{path}' not found"
             elif ctx.which(exe) is None and shutil.which(exe, path=_search_path()) is None:
                 return f"executable '{exe}' not found on PATH"
         return None
+
+    def _run(self, cmd: list[str] | str, env: dict[str, str], timeout: float) -> subprocess.CompletedProcess[str]:
+        if self.host:
+            return self.host.run(cmd, cwd=self.cwd, env=env, timeout=timeout)
+        return subprocess.run(
+            cmd,
+            check=False,
+            shell=isinstance(cmd, str),
+            cwd=self.cwd,
+            env={**os.environ, "PATH": _search_path(), **env},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=timeout,
+        )
 
     # -- BuildSystem -------------------------------------------------------------------
     def artifacts(self) -> dict[str, Path]:
@@ -108,7 +136,7 @@ class CommandBackend(Backend, BuildSystem, PowerSwitch):
     def build(self, variant: str | None = None) -> BuildReport:
         if _executable(self.cmd) is None:
             raise ConfigError("command backend needs 'cmd' for a build")
-        env = {**os.environ, "PATH": _search_path(), **self.env}
+        env = dict(self.env)
         if variant is not None:
             if variant not in self.variants:
                 raise NotSupported(f"unknown build variant '{variant}'", available=sorted(self.variants))
@@ -116,17 +144,7 @@ class CommandBackend(Backend, BuildSystem, PowerSwitch):
         self.cwd.mkdir(parents=True, exist_ok=True)
         start = time.monotonic()
         try:
-            proc = subprocess.run(
-                self.cmd,
-                check=False,
-                shell=isinstance(self.cmd, str),
-                cwd=self.cwd,
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                timeout=self.timeout,
-            )
+            proc = self._run(self.cmd, env, self.timeout)
             ok, log = proc.returncode == 0, proc.stdout
             if not ok:
                 log += f"\n[exit code {proc.returncode}]"
@@ -154,19 +172,8 @@ class CommandBackend(Backend, BuildSystem, PowerSwitch):
         cmd = self.power_commands[name]
         if _executable(cmd) is None:
             raise ConfigError(f"command backend has no '{name}' command for the power switch")
-        env = {**os.environ, "PATH": _search_path(), **self.env}
         try:
-            proc = subprocess.run(
-                cmd,
-                check=False,
-                shell=isinstance(cmd, str),
-                cwd=self.cwd,
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                timeout=self.power_timeout,
-            )
+            proc = self._run(cmd, self.env, self.power_timeout)
         except subprocess.TimeoutExpired as exc:
             raise OperationTimeout(f"power '{name}' command timed out after {self.power_timeout:g} s", command=cmd) from exc
         except OSError as exc:

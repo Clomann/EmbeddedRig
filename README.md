@@ -175,6 +175,22 @@ capabilities:
   console: { driver: serial_console, resource: uart }
 ```
 
+A tool can also run on another host or in a container that has it, over SSH: `runs_on` names a bench
+resource of type `tool_host`. That works for builds, `cli-tool`, `probe-rs` and `openocd`. Files and serial
+ports need the same path on both sides. [`deploy/`](deploy/README.md#tools) has ready containers and a
+base for your own, so a board with other tools doesn't need another EmbeddedRig
+([decision 0013](doc/design_decisions/0013-tool-hosts.md)).
+
+```yaml
+# bench
+resources:
+  esp-tools: { type: tool_host, ssh: tools@esp-tools, login: /run/tool-login }   # without login: your SSH keys
+# target
+capabilities:
+  build: { driver: command, runs_on: esp-tools, cmd: [pio, run], cwd: /workspace/firmware }
+  flash: { driver: cli-tool, runs_on: esp-tools, resource: uart, exe: esptool, commands: { ... } }
+```
+
 Power is switched through an outlet: a bench resource of type `power_switch` that names the
 backend switching it. A target names its outlet in `capabilities.power` (without a `driver`, a
 capability uses the backend its bench resource names), and `powers` lists the bench resources

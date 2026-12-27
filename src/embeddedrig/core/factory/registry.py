@@ -39,6 +39,10 @@ class Implementation:
         return None if types is None else frozenset(types)
 
     @property
+    def runs_on(self) -> bool:
+        return bool(self._attr("RUNS_ON", False))
+
+    @property
     def priority(self) -> int:
         return int(self._attr("PRIORITY", 100))
 

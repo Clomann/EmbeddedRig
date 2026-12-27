@@ -7,6 +7,8 @@ Metadata is declared as class attributes, read by the core's registry:
 - ``HOSTS``: host OS names it runs on (``None``: any)
 - ``REQUIRES_EXE``: executables that must be on ``PATH``
 - ``RESOURCE_TYPES``: bench resource types it can drive (``None``: any)
+- ``RUNS_ON``: whether it can run its tool on another host (a capability's ``runs_on``, given to
+  it as ``tool_host``; see ``bench/tool_host.py``)
 - ``PRIORITY``: order for ``driver: auto`` without ``prefer`` (lower first)
 """
 
@@ -23,6 +25,7 @@ class Backend:
     HOSTS: ClassVar[frozenset[str] | None] = None
     REQUIRES_EXE: ClassVar[tuple[str, ...]] = ()
     RESOURCE_TYPES: ClassVar[frozenset[str] | None] = None
+    RUNS_ON: ClassVar[bool] = False
     PRIORITY: ClassVar[int] = 100
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:

@@ -27,6 +27,12 @@ def used_resources(target: Target) -> list[str]:
     return sorted(names)
 
 
+def tool_hosts(target: Target) -> list[str]:
+    """The hosts the target's tools run on. Several targets may use one at a time, so they aren't
+    part of the lease."""
+    return sorted({target.resource(c.runs_on)[0] for c in target.profile.capabilities.values() if c.runs_on})
+
+
 def lease_keys(target: Target) -> list[str]:
     """The target itself plus every bench resource it uses."""
     return [f"target:{target.name}"] + [f"resource:{target.profile.bench}/{n}" for n in used_resources(target)]

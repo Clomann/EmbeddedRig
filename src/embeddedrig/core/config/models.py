@@ -84,6 +84,9 @@ class FlashSlot(BaseModel):
 class CapabilitySpec(_WithParams):
     """How a target gets one capability: a driver (or ``auto``), or ``via`` another capability.
 
+    ``runs_on`` names the ``tool_host`` bench resource whose command line tools the driver uses, for
+    drivers that run one (``command``, ``cli-tool``, ``probe-rs``, ``openocd``); default: this host.
+
     For ``power`` only: ``powers`` names the bench resources that lose power with the target
     (e.g. a probe and a USB-UART on the same cable), and ``powers_timeout`` how long, in
     seconds, to wait for them after the power comes back.
@@ -96,6 +99,7 @@ class CapabilitySpec(_WithParams):
     prefer: list[str] = Field(default_factory=list)
     resource: str | None = None
     via: str | None = None
+    runs_on: str | None = None
     powers: list[str] = Field(default_factory=list)
     powers_timeout: float = 20.0
     slots: dict[str, FlashSlot] = Field(default_factory=dict)
@@ -104,6 +108,8 @@ class CapabilitySpec(_WithParams):
     def _via_is_exclusive(self) -> CapabilitySpec:
         if self.via and (self.driver or self.prefer):
             raise ValueError("'via' cannot be combined with 'driver' or 'prefer'")
+        if self.via and self.runs_on:
+            raise ValueError("'runs_on' belongs to the capability that 'via' names")
         return self
 
 

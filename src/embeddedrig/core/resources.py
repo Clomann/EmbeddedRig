@@ -8,6 +8,8 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from embeddedrig.bench.tool_host import RESOURCE_TYPE as TOOL_HOST
+from embeddedrig.bench.tool_host import check_tool_host
 from embeddedrig.core.config.models import Resource
 from embeddedrig.core.errors import ConfigError, EmbeddedRigError, ResourceUnavailable
 from embeddedrig.core.factory.registry import Registry
@@ -100,6 +102,10 @@ def probe_resource(
         if not host or not port:
             return status(UNKNOWN, "no host/port to probe")
         return _probe_tcp(status, str(host), str(port), timeout)
+
+    if res.type == TOOL_HOST:
+        reason = check_tool_host(res.model_dump())
+        return status(UNAVAILABLE, reason) if reason else status(OK, f"{params.get('ssh')} answers")
 
     if res.backend:
         impl = registry.get("backends", res.backend)

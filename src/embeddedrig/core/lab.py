@@ -62,7 +62,7 @@ from embeddedrig.core.resources import (
     wait_until_present,
 )
 from embeddedrig.core.results import Artifact, Result
-from embeddedrig.core.runtime import OnDemand, TargetRuntime, used_resources
+from embeddedrig.core.runtime import OnDemand, TargetRuntime, tool_hosts, used_resources
 from embeddedrig.core.schema import check_result, coerce, validate_args
 from embeddedrig.core.signals import (
     QUANTITIES,
@@ -273,7 +273,7 @@ class Lab:
                 available=sorted(benches), targets=self.targets.names(),
             )
         names = [bench] if bench else sorted(benches)
-        used = used_resources(target) if target else None
+        used = [*used_resources(target), *tool_hosts(target)] if target else None
         out: dict[str, Any] = {}
         counts: dict[str, int] = {}
         for b in names:
@@ -1936,6 +1936,8 @@ class Lab:
         out.update(sel.describe())
         if spec.resource:
             out["resource"] = t.profile.resource_name(spec.resource)
+        if spec.runs_on:
+            out["runs_on"] = t.profile.resource_name(spec.runs_on)
         if spec.slots:
             out["slots"] = {n: {"base_address": hex(s.base_address), "image": s.image} for n, s in spec.slots.items()}
         if not sel.ok:
@@ -2201,8 +2203,12 @@ def _journaled_signature(op: str) -> inspect.Signature | None:
 def _capability_config(t: Target, spec: CapabilitySpec | InterfaceSpec) -> dict[str, Any]:
     """What an implementation receives: its parameters, its bench resource and the board."""
     resource = t.resource(spec.resource)[1] if spec.resource else None
-    return {
+    config = {
         **spec.params,
         "resource": resource.model_dump() if resource else None,
         "board": t.board.model_dump(include={"mcu", "memory"}) if t.board else None,
     }
+    if runs_on := getattr(spec, "runs_on", None):
+        host = t.resource(runs_on)[1]
+        config["tool_host"] = host.model_dump() if host else {"type": "missing"}
+    return config

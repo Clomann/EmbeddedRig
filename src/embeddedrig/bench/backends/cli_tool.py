@@ -29,6 +29,7 @@ from typing import Any, ClassVar
 from embeddedrig.bench.backends.base import Backend
 from embeddedrig.bench.capabilities.flash import Flasher, FlashReport
 from embeddedrig.bench.capabilities.reset import ResetKind, Resetter
+from embeddedrig.bench.tool_host import tool_host
 from embeddedrig.core.errors import (
     ConfigError,
     EmbeddedRigError,
@@ -67,6 +68,7 @@ def _fields(s: str) -> list[str]:
 
 class CliToolBackend(Backend, Flasher, Resetter):
     PROVIDES = frozenset({"flash", "reset"})
+    RUNS_ON = True
     RESOURCE_TYPES = frozenset({"debug_probe"})
     EXE: ClassVar[str] = ""
     COMMANDS: ClassVar[dict[str, Template]] = {}
@@ -76,13 +78,18 @@ class CliToolBackend(Backend, Flasher, Resetter):
         super().__init__(config, ctx)
         self.commands: dict[str, Template] = {**self.COMMANDS, **(config.get("commands") or {})}
         self.timeout = float(config.get("timeout", 120))
-        self.exe = ctx.which(str(config.get("exe") or self.EXE)) or str(config.get("exe") or self.EXE)
+        self.host = tool_host(config)
+        exe = str(config.get("exe") or self.EXE)
+        self.exe = exe if self.host else ctx.which(exe) or exe
         self.variables = self._variables(config)
 
     @classmethod
     def check_available(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
         exe = str(config.get("exe") or cls.EXE)
-        if ctx.which(exe) is None:
+        if host := tool_host(config):
+            if reason := host.missing(exe):
+                return reason
+        elif ctx.which(exe) is None:
             return f"executable '{exe}' not found on PATH (or set 'exe' to its path)"
         variables = cls._variables(config)
         missing = [name for name in cls.REQUIRED if variables.get(name) is None]
@@ -94,7 +101,7 @@ class CliToolBackend(Backend, Flasher, Resetter):
     def _variables(cls, config: dict[str, Any]) -> dict[str, Any]:
         board = config.get("board") or {}
         resource = {k: v for k, v in (config.get("resource") or {}).items() if k not in ("type", "backend")}
-        params = {k: v for k, v in config.items() if k not in ("resource", "board", "commands")}
+        params = {k: v for k, v in config.items() if k not in ("resource", "board", "commands", "tool_host")}
         variables: dict[str, Any] = {**resource, **params}
         variables.setdefault("chip", (board.get("mcu") or {}).get("part"))
         flash = (board.get("memory") or {}).get("flash") or {}
@@ -125,9 +132,12 @@ class CliToolBackend(Backend, Flasher, Resetter):
             raise NotSupported(f"{self.EXE} backend has no '{op}' command", available=sorted(self.commands))
         argv = render(self.commands[op], {**self.variables, "exe": self.exe, **extra}, op)
         try:
-            proc = subprocess.run(
-                argv, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=self.timeout
-            )
+            if self.host:
+                proc = self.host.run(argv, timeout=self.timeout)
+            else:
+                proc = subprocess.run(
+                    argv, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=self.timeout
+                )
         except subprocess.TimeoutExpired as exc:
             raise OperationTimeout(f"{self.EXE} {op} timed out after {self.timeout:g} s", command=argv) from exc
         except OSError as exc:
