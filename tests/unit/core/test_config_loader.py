@@ -98,6 +98,20 @@ def test_bad_files_do_not_hide_good_ones(tmp_path, registry):
     assert "API provider 'openapi' not installed (installed: yaml)" in joined
 
 
+def test_first_folder_wins(tmp_path, registry):
+    own, shipped = tmp_path / "own", tmp_path / "shipped"
+    write(own, "boards/b.yaml", "board: b\nmcu: { name: mine }\n")
+    write(own, "boards/twice.yaml", "board: b\n")
+    write(shipped, "boards/b.yaml", "board: b\nmcu: { name: theirs }\n")
+    write(shipped, "boards/c.yaml", "board: c\n")
+    ps = load_profiles([own, tmp_path / "nope", shipped], registry, env={})
+    assert ps.boards["b"].mcu == {"name": "mine"} and "c" in ps.boards
+    assert ps.origins["boards/b"] == own and ps.origins["boards/c"] == shipped
+    # twice in one folder is a mistake, and a missing folder does not hide the others
+    assert len(ps.errors) == 2
+    assert f"{own / 'boards/twice.yaml'}: duplicate board 'b'" in ps.errors[0] and "nope" in ps.errors[1]
+
+
 def test_missing_root_is_an_error(tmp_path, registry):
     ps = load_profiles(tmp_path / "nope", registry, env={})
     assert ps.errors and "not found" in ps.errors[0]

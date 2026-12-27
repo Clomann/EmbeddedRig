@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from embeddedrig import __version__
+from embeddedrig.core.config.loader import profile_folders
 from embeddedrig.core.lab import Lab
 from embeddedrig.core.results import Result
 
@@ -23,7 +24,9 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="embeddedrig", description="Embedded integration test automation")
     p.add_argument("--version", action="version", version=f"embeddedrig {__version__}")
     p.add_argument(
-        "--profiles", type=Path, help="profiles directory (default: $EMBEDDEDRIG_PROFILES or ./profiles)"
+        "--profiles", type=profile_folders, metavar="DIR[:DIR...]",
+        help="profiles folder, or several like PATH: the first with a name wins "
+        "(default: $EMBEDDEDRIG_PROFILES or ./profiles)",
     )
     p.add_argument("--json", action="store_true", help="print the full result as JSON")
     sub = p.add_subparsers(dest="command", required=True)
@@ -257,9 +260,9 @@ def _print(result: Result, as_json: bool) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    from embeddedrig.frontends.mcp_server.server import default_profiles_root, run
+    from embeddedrig.frontends.mcp_server.server import default_profile_folders, run
 
-    profiles = args.profiles or default_profiles_root()
+    profiles = args.profiles or default_profile_folders()
     if args.command == "serve":
         run(profiles, args.transport, args.lease_idle or None, args.host, args.port, args.allowed_host)
         return 0

@@ -14,6 +14,7 @@ from typing import Any, Self
 
 import pytest
 
+from embeddedrig.core.config.loader import profile_folders
 from embeddedrig.core.lab import Lab
 from embeddedrig.core.results import Result
 
@@ -184,8 +185,8 @@ def session_lab(config: pytest.Config) -> Lab:
     """The session's Lab on the profiles root, made on first use (collection may need it);
     the plugin closes it, releasing its leases, when the session ends."""
     if LAB_KEY not in config.stash:
-        root = Path(config.getoption("--embeddedrig-profiles") or "profiles")
-        config.stash[LAB_KEY] = Lab(root, holder=f"pytest:{os.getpid()}")
+        folders = profile_folders(config.getoption("--embeddedrig-profiles") or "profiles")
+        config.stash[LAB_KEY] = Lab(folders, holder=f"pytest:{os.getpid()}")
     return config.stash[LAB_KEY]
 
 

@@ -3,13 +3,16 @@
 Problems are collected rather than raised, so one broken file doesn't hide the others:
 ``errors`` are files that could not be loaded, ``target_problems`` are broken references in a
 loaded target, ``warnings`` are things like unset environment variables.
+
+Profiles come from one folder or several, searched like ``PATH``: a name found in two of them is
+taken from the first, so a bench can add to the shipped profiles and override some.
 """
 
 from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,7 +31,7 @@ _ENV = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 
 @dataclass
 class ProfileSet:
-    root: Path
+    roots: list[Path]
     benches: dict[str, BenchProfile] = field(default_factory=dict)
     boards: dict[str, BoardProfile] = field(default_factory=dict)
     targets: dict[str, TargetProfile] = field(default_factory=dict)
@@ -36,7 +39,13 @@ class ProfileSet:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     target_problems: dict[str, list[str]] = field(default_factory=dict)
-    sources: dict[str, str] = field(default_factory=dict)  # "targets/<name>" -> file
+    sources: dict[str, str] = field(default_factory=dict)  # "targets/<name>" -> file in its folder
+    origins: dict[str, Path] = field(default_factory=dict)  # "targets/<name>" -> that folder
+
+
+def profile_folders(value: str) -> list[Path]:
+    """The folders in a ``PATH``-like list, as absolute paths."""
+    return [Path(part).expanduser().resolve() for part in value.split(os.pathsep) if part]
 
 
 def expand_env(value: Any, env: Mapping[str, str], unresolved: set[str]) -> Any:
@@ -61,14 +70,23 @@ def expand_env(value: Any, env: Mapping[str, str], unresolved: set[str]) -> Any:
 
 
 def load_profiles(
-    root: Path, registry: Registry, env: Mapping[str, str] | None = None
+    roots: Path | Sequence[Path], registry: Registry, env: Mapping[str, str] | None = None
 ) -> ProfileSet:
     env = os.environ if env is None else env
-    ps = ProfileSet(root=root)
-    if not root.is_dir():
-        ps.errors.append(f"profiles directory not found: {root}")
-        return ps
+    ps = ProfileSet(roots=[roots] if isinstance(roots, Path) else list(roots))
+    for root in ps.roots:
+        if root.is_dir():
+            _load_folder(root, registry, env, ps)
+        else:
+            ps.errors.append(f"profiles directory not found: {root}")
+    for name, target in ps.targets.items():
+        problems = check_target(target, ps)
+        if problems:
+            ps.target_problems[name] = problems
+    return ps
 
+
+def _load_folder(root: Path, registry: Registry, env: Mapping[str, str], ps: ProfileSet) -> None:
     for folder, model, key, store in (
         ("benches", BenchProfile, "bench", ps.benches),
         ("boards", BoardProfile, "board", ps.boards),
@@ -78,24 +96,18 @@ def load_profiles(
             try:
                 profile = model.model_validate(data)
             except ValidationError as exc:
-                ps.errors.append(f"{_rel(root, path)}: {_short(exc)}")
+                ps.errors.append(f"{_label(ps, root, path)}: {_short(exc)}")
                 continue
-            _store(ps, folder, getattr(profile, key), profile, store, path)
+            _store(ps, folder, getattr(profile, key), profile, store, root, path)
 
     for path, data in _read_folder(root, "apis", env, ps):
         try:
-            spec = _load_api(registry, data, _rel(root, path), path.parent)
+            spec = _load_api(registry, data, _label(ps, root, path), path.parent)
         except EmbeddedRigError as exc:
             ps.errors.append(str(exc))
             continue
-        ps.warnings += [f"{_rel(root, path)}: {warning}" for warning in spec.warnings]
-        _store(ps, "apis", spec.name, spec, ps.apis, path)
-
-    for name, target in ps.targets.items():
-        problems = check_target(target, ps)
-        if problems:
-            ps.target_problems[name] = problems
-    return ps
+        ps.warnings += [f"{_label(ps, root, path)}: {warning}" for warning in spec.warnings]
+        _store(ps, "apis", spec.name, spec, ps.apis, root, path)
 
 
 def check_target(t: TargetProfile, ps: ProfileSet) -> list[str]:
@@ -156,15 +168,15 @@ def _read_folder(root: Path, folder: str, env: Mapping[str, str], ps: ProfileSet
         try:
             data = yaml.safe_load(path.read_text())
         except yaml.YAMLError as exc:
-            ps.errors.append(f"{_rel(root, path)}: invalid YAML: {exc}")
+            ps.errors.append(f"{_label(ps, root, path)}: invalid YAML: {exc}")
             continue
         if not isinstance(data, dict):
-            ps.errors.append(f"{_rel(root, path)}: expected a mapping at top level")
+            ps.errors.append(f"{_label(ps, root, path)}: expected a mapping at top level")
             continue
         unresolved: set[str] = set()
         data = expand_env(data, env, unresolved)
         for var in sorted(unresolved):
-            ps.warnings.append(f"{_rel(root, path)}: environment variable {var} is not set")
+            ps.warnings.append(f"{_label(ps, root, path)}: environment variable {var} is not set")
         yield path, data
 
 
@@ -177,21 +189,22 @@ def _load_api(registry: Registry, data: dict[str, Any], source: str, folder: Pat
     return impl.cls({"folder": str(folder)}, None).load(data, source)
 
 
-def _store(ps: ProfileSet, folder: str, name: str, obj: BaseModel | ApiSpec, store: dict, path: Path) -> None:
+def _store(ps: ProfileSet, folder: str, name: str, obj: BaseModel | ApiSpec, store: dict, root: Path, path: Path) -> None:
     key = f"{folder}/{name}"
     if name in store:
+        if ps.origins[key] != root:
+            return  # overridden by an earlier folder
         kind = _SINGULAR[folder]
-        ps.errors.append(f"{_rel(ps.root, path)}: duplicate {kind} '{name}' (also in {ps.sources[key]})")
+        ps.errors.append(f"{_label(ps, root, path)}: duplicate {kind} '{name}' (also in {ps.sources[key]})")
         return
     store[name] = obj
-    ps.sources[key] = _rel(ps.root, path)
+    ps.sources[key] = str(path.relative_to(root))
+    ps.origins[key] = root
 
 
-def _rel(root: Path, path: Path) -> str:
-    try:
-        return str(path.relative_to(root))
-    except ValueError:
-        return str(path)
+def _label(ps: ProfileSet, root: Path, path: Path) -> str:
+    """The file in messages: in full when there are several folders it could be in."""
+    return str(path if len(ps.roots) > 1 else path.relative_to(root))
 
 
 def _short(exc: ValidationError) -> str:

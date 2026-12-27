@@ -4,7 +4,7 @@ target, through the same core as the MCP server and the CLI.
 Options, each with an environment variable as default:
 
 - ``--embeddedrig-target NAME``: the target under test (``EMBEDDEDRIG_TARGET``)
-- ``--embeddedrig-profiles DIR``: the profiles root (``EMBEDDEDRIG_PROFILES``, else ``./profiles``)
+- ``--embeddedrig-profiles DIR[:DIR...]``: the profiles folders (``EMBEDDEDRIG_PROFILES``, else ``./profiles``)
 - ``--embeddedrig-image PATH``: the image under test (``EMBEDDEDRIG_IMAGE``)
 - ``--embeddedrig-baseline PATH``: the image the bench returns to, for A/B tests
   (``EMBEDDEDRIG_BASELINE``)
@@ -31,7 +31,7 @@ from embeddedrig.frontends.pytest_plugin.fixtures import LAB_KEY, session_lab
 
 OPTIONS = (
     ("target", "EMBEDDEDRIG_TARGET", "the target under test"),
-    ("profiles", "EMBEDDEDRIG_PROFILES", "the profiles root (default: ./profiles)"),
+    ("profiles", "EMBEDDEDRIG_PROFILES", "the profiles folder, or several like PATH (default: ./profiles)"),
     ("image", "EMBEDDEDRIG_IMAGE", "the image under test"),
     ("baseline", "EMBEDDEDRIG_BASELINE", "the image the bench returns to, for A/B tests"),
 )

@@ -75,6 +75,10 @@ embeddedrig serve                    # MCP server on stdio
 embeddedrig serve --transport streamable-http --port 8000   # over HTTP, for remote clients
 ```
 
+`--profiles` and `$EMBEDDEDRIG_PROFILES` also take several folders, separated like `PATH`. The first
+one that has a profile of a name wins, so a bench can keep its own profiles outside this repo, on
+top of the ones shipped here: `EMBEDDEDRIG_PROFILES=~/my-bench/profiles:~/EmbeddedRig/profiles`.
+
 The HTTP server has no login: whoever reaches it can flash, reset and power the targets. It
 listens on `127.0.0.1` by default; from another machine use an SSH tunnel (`ssh -L
 8000:127.0.0.1:8000 lab-host`). `--host 0.0.0.0` opens it to the network, e.g. inside a container

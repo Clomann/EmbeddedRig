@@ -12,6 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
 from embeddedrig import __version__
+from embeddedrig.core.config.loader import profile_folders
 from embeddedrig.core.lab import Lab
 from embeddedrig.frontends.mcp_server import resources
 from embeddedrig.frontends.mcp_server.tools import (
@@ -50,8 +51,8 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 
 
-def default_profiles_root() -> Path:
-    return Path(os.environ.get("EMBEDDEDRIG_PROFILES", "profiles")).resolve()
+def default_profile_folders() -> list[Path]:
+    return profile_folders(os.environ.get("EMBEDDEDRIG_PROFILES") or "profiles")
 
 
 def create_server(lab: Lab) -> MCPServer:
@@ -82,14 +83,14 @@ def _security(host: str, allowed: Sequence[str]) -> TransportSecuritySettings | 
 
 
 def run(
-    profiles: Path | None = None,
+    profiles: Sequence[Path] | None = None,
     transport: Literal["stdio", "streamable-http"] = "stdio",
     lease_idle_s: float | None = LEASE_IDLE_S,
     host: str = "127.0.0.1",
     port: int = 8000,
     allowed_hosts: Sequence[str] = (),
 ) -> None:
-    lab = Lab(profiles or default_profiles_root(), lease_idle_s=lease_idle_s)
+    lab = Lab(profiles or default_profile_folders(), lease_idle_s=lease_idle_s)
     try:
         server = create_server(lab)
         if transport == "stdio":

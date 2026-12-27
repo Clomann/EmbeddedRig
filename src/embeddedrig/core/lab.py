@@ -13,7 +13,7 @@ import threading
 import time
 import zlib
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -147,7 +147,7 @@ def _target_op(fn: Callable[..., Result]) -> Callable[..., Result]:
 class Lab:
     def __init__(
         self,
-        profiles_root: Path,
+        profiles: Path | Sequence[Path],
         *,
         registry: Registry | None = None,
         ctx: HostContext | None = None,
@@ -156,9 +156,10 @@ class Lab:
         holder: str | None = None,
         lease_idle_s: float | None = None,
     ) -> None:
-        """``lease_idle_s``: release a target's lease and sessions after this long without an
+        """``profiles``: the profiles folder, or several, where the first with a name wins.
+        ``lease_idle_s``: release a target's lease and sessions after this long without an
         operation on it (``None``: keep them until ``release`` or ``close``)."""
-        self.profiles_root = Path(profiles_root)
+        self.profile_folders = [Path(profiles)] if isinstance(profiles, (str, Path)) else list(profiles)
         self.registry = registry or Registry.from_entry_points()
         self.ctx = ctx or HostContext.current()
         self.factory = Factory(self.registry, self.ctx)
@@ -180,8 +181,11 @@ class Lab:
         self.reload()
 
     def reload(self) -> None:
-        self.profiles = load_profiles(self.profiles_root, self.registry, self._env)
+        self.profiles = load_profiles(self.profile_folders, self.registry, self._env)
         self.targets = TargetRegistry(self.profiles)
+
+    def _profiles_path(self) -> str:
+        return os.pathsep.join(str(folder) for folder in self.profile_folders)
 
     def _profile_warnings(self) -> list[str]:
         return [f"profile error: {e}" for e in self.profiles.errors] + self.profiles.warnings + [
@@ -195,7 +199,7 @@ class Lab:
         targets = [self.targets.get(n).summary() for n in self.targets.names()]
         return Result.success(
             f"{len(targets)} target(s): {', '.join(t['name'] for t in targets) or 'none'}",
-            {"targets": targets, "profiles": str(self.profiles_root)},
+            {"targets": targets, "profiles": self._profiles_path()},
             warnings=self._profile_warnings(),
         )
 
@@ -309,7 +313,7 @@ class Lab:
             }
 
         data = {
-            "root": str(ps.root),
+            "roots": [str(root) for root in ps.roots],
             "benches": section("benches", ps.benches),
             "boards": section("boards", ps.boards),
             "targets": section("targets", ps.targets),
@@ -320,7 +324,7 @@ class Lab:
         }
         counts = ", ".join(f"{len(data[k])} {k}" for k in ("benches", "boards", "targets", "apis"))
         problems = len(ps.errors) + sum(len(v) for v in ps.target_problems.values())
-        return Result.success(f"{counts} from {ps.root} ({problems} problem(s))", data)
+        return Result.success(f"{counts} from {self._profiles_path()} ({problems} problem(s))", data)
 
     @_guarded
     def lease_status(self) -> Result:
@@ -1465,14 +1469,14 @@ class Lab:
         if spec is None:
             raise InvalidArgument(f"{name}: which suite? '{suite}' is not one of them", available=sorted(suites))
         path = Path(spec.path).expanduser()
-        path = path if path.is_absolute() else self.profiles_root / path
+        path = path if path.is_absolute() else self.profiles.origins[f"targets/{name}"] / path
         if not path.exists():
             raise ConfigError(f"{name}: test suite '{suite}' not found at {path}")
         images = {}
         if image is not None or baseline is not None:
             rt = self._runtime(name)
             images = {k: str(self._resolve_image(rt, v, "update")) for k, v in (("image", image), ("baseline", baseline)) if v}
-        args = ["--embeddedrig-target", name, "--embeddedrig-profiles", str(self.profiles_root)]
+        args = ["--embeddedrig-target", name, "--embeddedrig-profiles", self._profiles_path()]
         for key, value in images.items():
             args += [f"--embeddedrig-{key}", value]
         if filter:

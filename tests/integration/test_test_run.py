@@ -6,6 +6,9 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlparse
 
+from helpers import REPO_PROFILES
+
+from embeddedrig.core.lab import Lab
 from embeddedrig.simulators.dummy_device.image import build_image
 
 TARGET = "dummy-device"
@@ -49,3 +52,24 @@ def test_suite_reports_failures(mcp, tmp_path):
     # a filter selects tests; without images, the tests that need them are skipped
     result = mcp("test_run", target=TARGET, filter="answers or flash")
     assert (result["data"]["passed"], result["data"]["skipped"]) == (1, 1)
+
+
+def test_own_profiles_on_top_of_the_shipped_ones(env, state_dir, tmp_path):
+    """A target in a second profiles folder uses the shipped bench, board and API; its suite is
+    found next to it, and the suite's own process loads the same folders."""
+    own = tmp_path / "own"
+    (own / "targets").mkdir(parents=True)
+    text = (REPO_PROFILES / "targets/dummy-device.yaml").read_text()
+    text = text.replace("target: dummy-device", "target: mine").replace("../examples/bench/dummy-device", "suite")
+    (own / "targets/mine.yaml").write_text(text)
+    (own / "suite").mkdir()
+    (own / "suite/test_mine.py").write_text(
+        'def test_version(target):\n    assert target.call("get_version")["fw"]\n'
+    )
+    lab = Lab([own, REPO_PROFILES], env=env, state_dir=state_dir)
+    try:
+        assert {"mine", TARGET} <= {t["name"] for t in lab.list_targets().data["targets"]}
+        result = lab.test_run("mine")
+        assert result.ok and result.data["passed"] == 1, result.summary
+    finally:
+        lab.close()

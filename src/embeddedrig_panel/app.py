@@ -169,7 +169,7 @@ class Panel(App[None]):
     def build_tree(self) -> None:
         tree = self.query_one("#nav", Tree)
         tree.clear()
-        tree.root.set_label(Path(self.profiles.get("root", "profiles")).name or "profiles")
+        tree.root.set_label(", ".join(Path(root).name for root in self.profiles.get("roots", [])) or "profiles")
         tree.root.expand()
         for section in _SECTIONS:
             items = self.profiles.get(section, {})
@@ -224,12 +224,12 @@ class Panel(App[None]):
         if not source:
             return Text("no source file", style="dim")
         roots = [self.profiles_dir] if self.profiles_dir else []
-        roots.append(Path(self.profiles.get("root", "")))
+        roots += [Path(root) for root in self.profiles.get("roots", [])]
         for root in roots:
             path = root / source
             if path.is_file():
                 return Syntax(path.read_text(), "yaml", line_numbers=True, word_wrap=True)
-        return Text(f"{source}: not found locally (server profiles: {self.profiles.get('root')})", style="dim")
+        return Text(f"{source}: not found locally (server profiles: {', '.join(self.profiles.get('roots', []))})", style="dim")
 
     # -- running tools -----------------------------------------------------------------
     @on(Select.Changed, "#tool")
