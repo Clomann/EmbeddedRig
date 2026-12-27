@@ -1,0 +1,63 @@
+# On top of compose.yml, for a real board on this (Linux) host:
+#
+#   docker compose -f compose.yml -f compose.hardware.yml up --build --wait
+#   docker compose -f compose.yml -f compose.hardware.yml --profile saleae up --build --wait
+#
+# Set at least OPENOCD_TARGET_CFG, in the environment or in the file .env next to this one.
+
+services:
+  # Serial ports only (ttyACM 166, ttyUSB 188): the probe and the analyzer belong to openocd and
+  # logic2. The host's /dev is at /host/dev, so a port keeps working when it is plugged in again;
+  # the cgroup rules decide which of its devices can be opened.
+  embeddedrig:
+    device_cgroup_rules:
+      - "c 166:* rmw"
+      - "c 188:* rmw"
+    volumes:
+      - /dev:/host/dev
+      - captures:/var/lib/bench-captures
+
+  # The one process that opens the debug probe: GDB on 3333 (3334 for a second core), telnet on
+  # 4444, Tcl on 6666, for the containers on this network only. The USB rule covers all USB
+  # devices, so the probe survives a reconnect; udev rules on the host make it writable.
+  openocd:
+    build: ./openocd
+    image: embeddedrig-openocd:local
+    restart: unless-stopped
+    init: true
+    environment:
+      OPENOCD_INTERFACE_CFG: ${OPENOCD_INTERFACE_CFG:-interface/stlink.cfg}
+      OPENOCD_TARGET_CFG: ${OPENOCD_TARGET_CFG:-}
+      OPENOCD_ADAPTER_SERIAL: ${OPENOCD_ADAPTER_SERIAL:-}
+      OPENOCD_DUAL_CORE: ${OPENOCD_DUAL_CORE:-0}
+    device_cgroup_rules:
+      - "c 189:* rmw"
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+      - ${WORKSPACE:-./workspace}:/workspace:ro
+
+  # Saleae Logic 2, the one process that opens the logic analyzer: its automation server on
+  # logic2:10430, or on demand its UI in a browser on port 6080 (README.md). Saleae's software is
+  # downloaded when the image is built; don't publish the image.
+  logic2:
+    profiles: ["saleae"]
+    build:
+      context: ./logic2
+      args:
+        LOGIC2_AUTOMATION_VERSION: ${LOGIC2_AUTOMATION_VERSION:-2.4.51}
+    image: embeddedrig-logic2:local
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${LOGIC2_UI_PORT:-6080}:6080"
+    device_cgroup_rules:
+      - "c 189:* rmw"
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+      - /run/udev:/run/udev:ro
+      - captures:/var/lib/bench-captures   # exports, at the same path in embeddedrig
+      - logic2-config:/home/logic2/.config
+
+volumes:
+  captures: {}
+  logic2-config: {}

@@ -99,7 +99,10 @@ diagram.
 
 EmbeddedRig needs none of this: it also runs directly on the machine the bench is attached to.
 This is one way to share a bench, on a Linux host, because Docker on macOS can't hand a USB probe
-to a container. The host runs Docker Compose services on one network:
+to a container. The container files and two Compose files are in [`deploy/`](../deploy/README.md)
+([decision 0012](design_decisions/0012-deployment-in-this-repo.md)). `compose.yml` starts
+**embeddedrig** and **renode**, a complete bench without hardware; `compose.hardware.yml` adds the
+other services for a real board. They share one network:
 
 - **openocd** is one long-running OpenOCD that owns the probe. EmbeddedRig sends flash (followed
   by a reset, so that the target runs), verify, erase and reset to its Tcl port (the `openocd`
@@ -118,13 +121,14 @@ to a container. The host runs Docker Compose services on one network:
 - **renode** runs Renode with simulated MCUs (decision 0002). EmbeddedRig's `renode` backend
   drives it through the monitor port, and the console reaches a simulated UART as
   `socket://renode:PORT`. It reads images from `/workspace` like OpenOCD.
-- **dev** is the IDE with the toolchain.
+- **dev** stands for whatever else a host runs next to them, e.g. an IDE with the toolchain that
+  debugs through OpenOCD's GDB ports. It isn't part of `deploy/`.
 
 Images and sources live in `/workspace`, at the same path in every container, so a path in a
-command needs no translation. The deployment lives outside this repo: it builds EmbeddedRig into
-a wheel, so the bench host needs no checkout. What differs between hosts (probe serial, console
-port, analyzer ID) comes from environment variables that the profiles name, not from edited
-profiles. The oscilloscope (SCPI over the LAN) comes later.
+command needs no translation. What differs between hosts stays out of this repo: the bench's own
+profiles are a second profiles folder on top of the shipped ones, and Compose reads the probe, the
+chip and the folders from variables. A host with a toolchain image adds EmbeddedRig to it by copying
+one folder, `/opt/embeddedrig`, and can take the other services from `deploy/` with `extends`. The oscilloscope (SCPI over the LAN) comes later.
 
 ## Dummy target
 

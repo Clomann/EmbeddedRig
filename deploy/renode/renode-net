@@ -1,0 +1,39 @@
+#!/bin/bash
+# Entrypoint of the renode service. As root, it prepares simulated Ethernet:
+#
+# - RENODE_TAP (default tap0): a TAP device owned by the Renode user, so that
+#   Renode attaches to it without privileges (emulation CreateTap "tap0" "tap"
+#   in a target's setup). Empty: no TAP.
+# - RENODE_TAP_ADDR (default 192.0.2.2/24): the host side of the simulated
+#   subnet, given to the TAP device.
+# - RENODE_FORWARDS: space-separated PORT:ADDRESS:PORT, e.g.
+#   "8080:192.0.2.1:80". Each one forwards a TCP port of this container on the
+#   Compose network to a simulated device, so clients need no route to the subnet.
+#
+# Then it runs the command (Renode) as the Renode user.
+set -euo pipefail
+
+user=developer
+tap=${RENODE_TAP-tap0}
+addr=${RENODE_TAP_ADDR:-192.0.2.2/24}
+
+fail() {
+    echo "renode-net: $*" >&2
+    exit 1
+}
+
+if [ -n "$tap" ]; then
+    [ -c /dev/net/tun ] || fail "$tap needs the device /dev/net/tun (or set RENODE_TAP empty)"
+    ip link show "$tap" >/dev/null 2>&1 ||
+        ip tuntap add dev "$tap" mode tap user "$user" ||
+        fail "cannot create $tap: the container needs NET_ADMIN (or set RENODE_TAP empty)"
+    ip addr replace "$addr" dev "$tap"
+    ip link set "$tap" up
+fi
+
+for forward in ${RENODE_FORWARDS:-}; do
+    IFS=: read -r port address target_port <<<"$forward"
+    socat "TCP-LISTEN:$port,fork,reuseaddr,su=nobody" "TCP:$address:$target_port" &
+done
+
+exec runuser -u "$user" -- "$@"

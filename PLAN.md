@@ -394,6 +394,7 @@ with interfaces at the top of each layer and implementations below them.
 ```
 pyproject.toml                    # package, extras, entry points for built-in plugins
 doc/                              # arch.md, images/architecture.drawio + .png
+deploy/                           # a bench in containers: Compose files, container files, smoke test
 src/embeddedrig/
   frontends/                      # ── Front ends (no logic of their own)
     mcp_server/                   #    server.py, tools/*.py, resources.py
@@ -581,6 +582,10 @@ tests/
   an image per core `47325d2`, a rejected debugger no longer blocks the probe `32d5755`. Waiting for
   the device without a console `6c85ad5`, no power on that can't be confirmed `9f0625f`, bench
   status of a target `6afe871`. Open: the same on the board, once deployed.
+- Running it: profiles from several folders `0c38d21`, and a bench in containers in `deploy/`, which
+  starts without hardware and which CI tries out
+  ([decision 0012](doc/design_decisions/0012-deployment-in-this-repo.md)). Open: published images and
+  packages, with the first release.
 
 The order of M2–M6 is open; it follows what you need first. A real target can be added after any
 milestone: write its profiles (bench resources, board, API bindings, `step-updater` phases) and

@@ -1,0 +1,12 @@
+# Only what the image needs, so that other changes don't rebuild it
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!src
+!profiles
+!third_party/embedded-debugger-mcp
+third_party/embedded-debugger-mcp/.git
+third_party/embedded-debugger-mcp/target
+**/__pycache__
+**/.DS_Store

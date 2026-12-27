@@ -31,7 +31,8 @@ All three checks must pass before every commit.
 
 Folders mirror the architecture: `frontends/`, `core/`, `bench/`, `device/`, `simulators/`,
 `testing/`; YAML profiles live in `profiles/`. `third_party/` holds external projects as git
-submodules (embedded-debugger-mcp, a fork); nothing here imports them. Rules (enforced by
+submodules (embedded-debugger-mcp, a fork); nothing here imports them. `deploy/` runs a bench in
+containers (decision 0012); nothing of a particular bench goes into it. Rules (enforced by
 `lint-imports`):
 
 - Imports point downward only: `frontends → core → bench | device`.

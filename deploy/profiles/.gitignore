@@ -1,0 +1,3 @@
+# Your own profiles go here (or set BENCH_PROFILES); git ignores them.
+*
+!.gitignore

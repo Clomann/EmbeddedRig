@@ -1,0 +1,49 @@
+# A bench without hardware: EmbeddedRig and Renode, which runs real firmware on simulated boards.
+#
+#   docker compose up --build --wait
+#
+# EmbeddedRig then serves MCP on http://127.0.0.1:8765/mcp. For a real board add
+# compose.hardware.yml; README.md has the steps and the variables.
+
+name: embeddedrig
+
+services:
+  # The server has no login, so it is published on the host's loopback only. From another machine
+  # use an SSH tunnel.
+  embeddedrig:
+    build:
+      context: ..
+      dockerfile: deploy/embeddedrig/Dockerfile
+    image: embeddedrig:local
+    restart: unless-stopped
+    init: true
+    environment:
+      RENODE_HOST: renode
+    ports:
+      - "127.0.0.1:${EMBEDDEDRIG_PORT:-8765}:8765"
+    volumes:
+      - ${WORKSPACE:-./workspace}:/workspace
+      - ${BENCH_PROFILES:-./profiles}:/etc/embeddedrig/profiles:ro
+      - state:/var/lib/embeddedrig
+
+  # EmbeddedRig drives Renode through its monitor on renode:1234; the targets' setups open UART
+  # sockets and GDB servers. The entrypoint creates the network device of the simulated Ethernet
+  # (tap0), which needs NET_ADMIN and /dev/net/tun, and forwards port 8080 to the dummy
+  # firmware's REST API. Renode itself runs unprivileged.
+  renode:
+    build: ./renode
+    image: embeddedrig-renode:local
+    restart: unless-stopped
+    init: true
+    environment:
+      RENODE_FORWARDS: "8080:192.0.2.1:80"
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      # Images to flash are given by their /workspace path, the same in every container.
+      - ${WORKSPACE:-./workspace}:/workspace:ro
+
+volumes:
+  state: {}
