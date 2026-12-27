@@ -2,6 +2,8 @@
 
 - Status: accepted
 - Date: 2026-12-27
+- Changed by: [0013](0013-tool-hosts.md) (a toolchain gets a container of its own; copying
+  `/opt/embeddedrig` into its image still works)
 
 ## Context
 

@@ -89,6 +89,8 @@ jobs:
           submodules: true # the debugger, built into the image
       - run: docker compose up --build --wait --quiet-pull
       - run: ./smoke-test.sh
+      - name: Tools in containers of their own
+        run: ./tools/check.sh
       - name: OpenOCD configuration for one and two cores
         run: ./openocd/check-config.sh
       - if: failure()

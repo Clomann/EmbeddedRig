@@ -3,8 +3,9 @@
 # submodule third_party/embedded-debugger-mcp checked out.
 #
 # Everything EmbeddedRig needs is in /opt/embeddedrig: the Python environment, the debugger and the
-# profiles of the simulated bench. An image with a toolchain takes it over in one line, so that
-# builds also run on the bench (it must be based on Ubuntu 24.04 too, with python3):
+# profiles of the simulated bench. A board's own tools don't belong here: they have containers of
+# their own (../tools). An image that should have EmbeddedRig in it takes it over in one line (it must
+# be based on Ubuntu 24.04 too, with python3):
 #
 #   COPY --from=<this image> /opt/embeddedrig /opt/embeddedrig
 
@@ -39,13 +40,15 @@ COPY profiles/boards/renode-*.yaml /opt/embeddedrig/profiles/boards/
 COPY profiles/targets/*-renode.yaml /opt/embeddedrig/profiles/targets/
 COPY profiles/apis/dummy-device.yaml /opt/embeddedrig/profiles/apis/
 
+# openssh-client: to run tools in other containers (decision 0013)
 FROM ubuntu:24.04
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssh-client python3 \
     && rm -rf /var/lib/apt/lists/*
 # dialout: the serial ports. The server has no login, so its user gets no root.
 RUN userdel --remove ubuntu \
     && useradd --uid 1000 --create-home --groups dialout embeddedrig \
     && install -d -o embeddedrig -g embeddedrig /var/lib/embeddedrig /workspace \
+    && install -d -o embeddedrig -g embeddedrig -m 700 /run/tool-login \
     && install -d /etc/embeddedrig/profiles \
     && install -d -m 1777 /var/lib/bench-captures
 COPY --from=build /opt/embeddedrig /opt/embeddedrig

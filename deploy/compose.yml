@@ -25,6 +25,7 @@ services:
       - ${WORKSPACE:-./workspace}:/workspace
       - ${BENCH_PROFILES:-./profiles}:/etc/embeddedrig/profiles:ro
       - state:/var/lib/embeddedrig
+      - tool-login:/run/tool-login:ro
 
   # EmbeddedRig drives Renode through its monitor on renode:1234; the targets' setups open UART
   # sockets and GDB servers. The entrypoint creates the network device of the simulated Ethernet
@@ -45,5 +46,20 @@ services:
       # Images to flash are given by their /workspace path, the same in every container.
       - ${WORKSPACE:-./workspace}:/workspace:ro
 
+  # The base for containers with a board's tools, which EmbeddedRig runs over SSH: not started itself,
+  # but other services extend it (README.md, "Tools").
+  tools:
+    profiles: ["tools-base"]
+    build:
+      context: ./tools
+      target: base
+    image: embeddedrig-tools:local
+    restart: unless-stopped
+    init: true
+    volumes:
+      - ${WORKSPACE:-./workspace}:/workspace
+      - tool-login:/run/tool-login
+
 volumes:
   state: {}
+  tool-login: {}    # the keys EmbeddedRig and the tool containers share

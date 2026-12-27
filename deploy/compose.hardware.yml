@@ -2,6 +2,7 @@
 #
 #   docker compose -f compose.yml -f compose.hardware.yml up --build --wait
 #   docker compose -f compose.yml -f compose.hardware.yml --profile saleae up --build --wait
+#   docker compose -f compose.yml -f compose.hardware.yml --profile esp up --build --wait
 #
 # Set at least OPENOCD_TARGET_CFG, in the environment or in the file .env next to this one.
 
@@ -16,6 +17,21 @@ services:
     volumes:
       - /dev:/host/dev
       - captures:/var/lib/bench-captures
+
+  # esptool, which flashes an ESP8266 or ESP32 over its serial port. The port has the same path here as
+  # in embeddedrig.
+  esp-tools:
+    extends: { file: compose.yml, service: tools }
+    profiles: !override ["esp"]
+    build: !override
+      context: ./tools
+      target: esp
+    image: embeddedrig-esp-tools:local
+    device_cgroup_rules:
+      - "c 166:* rmw"
+      - "c 188:* rmw"
+    volumes:
+      - /dev:/host/dev
 
   # The one process that opens the debug probe: GDB on 3333 (3334 for a second core), telnet on
   # 4444, Tcl on 6666, for the containers on this network only. The USB rule covers all USB

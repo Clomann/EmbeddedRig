@@ -584,7 +584,9 @@ tests/
   status of a target `6afe871`. Open: the same on the board, once deployed.
 - Running it: profiles from several folders `0c38d21`, and a bench in containers in `deploy/`, which
   starts without hardware and which CI tries out
-  ([decision 0012](doc/design_decisions/0012-deployment-in-this-repo.md)). Open: published images and
+  ([decision 0012](doc/design_decisions/0012-deployment-in-this-repo.md)). A board's own tools run in
+  containers next to it, over SSH ([decision 0013](doc/design_decisions/0013-tool-hosts.md)); tried
+  with an ESP8266 on the Linux bench. Open: published images and
   packages, with the first release.
 
 The order of M2–M6 is open; it follows what you need first. A real target can be added after any

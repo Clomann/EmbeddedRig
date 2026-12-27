@@ -10,6 +10,7 @@ machine the board is connected to (see the [main README](../README.md)).
 | `renode` | simulated boards that run real firmware | `compose.yml` |
 | `openocd` | owns the debug probe: flash, reset, GDB | `compose.hardware.yml` |
 | `logic2` | owns the Saleae logic analyzer | `compose.hardware.yml`, with `--profile saleae` |
+| `esp-tools` | `esptool` for ESP boards; an example for [other tools](#tools) | `compose.hardware.yml`, with `--profile esp` |
 
 ## Without hardware
 
@@ -43,7 +44,7 @@ published on the host's loopback only. From another machine use a tunnel: `ssh -
   top of the simulated bench's, and win over one of the same name. Restart after a change:
   `docker compose restart embeddedrig`.
 - **Builds** need your toolchain, which this image doesn't have: build elsewhere and flash the
-  file, or [add EmbeddedRig to your toolchain's image](#builds-on-the-bench).
+  file, or put the toolchain in [a tool container](#tools).
 
 git ignores both folders. The variables can stand in a file `.env` in this folder.
 
@@ -116,14 +117,87 @@ logic2 logic2-mode ui` opens the Logic 2 app in a browser on `http://127.0.0.1:6
 closes after 15 minutes without a viewer. The image contains Saleae's software, downloaded when you
 build it: don't publish it.
 
-## Builds on the bench
+## Tools
 
-`/opt/embeddedrig` in the `embeddedrig` image holds all of EmbeddedRig: the Python environment, the
-debugger and the simulated bench's profiles. An image that has your toolchain and is based on
-Ubuntu 24.04 with `python3` takes it over:
+A board's own command line tools, such as its flashing tool or its compiler, run in containers of
+their own, and EmbeddedRig uses them over SSH
+([decision 0013](../doc/design_decisions/0013-tool-hosts.md)). So a new board needs profiles and
+perhaps a tool container, but no other EmbeddedRig image.
+
+**Ready to use:** `esp-tools` in `compose.hardware.yml` has `esptool` for ESP8266 and ESP32 boards. Start it
+with `COMPOSE_PROFILES=esp`, or `--profile esp`, and name it in your profiles:
+
+```yaml
+# profiles/benches/desk.yaml
+resources:
+  esp-tools: { type: tool_host, ssh: tools@esp-tools, login: /run/tool-login }
+  uart: { type: serial_port, path: /host/dev/serial/by-id/usb-... }
+```
+
+```yaml
+# profiles/targets/my-esp.yaml
+capabilities:
+  flash:
+    driver: cli-tool
+    runs_on: esp-tools
+    resource: uart
+    exe: esptool
+    base_address: 0
+    verifies: true
+    commands:
+      flash:      ["{exe}", "--port", "{path}", "write-flash", "{base_address}", "{image}"]
+      reset_hard: ["{exe}", "--port", "{path}", "--after", "hard-reset", "run"]
+  reset:   { via: flash }
+  console: { driver: serial_console, resource: uart, baud: 115200 }
+```
+
+**Your own:** build on the base image, which only has the SSH server, and extend the service `tools`:
 
 ```dockerfile
-FROM my-toolchain
+# my-tools/Dockerfile
+FROM embeddedrig-tools
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends cmake gcc-arm-none-eabi
+USER tools
+```
+
+```yaml
+# compose.override.yml, next to compose.yml: Compose reads it by itself
+services:
+  arm-tools:
+    extends: { file: compose.yml, service: tools }
+    profiles: !reset []
+    image: my-arm-tools
+    build: !override
+      context: ../../my-tools
+      additional_contexts: { embeddedrig-tools: "service:tools" }
+```
+
+With `runs_on: arm-tools` a target's `build` then runs there. Any other image works too, if it has an
+OpenSSH server and bash, runs [`tool-host`](tools/tool-host) as its command and a user with the number 1000.
+
+The containers share the workspace, so `/workspace/...` is the same file in each. A container that opens a
+serial port also needs `/dev:/host/dev` and the `device_cgroup_rules` of `esp-tools`. EmbeddedRig closes its
+console on the port while the tool runs, and stops the tool when time is up.
+
+`tools/check.sh` starts `esp-tools` and runs `esptool` in it, without a board.
+
+## Single services in your own deployment
+
+A bigger deployment can take services from here with Compose's `extends`:
+
+```yaml
+services:
+  openocd:
+    extends: { file: EmbeddedRig/deploy/compose.hardware.yml, service: openocd }
+```
+
+An image that should have EmbeddedRig in it takes over `/opt/embeddedrig`, which holds all of it: the
+Python environment, the debugger and the simulated bench's profiles. That image must be based on
+Ubuntu 24.04 with `python3`:
+
+```dockerfile
+FROM my-image
 COPY --from=embeddedrig:local /opt/embeddedrig /opt/embeddedrig
 ENV PATH="/opt/embeddedrig/bin:${PATH}" \
     EMBEDDEDRIG_PROFILES=/etc/embeddedrig/profiles:/opt/embeddedrig/profiles \
@@ -131,11 +205,5 @@ ENV PATH="/opt/embeddedrig/bin:${PATH}" \
 CMD ["embeddedrig", "serve", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8765"]
 ```
 
-Its user needs write access to `/var/lib/embeddedrig` and the group `dialout` for serial ports. A
-bigger deployment can take single services from here with Compose's `extends`:
-
-```yaml
-services:
-  openocd:
-    extends: { file: EmbeddedRig/deploy/compose.hardware.yml, service: openocd }
-```
+Its user needs write access to `/var/lib/embeddedrig` and the group `dialout` for serial ports. For tool
+containers it also needs `openssh-client` and the volume `tool-login`.

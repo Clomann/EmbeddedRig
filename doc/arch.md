@@ -129,14 +129,18 @@ other services for a real board. They share one network:
 - **renode** runs Renode with simulated MCUs (decision 0002). EmbeddedRig's `renode` backend
   drives it through the monitor port, and the console reaches a simulated UART as
   `socket://renode:PORT`. It reads images from `/workspace` like OpenOCD.
+- **tool containers** have a board's command line tools, such as `esptool` in `esp-tools` or a
+  compiler. EmbeddedRig runs them over SSH where a capability says `runs_on`
+  ([decision 0013](design_decisions/0013-tool-hosts.md)), so its own image stays the same for every
+  board. They share the workspace, the serial ports and one login, a volume.
 - **dev** stands for whatever else a host runs next to them, e.g. an IDE with the toolchain that
   debugs through OpenOCD's GDB ports. It isn't part of `deploy/`.
 
 Images and sources live in `/workspace`, at the same path in every container, so a path in a
 command needs no translation. What differs between hosts stays out of this repo: the bench's own
 profiles are a second profiles folder on top of the shipped ones, and Compose reads the probe, the
-chip and the folders from variables. A host with a toolchain image adds EmbeddedRig to it by copying
-one folder, `/opt/embeddedrig`, and can take the other services from `deploy/` with `extends`. The oscilloscope (SCPI over the LAN) comes later.
+chip and the folders from variables. A host's own deployment takes services from `deploy/` with
+`extends` and adds its toolchain as a tool container, or copies `/opt/embeddedrig` into its image. The oscilloscope (SCPI over the LAN) comes later.
 
 ## Dummy target
 
