@@ -75,3 +75,21 @@ jobs:
           EMBEDDED_DEBUGGER_MCP: /home/runner/.cache/embedded-debugger-mcp/embedded-debugger-mcp
       - if: failure()
         run: tail -200 ~/.cache/embeddedrig-renode/renode.log
+
+  deploy:
+    name: Bench in containers
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: deploy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true # the debugger, built into the image
+      - run: docker compose up --build --wait --quiet-pull
+      - run: ./smoke-test.sh
+      - name: OpenOCD configuration for one and two cores
+        run: ./openocd/check-config.sh
+      - if: failure()
+        run: docker compose logs --tail=200
