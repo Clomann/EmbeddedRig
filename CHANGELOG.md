@@ -12,6 +12,13 @@ profiles and interfaces; this file says so.
 - `powered_on_demand` in a lease's information lists outlets with their resources, no longer resources with
   their outlet.
 
+Tried on real hardware, on a managed USB hub with a port for each device:
+
+- An STM32 board with its probe and network adapter, an ESP32-S3 and a logic analyzer come on when they are used
+  and go off when the lease ends; the ESP32-S3 also after its idle time.
+- An ESP-01S on a programmer that holds GPIO0 low starts in its bootloader after power on: it needs a reset first,
+  e.g. by a state.
+
 ## 0.2.0
 
 - **One serial port for the console and a device interface:** give both the same `resource`, and text
