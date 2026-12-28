@@ -37,7 +37,8 @@ Early (0.1.0, see the [changelog](CHANGELOG.md)), and in use on one lab bench.
 
 - **Tried on a real board** (dual-core STM32H745 over ST-LINK and OpenOCD): flashing each core,
   reset, power cuts through a USB hub, REST, the firmware's own update over HTTP, and debugging. An
-  ESP8266 over its serial port: build and flash with tools in a container of their own, console.
+  ESP8266 over its serial port: build and flash with tools in a container of their own, console. An
+  ESP32-S3 on its own USB port: flash, reset, console.
 - **Tested in simulation only:** probe-rs, the serial test API, CAN, smart plugs, a power cut
   during an update, the RTT console (against a model of OpenOCD's RTT), updates through MCUmgr
   (against a model of a Zephyr board), and the logic analyzer (against Saleae's simulated devices).
