@@ -297,14 +297,25 @@ def test_an_image_per_core(env, tmp_path, state_dir, monkeypatch, capsys):
     assert ran("program") == ["cm7.bin 0x8020000"]
 
 
-def test_flash_through_the_consoles_serial_port(env, sim, fake_tools, tmp_path, state_dir):
+@pytest.mark.parametrize("own_usb", [False, True])
+def test_flash_through_the_consoles_serial_port(own_usb, env, sim, fake_tools, tmp_path, state_dir):
     """A UART bootloader's tool opens the port that the console and an interface use: they let go of
     it for flash, reset and the image check, and work again afterwards, also when the tool failed. The
-    tool is a script that locks the port as esptool does, then flashes the simulator."""
+    tool is a script that locks the port as esptool does, then flashes the simulator. With
+    ``own_usb`` the port is the chip's own, which each reset takes away for a moment."""
+    port, away = tmp_path / "ttyACM-chip", ""
+    if own_usb:
+        port.symlink_to(env["DUMMY_DEVICE_API_PTY"])
+        env = {**env, "DUMMY_DEVICE_API_PTY": str(port)}
+        back = f"sleep 0.7; ln -s {os.readlink(port)} {port}"
+        away = f"""
+if "reset" in sys.argv:
+    os.unlink({str(port)!r})
+    subprocess.Popen(["sh", "-c", {back!r}], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"""
     tool = tmp_path / "uart-tool"
     tool.write_text(f"""#!{sys.executable}
-import os, sys, serial
-serial.Serial(sys.argv[1], exclusive=True)  # raises while another process or session has it
+import os, subprocess, sys, serial
+serial.Serial(sys.argv[1], exclusive=True)  # raises while another process or session has it{away}
 os.execvp("probe-rs", ["probe-rs", *sys.argv[2:]])
 """)
     tool.chmod(0o755)
@@ -330,7 +341,7 @@ os.execvp("probe-rs", ["probe-rs", *sys.argv[2:]])
         assert lab.build("dummy-device", "v2").ok and console_answers()
         flashed = lab.flash("dummy-device", wait_s=5)
         assert flashed.ok and flashed.data["running"] and flashed.data["verified"] is False, flashed
-        assert "output until it was done is not captured" in flashed.warnings[-1]
+        assert "output until it was done is not captured" in flashed.warnings[-1] and len(flashed.warnings) == 1
         assert lab.device_call("dummy-device", "get_version", via="rest").data["result"]["fw"] == "2.0.0"
         assert console_answers()
         assert lab.reset("dummy-device", wait_s=5).ok and console_answers()
@@ -350,5 +361,6 @@ os.execvp("probe-rs", ["probe-rs", *sys.argv[2:]])
         assert lab.device_call("dummy-device", "get_version", via="test_api").ok
         reset = lab.reset("dummy-device")
         assert reset.ok, reset
+        assert not any("not captured: " in w for w in reset.warnings), reset.warnings
     finally:
         lab.close()

@@ -162,6 +162,10 @@ capabilities:
   console: { driver: serial_console, resource: uart, baud: 115200 }
 ```
 
+**A chip's own USB port** (ESP32-S2, S3, C3 and others) disappears with each reset. The console takes it up again
+when it is back; what the board prints until then is lost. Name such a port by its place, with
+`/host/dev/serial/by-path/...`, as the chip's bootloader has another name in `by-id` than your firmware.
+
 **Your own:** build on the base image, which only has the SSH server, and extend the service `tools`:
 
 ```dockerfile

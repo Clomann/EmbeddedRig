@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may change
 profiles and interfaces; this file says so.
 
+## Unreleased
+
+- **Boards on the chip's own USB port**, such as an ESP32-S3: the console survives that its port disappears
+  with a reset, and flash and reset wait until the port is back. Before, the console stayed dead until the
+  target was released. Tried on an ESP32-S3: reset and console.
+
 ## 0.1.0
 
 The first release. EmbeddedRig builds, flashes, runs and tests firmware on a board or in simulation, for

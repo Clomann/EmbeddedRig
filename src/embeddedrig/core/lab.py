@@ -95,6 +95,7 @@ _POWER_ACTIONS = ("on", "off", "cycle")
 _MAX_OFF_S = 600.0
 _MAX_CAN_S = 600.0
 _HEALTH_INTERVAL_S = 0.2
+_PORT_BACK_S = 10.0  # for a serial port that a flash or reset takes away
 
 
 def _guarded(fn: Callable[..., Result]) -> Callable[..., Result]:
@@ -1092,12 +1093,17 @@ class Lab:
             yield tool, self._mark_outputs(rt)
             return
         warnings = [f"close: {e}" for e in rt.close_sessions_on({port})]
-        try:
-            yield self._capability(rt, kind), warnings
-        finally:
-            warnings += self._mark_outputs(rt)
         console = rt.target.profile.capabilities.get("console")
-        if console and console.resource and rt.target.resource(console.resource)[0] == port:
+        shared = bool(console and console.resource and rt.target.resource(console.resource)[0] == port)
+        tool = None
+        try:
+            tool = self._capability(rt, kind)
+            yield tool, warnings
+        finally:
+            if shared and tool is not None:  # a chip's own USB port is away while the chip restarts
+                wait_until_present({port: rt.target.resource(port)[1]}, self.registry, self.ctx, _PORT_BACK_S)
+            warnings += self._mark_outputs(rt)
+        if shared:
             warnings.append(f"the {kind} tool had the console's port: output until it was done is not captured")
 
     def _tool_port(self, rt: TargetRuntime, kind: str) -> str | None:
