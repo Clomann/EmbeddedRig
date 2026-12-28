@@ -587,7 +587,7 @@ tests/
   ([decision 0012](doc/design_decisions/0012-deployment-in-this-repo.md)). A board's own tools run in
   containers next to it, over SSH ([decision 0013](doc/design_decisions/0013-tool-hosts.md)); tried
   with an ESP8266 on the Linux bench. Package and images
-  are published with each release (`.github/workflows/release.yml`), from 0.1.0 on.
+  are published with each release (`.github/workflows/release.yml`), from 0.1.1 on.
 
 The order of M2–M6 is open; it follows what you need first. A real target can be added after any
 milestone: write its profiles (bench resources, board, API bindings, `step-updater` phases) and

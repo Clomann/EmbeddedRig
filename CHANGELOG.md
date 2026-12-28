@@ -3,10 +3,11 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may change
 profiles and interfaces; this file says so.
 
-## 0.1.0
+## 0.1.1
 
 The first release. EmbeddedRig builds, flashes, runs and tests firmware on a board or in simulation, for
-developers, AI agents (MCP) and CI (pytest, CLI) alike.
+developers, AI agents (MCP) and CI (pytest, CLI) alike. Version 0.1.0 has a tag only: uploading its images
+failed.
 
 ### What it does
 
