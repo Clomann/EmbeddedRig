@@ -93,6 +93,8 @@ class TargetRuntime:
         entry = self.on_demand.pop(name)
         errors = self.close_sessions_on(entry.resources)
         self.present -= entry.resources
+        if any((res := self.target.resource(n)[1]) and res.type != "logic_analyzer" for n in entry.resources):
+            self.state = None  # the board may have been off with it; an analyzer only watches
         try:
             entry.switch.set(False)
         except Exception as exc:  # noqa: BLE001 - reported, the other outlets still go off

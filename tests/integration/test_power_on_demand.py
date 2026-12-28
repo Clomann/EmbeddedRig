@@ -104,12 +104,22 @@ def _profiles(root, outlet, link_port: int, timeout: float = 3.0, *, then: str =
     return root
 
 
+def _add_state(root) -> None:
+    """A state ``up`` that only waits for an answer."""
+    path = root / "targets" / "dummy-device.yaml"
+    target = yaml.safe_load(path.read_text())
+    target["states"]["up"] = [{"device.wait": {"op": "get_status", "via": "rest"}}]
+    path.write_text(yaml.safe_dump(target))
+
+
 def _log(outlet) -> list[str]:
     return outlet["log"].read_text().split() if outlet["log"].exists() else []
 
 
 def test_the_analyzer_is_on_only_while_it_is_used(env, state_dir, tmp_path, outlet, link):
-    lab = Lab(_profiles(tmp_path / "profiles", outlet, link.port), env=env, state_dir=state_dir, holder="test")
+    root = _profiles(tmp_path / "profiles", outlet, link.port)
+    _add_state(root)
+    lab = Lab(root, env=env, state_dir=state_dir, holder="test")
     try:
         la = lab.bench_status("dummy").data["benches"]["dummy"]["la"]
         assert la["status"] == "off" and "la-power" in la["detail"], la
@@ -122,12 +132,14 @@ def test_the_analyzer_is_on_only_while_it_is_used(env, state_dir, tmp_path, outl
 
         again = lab.signal_capture(TARGET, ["PWM_OUT"])  # within idle_off: no switching
         assert again.ok and not again.warnings and _log(outlet) == ["la-on"]
+        assert lab.ensure_state(TARGET, "up").ok
 
         deadline = time.monotonic() + 5
         while _log(outlet) != ["la-on", "la-off"]:
             assert time.monotonic() < deadline, _log(outlet)
             time.sleep(0.05)
         assert lab.bench_status("dummy").data["benches"]["dummy"]["la"]["status"] == "off"
+        assert lab.ensure_state(TARGET, "up").data["skipped"]  # the board wasn't off with it
 
         assert lab.signal_capture(TARGET, ["PWM_OUT"]).ok  # on again when used
         assert _log(outlet) == ["la-on", "la-off", "la-on"]
@@ -237,6 +249,20 @@ def test_a_board_is_on_only_while_it_is_used(env, state_dir, tmp_path, board):
     finally:
         lab.close()
     assert sorted(_log(board)[8:]) == ["board-off", "net-off"]
+
+
+def test_a_board_that_was_off_is_no_longer_in_its_state(env, state_dir, tmp_path, board):
+    _add_state(board["root"])
+    lab = Lab(board["root"], env=env, state_dir=state_dir, holder="test")
+    try:
+        assert not lab.ensure_state(TARGET, "up").data["skipped"]
+        assert lab.ensure_state(TARGET, "up").data["skipped"]
+        _wait_for_log(board, ["board-off", "net-off"])
+        again = lab.ensure_state(TARGET, "up")
+        assert again.ok and not again.data["skipped"], again
+        assert _log(board)[4:] == ["board-on", "net-on"]
+    finally:
+        lab.close()
 
 
 def test_a_board_stays_on_for_a_tool_outside(env, state_dir, tmp_path, board):
