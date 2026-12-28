@@ -58,6 +58,10 @@ class StreamTransport(Transport):
     def receive(self, timeout: float) -> bytes:
         """Return available bytes, waiting at most ``timeout`` seconds (may return b"")."""
 
+    def settle(self) -> None:
+        """Before a command: let what others caused on the line end first, so that it isn't taken for
+        the reply. Nothing to do on a line of one's own."""
+
 
 @dataclass(frozen=True)
 class Response:

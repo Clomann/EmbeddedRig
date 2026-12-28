@@ -403,6 +403,17 @@ crashes or can't be reached is undone by MCUboot at the next reset, and the upda
 `{ group: 0, id: 0, op: write, data: { d: "{text}" }, result: $.r }`. Tested against a model of
 such a board only; SMP over UDP or Bluetooth isn't there yet.
 
+A board with a single serial line has its console and its device interface on the same port: give both
+the same `resource`, and the interface works through the console
+([decision 0014](doc/design_decisions/0014-one-port-for-console-and-interface.md)):
+
+```yaml
+capabilities:
+  console: { driver: serial_console, resource: uart }
+interfaces:
+  shell: { transport: serial, resource: uart, protocol: text-commands, echo: true, end: { prompt: "> " } }
+```
+
 If the firmware has an OpenAPI 3 description of its REST API, its operations are imported instead
 of written by hand. The API profile names the document (YAML or JSON) and changes or adds what
 the document can't know:

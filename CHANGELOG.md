@@ -3,6 +3,11 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may change
 profiles and interfaces; this file says so.
 
+## Unreleased
+
+- The console and a device interface (text commands or MCUmgr) can use the same serial port: give both the
+  same `resource`.
+
 ## 0.1.1
 
 The first release. EmbeddedRig builds, flashes, runs and tests firmware on a board or in simulation, for

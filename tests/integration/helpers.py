@@ -95,3 +95,33 @@ class Proxy:
 
     def close(self) -> None:
         self.server.close()
+
+
+class Cable:
+    """Joins a new pty, reachable as ``link``, to the device's port ``path``, so that a test can unplug
+    it: then the port fails for whoever has it open, and ``link`` is gone."""
+
+    def __init__(self, path: str, link: pathlib.Path) -> None:
+        self.link = link
+        self._device = os.open(path, os.O_RDWR | os.O_NOCTTY)
+        self._master, self._slave = os.openpty()
+        tty.setraw(self._slave)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        link.symlink_to(os.ttyname(self._slave))
+
+    def _run(self) -> None:
+        ends = {self._device: self._master, self._master: self._device}
+        while not self._stop.is_set():
+            for fd in select.select(list(ends), [], [], 0.02)[0]:
+                os.write(ends[fd], os.read(fd, 4096))
+
+    def unplug(self) -> None:
+        if self._stop.is_set():
+            return
+        self._stop.set()
+        self._thread.join(2)
+        self.link.unlink()
+        for fd in (self._master, self._slave, self._device):
+            os.close(fd)

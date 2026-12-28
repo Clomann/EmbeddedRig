@@ -21,6 +21,7 @@ from typing import Any
 
 from embeddedrig.bench.capabilities import CAPABILITY_INTERFACES
 from embeddedrig.bench.capabilities.can import FrameFilter, parse_frame
+from embeddedrig.bench.capabilities.console import StreamConsole
 from embeddedrig.bench.capabilities.debug import GdbServer
 from embeddedrig.bench.capabilities.logic import Capture, Trigger
 from embeddedrig.core import debug
@@ -64,6 +65,7 @@ from embeddedrig.core.resources import (
 from embeddedrig.core.results import Artifact, Result
 from embeddedrig.core.runtime import OnDemand, TargetRuntime, tool_hosts, used_resources
 from embeddedrig.core.schema import check_result, coerce, validate_args
+from embeddedrig.core.shared_port import ConsoleTransport
 from embeddedrig.core.signals import (
     QUANTITIES,
     Recording,
@@ -1447,7 +1449,8 @@ class Lab:
         return ops[op]
 
     def _interface(self, rt: TargetRuntime, iface: str) -> DeviceInterface:
-        """Open (or reuse) a device interface: transport and protocol from the factory."""
+        """Open (or reuse) a device interface: transport and protocol from the factory. On the
+        console's port the console is the transport (decision 0014)."""
         t = rt.target
         spec = t.profile.interfaces.get(iface)
         if spec is None:
@@ -1461,6 +1464,12 @@ class Lab:
             protocol = self.factory.create("protocols", driver=spec.protocol, config=config)
             if getattr(protocol, "REQUIRES_TRANSPORT", transport.KIND) != transport.KIND:
                 raise ConfigError(f"protocol '{spec.protocol}' cannot run on transport '{spec.transport}'")
+            if transport.KIND == "stream" and _on_console_port(t, spec):
+                if problem := _baud_conflict(t, spec):
+                    raise ConfigError(f"{t.name}: interface '{iface}': {problem}")
+                console = self._capability(rt, "console")
+                if isinstance(console, StreamConsole):
+                    transport = ConsoleTransport(console)
             transport.open()
             try:
                 protocol.bind(transport)
@@ -2130,6 +2139,10 @@ class Lab:
             needs = getattr(pr.implementation.cls, "REQUIRES_TRANSPORT", None)
             if needs and kind != needs:
                 problems.append(f"protocol '{spec.protocol}' needs a {needs} transport, '{spec.transport}' is {kind}")
+            if kind == "stream" and _on_console_port(t, spec):
+                out["shares_port_with"] = "console"
+                if conflict := _baud_conflict(t, spec):
+                    problems.append(conflict)
         out["usable"] = not problems
         if problems:
             out["problem"] = "; ".join(problems)
@@ -2204,6 +2217,24 @@ def _journaled_signature(op: str) -> inspect.Signature | None:
     """The parameters of the journaled operation ``op`` (``None`` if there is none)."""
     fn = getattr(Lab, op, None)
     return inspect.signature(fn) if getattr(fn, "journaled", False) else None
+
+
+def _on_console_port(t: Target, spec: InterfaceSpec) -> bool:
+    """Whether the interface names the bench resource that the target's console is on."""
+    caps = t.profile.capabilities
+    console = caps.get("console")
+    if console is not None and console.via:
+        console = caps.get(console.via)
+    if console is None or not console.resource or not spec.resource:
+        return False
+    return t.resource(console.resource)[0] == t.resource(spec.resource)[0]
+
+
+def _baud_conflict(t: Target, spec: InterfaceSpec) -> str | None:
+    """One port has one speed, the console's: a different one at the interface is a mistake."""
+    console = t.profile.capabilities["console"].params.get("baud", 115200)
+    baud = spec.params.get("baud", console)
+    return None if int(baud) == int(console) else f"baud {baud}, but the console on the same port has {console}"
 
 
 def _capability_config(t: Target, spec: CapabilitySpec | InterfaceSpec) -> dict[str, Any]:

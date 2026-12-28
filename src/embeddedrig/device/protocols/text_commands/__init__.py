@@ -135,6 +135,7 @@ class TextCommandsProtocol(DeviceProtocol):
     ) -> Any:
         command = str(fill(binding.get("send", ""), args))
         with self._call_lock:
+            self.transport.settle()
             with self._cond:
                 start = self._items_base + len(self._items)
             self.transport.send((command + self.eol).encode())

@@ -333,18 +333,19 @@ os.execvp("probe-rs", ["probe-rs", *sys.argv[2:]])
     path.write_text(yaml.safe_dump(data))
     lab = Lab(root, env=env, state_dir=state_dir, holder="test-lab")
 
-    def console_answers() -> bool:
+    def port_works() -> bool:
         lab.console_send("dummy-device", "version")
-        return lab.console_expect("dummy-device", r"fw=\S+", timeout=3).ok
+        return (lab.console_expect("dummy-device", r"fw=\S+", timeout=3).ok
+                and lab.device_call("dummy-device", "get_version", via="test_api").ok)
 
     try:
-        assert lab.build("dummy-device", "v2").ok and console_answers()
+        assert lab.build("dummy-device", "v2").ok and port_works()
         flashed = lab.flash("dummy-device", wait_s=5)
         assert flashed.ok and flashed.data["running"] and flashed.data["verified"] is False, flashed
         assert "output until it was done is not captured" in flashed.warnings[-1] and len(flashed.warnings) == 1
         assert lab.device_call("dummy-device", "get_version", via="rest").data["result"]["fw"] == "2.0.0"
-        assert console_answers()
-        assert lab.reset("dummy-device", wait_s=5).ok and console_answers()
+        assert port_works()
+        assert lab.reset("dummy-device", wait_s=5).ok and port_works()
         checked = lab.ensure_state("dummy-device", "flashed", force=True)
         assert checked.ok and checked.data["steps"][0]["skipped"], checked
 
@@ -352,15 +353,6 @@ os.execvp("probe-rs", ["probe-rs", *sys.argv[2:]])
         corrupt.write_text(":00000001FF\n")
         assert lab.flash("dummy-device", str(corrupt)).error["code"] == "tool_failed"
         assert lab.device_wait("dummy-device", "get_version", via="rest", timeout=5).ok  # it was reset
-        assert console_answers()
-    finally:
-        lab.close()
-
-    lab = Lab(root, env=env, state_dir=state_dir, holder="test-lab")
-    try:  # an interface on the port lets go of it as well
-        assert lab.device_call("dummy-device", "get_version", via="test_api").ok
-        reset = lab.reset("dummy-device")
-        assert reset.ok, reset
-        assert not any("not captured: " in w for w in reset.warnings), reset.warnings
+        assert port_works()
     finally:
         lab.close()

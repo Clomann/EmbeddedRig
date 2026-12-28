@@ -174,14 +174,16 @@ def board():
 
 
 @pytest.fixture
-def make_lab(board, tmp_path):
+def make_lab(board, tmp_path, request):
     labs = []
+    console = {"console": {"driver": "serial_console", "resource": "uart"}} if getattr(request, "param", False) else {}
 
     def make(**update) -> Lab:
         root = tmp_path / f"profiles-{len(labs)}"
         docs = {
             "targets": {"target": TARGET, "board": "dummy-board", "bench": "zephyr", "api": "smp",
-                        "capabilities": {"update": {"driver": "mcumgr", "interface": "smp", "restart_timeout": 10, **update}},
+                        "capabilities": {"update": {"driver": "mcumgr", "interface": "smp", "restart_timeout": 10, **update},
+                                         **console},
                         "interfaces": {"smp": {"transport": "serial", "resource": "uart", "protocol": "smp",
                                                "timeout": 0.5}}},
             "benches": {"bench": "zephyr", "resources": {"uart": {"type": "serial_port", "path": board.path}}},
@@ -203,12 +205,17 @@ def make_lab(board, tmp_path):
         lab.close()
 
 
+# A/B: a port of its own, and one it shares with the console (decision 0014)
+both_ports = pytest.mark.parametrize("make_lab", [False, True], indirect=True, ids=["own port", "console's port"])
+
+
 def _write(tmp_path, *args, **kwargs) -> str:
     path = tmp_path / "zephyr.signed.bin"
     path.write_bytes(mcuboot_image(*args, **kwargs))
     return str(path)
 
 
+@both_ports
 def test_smp_commands_as_device_operations(board, make_lab):
     lab = make_lab()
     assert lab.device_call(TARGET, "echo", {"text": "hello " * 60}).data["result"] == "hello " * 60  # several lines
@@ -220,6 +227,7 @@ def test_smp_commands_as_device_operations(board, make_lab):
     assert board.commands.count((2, 0, 0)) == 3  # a write isn't repeated: it may have been carried out
 
 
+@both_ports
 def test_update_over_a_lossy_line(board, make_lab, tmp_path):
     """An update with late answers, to another version and then to other code of the same one."""
     lab = make_lab(erase_timeout=1)

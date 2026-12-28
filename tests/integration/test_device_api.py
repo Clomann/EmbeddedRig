@@ -6,12 +6,34 @@ from __future__ import annotations
 import shutil
 import threading
 import time
+from pathlib import Path
 
+import pytest
 import yaml
-from helpers import REPO_PROFILES, Proxy
+from helpers import REPO_PROFILES, Cable, Proxy
 
 from embeddedrig.core.lab import Lab
 from embeddedrig.simulators.dummy_device.image import build_image
+
+
+def console_on_the_api_port(tmp_path: Path, **console) -> Path:
+    """The dummy profiles with the console on the port of the text command interface."""
+    root = tmp_path / "shared-port"
+    shutil.copytree(REPO_PROFILES, root)
+    path = root / "targets" / "dummy-device.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["capabilities"]["console"].update(resource="uart-api", **console)
+    path.write_text(yaml.safe_dump(data))
+    return root
+
+
+@pytest.fixture
+def profiles(request, tmp_path):
+    return console_on_the_api_port(tmp_path) if getattr(request, "param", "") == "console's port" else REPO_PROFILES
+
+
+# A/B: the text command interface on a port of its own, and on the console's (decision 0014)
+both_ports = pytest.mark.parametrize("profiles", ["own port", "console's port"], indirect=True)
 
 
 def result(out: dict) -> dict:
@@ -109,6 +131,7 @@ def call(mcp, op: str, via: str, **args) -> dict:
     return result(mcp("device_call", target="dummy-device", op=op, via=via, **({"args": args} if args else {})))
 
 
+@both_ports
 def test_rest_and_serial_test_api_agree(mcp):
     """A/B over interfaces: the same operations give the same typed results."""
     assert call(mcp, "get_version", "rest") == call(mcp, "get_version", "test_api") == {"fw": "0.9.0", "hw": 1}
@@ -124,6 +147,7 @@ def test_rest_and_serial_test_api_agree(mcp):
     assert ifaces["rest"]["reachable"] is True and ifaces["test_api"]["open"] is True
 
 
+@both_ports
 def test_events_and_raw_serial_access(mcp):
     first = mcp("device_events", target="dummy-device", op="measurement")
     assert first["data"]["via"] == "test_api" and first["data"]["events"] == []
@@ -149,6 +173,52 @@ def test_events_and_raw_serial_access(mcp):
     got = mcp("iface_receive", target="dummy-device", iface="test_api", timeout=1)["data"]["text"]
     assert got.startswith("ERR 2 invalid mode 'turbo'\r\n")
     assert mcp("iface_send", target="dummy-device", iface="rest", data="x")["error"]["code"] == "not_supported"
+
+
+@pytest.mark.parametrize("driver", ["serial_console", "labgrid"])
+def test_console_and_commands_on_one_port(driver, env, state_dir, tmp_path):
+    """The console sees the commands' replies, a console command's reply isn't taken for the next
+    command's, and both work again after the port was away, as a chip's own USB port is after a reset."""
+    port = tmp_path / "ttyACM-chip"
+    cables = [Cable(env["DUMMY_DEVICE_API_PTY"], port)]
+    lab = Lab(console_on_the_api_port(tmp_path, driver=driver), env={**env, "DUMMY_DEVICE_API_PTY": str(port)},
+              state_dir=state_dir, holder="test-lab")
+
+    def mode(value: str) -> None:
+        done = lab.device_call("dummy-device", "set_mode", {"mode": value}, via="test_api")
+        assert done.ok, done
+
+    try:
+        described = lab.describe_target("dummy-device").data["interfaces"]
+        assert described["test_api"]["shares_port_with"] == "console" and "shares_port_with" not in described["rest"]
+        for _ in range(20):  # the command goes out while the reply to the console's is on its way
+            assert lab.console_send("dummy-device", "version").ok
+            mode("sleep")
+        assert lab.console_expect("dummy-device", r"fw=0\.9\.0 hw=1\r\n> OK\r\n> ", timeout=2).ok
+
+        cables[0].unplug()
+        time.sleep(0.2)  # the console notices
+        assert lab.device_interfaces("dummy-device").data["interfaces"]["test_api"]["reachable"] is False
+        replug = threading.Timer(0.5, lambda: cables.append(Cable(env["DUMMY_DEVICE_API_PTY"], port)))
+        replug.start()
+        mode("idle")  # waits for the port
+        assert lab.console_send("dummy-device", "status").ok
+        assert lab.console_expect("dummy-device", "mode=idle", timeout=2).ok
+    finally:
+        lab.close()
+        for cable in cables:
+            cable.unplug()
+
+
+def test_two_speeds_on_one_port_are_a_mistake(env, state_dir, tmp_path):
+    lab = Lab(console_on_the_api_port(tmp_path, baud=9600), env=env, state_dir=state_dir)
+    try:
+        described = lab.describe_target("dummy-device").data["interfaces"]["test_api"]
+        assert not described["usable"] and "baud 115200, but the console on the same port has 9600" in described["problem"]
+        refused = lab.device_call("dummy-device", "get_version", via="test_api")
+        assert refused.error["code"] == "config_error" and "9600" in refused.summary
+    finally:
+        lab.close()
 
 
 def test_reset_and_flash_wait_until_the_device_answers(mcp, sim, tmp_path):
