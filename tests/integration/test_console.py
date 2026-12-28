@@ -84,7 +84,8 @@ class ChattyDevice:
         os.close(self._slave)
 
 
-def test_a_port_that_disappears_and_comes_back(lab, tmp_path, monkeypatch):
+@pytest.mark.parametrize("driver", ["serial_console", "labgrid"])
+def test_a_port_that_disappears_and_comes_back(driver, lab, tmp_path, monkeypatch):
     """A chip's own USB port goes away with each reset: the console keeps its output and takes the port
     up again, and what is sent meanwhile waits for it. Away for too long is an error, but not for good."""
     port = tmp_path / "ttyACM-chip"
@@ -99,7 +100,7 @@ def test_a_port_that_disappears_and_comes_back(lab, tmp_path, monkeypatch):
         device.close()
 
     device = plug_in()
-    console = lab.factory.create("backends", kind="console", driver="serial_console", resource_type="serial_port",
+    console = lab.factory.create("backends", kind="console", driver=driver, resource_type="serial_port",
                                  config={"resource": {"type": "serial_port", "path": str(port)}}).capability("console")
     try:
         device.flood(b"first boot\n")

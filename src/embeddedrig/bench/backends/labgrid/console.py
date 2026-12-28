@@ -56,6 +56,8 @@ class LabgridConsole(BufferedConsole):
         except (serial.SerialException, OSError, ValueError) as exc:
             self._target.cleanup()
             raise ResourceUnavailable(f"cannot open {path}: {exc}") from exc
+        self._resource = config["resource"]
+        self.CAN_REOPEN = url.scheme not in _NETWORK
         self._start(path, int(config.get("buffer", DEFAULT_BUFFER)))
 
     @staticmethod
@@ -87,6 +89,19 @@ class LabgridConsole(BufferedConsole):
                 self._driver.write(data)
         except OSError as exc:  # pyserial's SerialException is one
             raise ResourceUnavailable(f"console {self.path} failed: {exc}") from exc
+
+    def _reopen(self) -> bool:
+        path, _ = find_serial_port(self._resource)  # a USB match may have moved
+        try:
+            with LOCK:
+                self._driver.close()
+                if path is None:
+                    return False
+                self._driver.serial.port = path
+                self._driver.open()
+        except Exception:  # noqa: BLE001 - not ready yet, also a termios.error; the reader tries again
+            return False
+        return True
 
     def _close_port(self) -> None:
         self._target.cleanup()
