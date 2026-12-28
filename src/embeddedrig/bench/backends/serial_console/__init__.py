@@ -4,6 +4,10 @@ Profile parameters: the ``resource`` is a ``serial_port`` with ``path`` (a devic
 such as ``socket://host:port``) or a USB ``match`` (``vid``, ``pid``, ``serial``); ``baud``
 (default 115200); ``buffer`` in characters (default 1 000 000). Devices are opened exclusively
 on POSIX hosts.
+
+A device that disappears is opened again once it is back, as after a reset of a board whose USB port is
+the chip's own. What the board prints before that is lost. Give such a port a name that stays the same:
+one under ``/dev/serial/by-path`` if the bootloader reports another USB product or serial number.
 """
 
 from __future__ import annotations
@@ -28,9 +32,10 @@ class SerialConsoleBackend(BufferedConsole, Backend):
         if path is None:
             raise ResourceUnavailable(f"console port unavailable: {reason}")
         try:
-            self._port = open_serial_port(path, int(config.get("baud", 115200)), timeout=0.05)
+            self._port = self._open(path)
         except (serial.SerialException, OSError, ValueError) as exc:
             raise ResourceUnavailable(f"cannot open {path}: {exc}") from exc
+        self.CAN_REOPEN = "://" not in path
         self._start(path, int(config.get("buffer", DEFAULT_BUFFER)))
 
     @classmethod
@@ -44,12 +49,29 @@ class SerialConsoleBackend(BufferedConsole, Backend):
             return None  # nothing to check before a resource is known
         return find_serial_port(resource)[1]
 
+    def _open(self, path: str) -> Any:
+        return open_serial_port(path, int(self.config.get("baud", 115200)), timeout=0.05)
+
+    def _reopen(self) -> bool:
+        self._port.close()
+        path, _ = find_serial_port(self.config.get("resource") or {})  # a USB match may have moved
+        if path is None:
+            return False
+        try:
+            self._port = self._open(path)
+        except Exception:  # noqa: BLE001 - not ready yet, also a termios.error; the reader tries again
+            return False
+        return True
+
     def _receive(self) -> bytes:
         return self._port.read(self._port.in_waiting or 1)
 
     def _transmit(self, data: bytes) -> None:
-        self._port.write(data)
-        self._port.flush()
+        try:
+            self._port.write(data)
+            self._port.flush()
+        except Exception as exc:  # the port just went; also a termios.error, which is no OSError
+            raise ResourceUnavailable(f"console {self.path} failed: {exc}") from exc
 
     def _close_port(self) -> None:
         self._port.close()

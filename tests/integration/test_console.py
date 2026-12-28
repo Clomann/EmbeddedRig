@@ -11,7 +11,8 @@ import tty
 
 import pytest
 
-from embeddedrig.core.errors import ExpectMismatch, InvalidArgument
+from embeddedrig.bench.backends import buffered_console
+from embeddedrig.core.errors import ExpectMismatch, InvalidArgument, ResourceUnavailable
 
 
 @pytest.fixture(params=["serial_console", "labgrid"])
@@ -81,6 +82,56 @@ class ChattyDevice:
         self._thread.join(2)
         os.close(self.master)
         os.close(self._slave)
+
+
+def test_a_port_that_disappears_and_comes_back(lab, tmp_path, monkeypatch):
+    """A chip's own USB port goes away with each reset: the console keeps its output and takes the port
+    up again, and what is sent meanwhile waits for it. Away for too long is an error, but not for good."""
+    port = tmp_path / "ttyACM-chip"
+
+    def plug_in() -> ChattyDevice:
+        device = ChattyDevice()
+        port.symlink_to(device.path)
+        return device
+
+    def unplug(device: ChattyDevice) -> None:
+        port.unlink()
+        device.close()
+
+    device = plug_in()
+    console = lab.factory.create("backends", kind="console", driver="serial_console", resource_type="serial_port",
+                                 config={"resource": {"type": "serial_port", "path": str(port)}}).capability("console")
+    try:
+        device.flood(b"first boot\n")
+        console.expect("first boot\n", timeout=5)
+        unplug(device)
+        time.sleep(0.2)
+        with pytest.raises(ResourceUnavailable):  # it says that the port is gone, not that nothing came
+            console.expect("second boot", timeout=0.1)
+        sending = threading.Thread(target=console.send, args=("hello",))
+        sending.start()
+        time.sleep(0.3)
+        device = plug_in()
+        sending.join(5)
+        device.flood(b"second boot\n")
+        console.expect("second boot\n", timeout=5)
+        assert device.received == b"hello" and console.read(since=0).text == "first boot\nsecond boot\n"
+
+        monkeypatch.setattr(buffered_console, "BACK_WITHIN_S", 0.2)
+        unplug(device)
+        time.sleep(0.2)
+        for use in (lambda: console.send("lost"), lambda: console.expect("third boot", timeout=30)):
+            with pytest.raises(ResourceUnavailable, match="not back within 0.2 s"):
+                use()
+        device = plug_in()
+        time.sleep(0.5)
+        console.send("again")
+        device.flood(b"third boot\n")
+        console.expect("third boot\n", timeout=5)
+        assert device.received == b"again"
+    finally:
+        console.close()
+        device.close()
 
 
 @pytest.mark.parametrize("driver", ["serial_console", "labgrid"])
