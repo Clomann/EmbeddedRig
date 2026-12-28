@@ -66,8 +66,17 @@ jobs:
           build embeddedrig-openocd deploy/openocd
           build embeddedrig-tools --target base deploy/tools
           build embeddedrig-esp-tools --target esp deploy/tools
+          # A package's first upload creates it, and the registry may deny the rest of that upload for a moment.
+          push() {
+            local try
+            for try in 1 2 3 4; do
+              if docker push --quiet "$1"; then return; fi
+              sleep $((try * 10))
+            done
+            echo "$1 can't be uploaded" >&2; return 1
+          }
           for name in embeddedrig embeddedrig-renode embeddedrig-openocd embeddedrig-tools embeddedrig-esp-tools; do
-            docker push --quiet "$prefix/$name:$VERSION"
+            push "$prefix/$name:$VERSION"
           done
 
   release:
