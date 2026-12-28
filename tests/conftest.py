@@ -1,10 +1,11 @@
 """Shared test configuration: tests that need the real bench or a running Renode are skipped
-unless --run-hardware or --run-renode is given; --gate picks the fast regression gate."""
+unless --run-hardware, --run-power-cuts or --run-renode is given; --gate picks the fast regression gate."""
 from pathlib import Path
 
 import pytest
 
-_OPTIONAL = {"hardware": "needs the real bench", "renode": "needs a running Renode"}
+_OPTIONAL = {"hardware": "needs the real bench", "renode": "needs a running Renode",
+             "power-cuts": "cuts the power during an update"}
 
 # The fast gate (decision 0008): scenarios that go through the bench layer from the MCP tools, the
 # CLI or Lab down, so they stay the same while the backends below them change.
@@ -17,6 +18,7 @@ _GATE = {
 
 def pytest_addoption(parser):
     parser.addoption("--run-hardware", action="store_true", help="run tests that need the real bench")
+    parser.addoption("--run-power-cuts", action="store_true", help="cut a real board's power during an update")
     parser.addoption("--run-renode", action="store_true", help="run tests that need a running Renode (RENODE_HOST)")
     parser.addoption("--console-driver", help="the dummy target's console backend, to run any scenario on another one")
     parser.addoption("--gate", action="store_true", help="only the fast gate: scenarios through the bench layer")
@@ -34,5 +36,5 @@ def pytest_collection_modifyitems(config, items):
             continue
         skip = pytest.mark.skip(reason=f"{reason} (use --run-{marker})")
         for item in items:
-            if marker in item.keywords:
+            if marker.replace("-", "_") in item.keywords:
                 item.add_marker(skip)

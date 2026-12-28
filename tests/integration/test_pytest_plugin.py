@@ -57,11 +57,11 @@ def test_labgrids_own_pytest_plugin_stays_out(tmp_path):
 
 def test_board_smoke_test_runs_on_the_dummy_target(env, state_dir, tmp_path):
     """The smoke test for real boards (tests/hardware) works: here on the simulator, which has
-    no power switch, so that step skips."""
+    no power switch, so that step skips. Power cuts during an update need an option of their own."""
     image = tmp_path / "new.bin"
     image.write_bytes(build_image("2.0.0"))
     run = run_suite({**env, "EMBEDDEDRIG_STATE_DIR": str(state_dir)}, "--run-hardware", "--embeddedrig-target",
                     "dummy-device", "--embeddedrig-profiles", str(REPO_PROFILES), "--embeddedrig-image", str(image),
                     suite=SMOKE)
     assert run.returncode == 0, run.stdout[-3000:]
-    assert "4 passed, 1 skipped" in run.stdout and "no power capability" in run.stdout, run.stdout[-2000:]
+    assert "4 passed, 4 skipped" in run.stdout and "no power capability" in run.stdout, run.stdout[-2000:]

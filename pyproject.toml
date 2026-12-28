@@ -108,6 +108,7 @@ include = ["/src", "/profiles", "/README.md", "/LICENSE", "/CHANGELOG.md"]
 testpaths = ["tests"]
 markers = [
     "hardware: needs the real bench; skipped unless --run-hardware is given",
+    "power_cuts: cuts a real board's power during an update; needs --run-power-cuts as well",
     "renode: needs a running Renode; skipped unless --run-renode is given",
 ]
 

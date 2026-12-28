@@ -6,7 +6,9 @@ profiles and interfaces; this file says so.
 ## Unreleased
 
 - The console and a device interface (text commands or MCUmgr) can use the same serial port: give both the
-  same `resource`.
+  same `resource`. Text commands tried on an ESP32-S3 and an ESP8266, MCUmgr against a model only.
+- `tests/hardware/test_update_power_cut.py` cuts a board's power during an update and checks that it comes
+  back. Tried in Renode.
 
 ## 0.1.1
 
