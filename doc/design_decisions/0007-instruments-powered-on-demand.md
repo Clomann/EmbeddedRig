@@ -1,6 +1,6 @@
 # 0007: Instruments powered on demand: switched on when used, off when idle
 
-- Status: accepted
+- Status: accepted, extended by [0015](0015-everything-powered-on-demand.md) to consoles, interfaces and probes
 - Date: 2026-12-25
 
 ## Context

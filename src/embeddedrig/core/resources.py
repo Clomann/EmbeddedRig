@@ -59,6 +59,12 @@ def outlet_state(name: str, outlet: Resource, registry: Registry, ctx: HostConte
         session.close()
 
 
+def off_outlet(res: Resource, outlets: Mapping[str, Resource], registry: Registry, ctx: HostContext) -> str | None:
+    """The first outlet that is off, of a resource powered on demand."""
+    switches = res.power.switches if res.power else []
+    return next((s for s in switches if s in outlets and outlet_state(s, outlets[s], registry, ctx) is False), None)
+
+
 def probe_resource(
     name: str,
     res: Resource,
@@ -66,10 +72,10 @@ def probe_resource(
     ctx: HostContext,
     timeout: float = 0.3,
     *,
-    outlet: Resource | None = None,
+    outlets: Mapping[str, Resource] | None = None,
 ) -> ResourceStatus:
-    """Whether the resource is present. ``outlet``: the power switch of a resource powered on
-    demand; while it is off, the resource is ``off`` and isn't checked. A backend's
+    """Whether the resource is present. ``outlets``: the bench's resources, to look up the power
+    switches of one powered on demand; while one of them is off, it is ``off`` and isn't checked. A backend's
     ``check_present`` (the instrument itself, e.g. an analyzer its server lists) is used where it
     has one, else its ``check_available``."""
 
@@ -80,8 +86,8 @@ def probe_resource(
     unresolved = _unresolved(res)
     if unresolved:
         return status(UNRESOLVED, unresolved)
-    if res.power is not None and outlet is not None and outlet_state(res.power.switch, outlet, registry, ctx) is False:
-        return status(OFF, f"its outlet {res.power.switch} is off; it is switched on when used")
+    if outlets is not None and (off := off_outlet(res, outlets, registry, ctx)):
+        return status(OFF, f"its outlet {off} is off; it is switched on when used")
 
     if res.type == "serial_port":
         if "path" in params:

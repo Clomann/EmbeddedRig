@@ -3,6 +3,15 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may change
 profiles and interfaces; this file says so.
 
+## Unreleased
+
+- **Boards that are off while nobody uses them:** `power` on a bench resource now also works for serial ports,
+  probes and network endpoints, and can name several outlets
+  ([decision 0015](doc/design_decisions/0015-everything-powered-on-demand.md)). A server that starts switches
+  off what is on without a lease.
+- `powered_on_demand` in a lease's information lists outlets with their resources, no longer resources with
+  their outlet.
+
 ## 0.2.0
 
 - **One serial port for the console and a device interface:** give both the same `resource`, and text

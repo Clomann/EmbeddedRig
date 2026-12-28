@@ -164,3 +164,109 @@ def test_an_analyzer_that_comes_up_in_stages(env, state_dir, tmp_path, outlet, l
         assert float(re.search(r"present after ([0-9.]+) s", note).group(1)) >= 2.0, note
     finally:
         lab.close()
+
+
+# -- a whole board (decision 0015) ---------------------------------------------------------------
+
+
+@pytest.fixture
+def board(sim, env, tmp_path):
+    """The dummy target's console, probe and network behind outlets: ``board`` feeds the board, and
+    REST also needs ``net``, a network adapter of its own. ``log`` is every switch, in order."""
+    log, node = tmp_path / "switched.log", tmp_path / "ttyACM-dummy"
+    states = {name: tmp_path / name for name in ("board", "net")}
+    for state in states.values():
+        state.write_text("off\n")
+    links = {"probe": SwitchedLink(sim.probe.port, states["board"]), "rest": SwitchedLink(sim.rest.port, states["net"])}
+    root = tmp_path / "profiles"
+    shutil.copytree(REPO_PROFILES, root)
+    path = root / "benches" / "dummy.yaml"
+    bench = yaml.safe_load(path.read_text())
+    resources = bench["resources"]
+    q = {k: shlex.quote(str(v)) for k, v in {**states, "log": log, "node": node, "pty": env["DUMMY_DEVICE_CONSOLE_PTY"]}.items()}
+    for name in states:
+        plug = {"on": f"; ln -sf {q['pty']} {q['node']}", "off": f"; rm -f {q['node']}"} if name == "board" else {}
+        resources[name] = {"type": "power_switch", "backend": "command", "state": f"cat {q[name]}", **{
+            word: f"echo {word} > {q[name]}; echo {name}-{word} >> {q['log']}{plug.get(word, '')}" for word in ("on", "off")}}
+    resources["uart-con"].update(path=str(node), power={"switch": "board", "idle_off": 0.8})
+    resources["probe"].update(port=links["probe"].port, power={"switch": "board", "idle_off": 0.8})
+    resources["dut-net"].update(port=links["rest"].port, power={"switch": ["board", "net"], "idle_off": 0.8})
+    path.write_text(yaml.safe_dump(bench))
+    path = root / "targets" / "dummy-device.yaml"
+    target = yaml.safe_load(path.read_text())
+    target["capabilities"]["power"] = {"resource": "board", "powers": ["uart-con"]}
+    path.write_text(yaml.safe_dump(target))
+    yield {"root": root, "log": log, "states": states}
+    for link in links.values():
+        link.close()
+
+
+def _wait_for_log(board, end: list[str]) -> None:
+    deadline = time.monotonic() + 5
+    while _log(board)[-len(end):] != end:
+        assert time.monotonic() < deadline, _log(board)
+        time.sleep(0.05)
+
+
+def test_a_board_is_on_only_while_it_is_used(env, state_dir, tmp_path, board):
+    lab = Lab(board["root"], env=env, state_dir=state_dir, holder="test")
+    try:
+        status = lab.bench_status("dummy").data["benches"]["dummy"]
+        assert {n for n, r in status.items() if r["status"] == "off"} == {"uart-con", "probe", "dut-net"}
+        described = lab.describe_target(TARGET)  # off isn't broken
+        assert "its outlet board is off" in described.data["capabilities"]["console"]["off"], described.data
+        assert not [w for w in described.warnings if "'debug'" not in w]  # its debugger isn't installed here
+        assert described.data["interfaces"]["rest"]["usable"]
+
+        first = lab.device_call(TARGET, "get_version", via="rest")
+        assert first.ok and first.warnings[0].startswith("dut-net: switched on at board and net, present after"), first
+        assert lab.console_send(TARGET, "version").ok and lab.console_expect(TARGET, r"fw=\S+", timeout=2).ok
+        assert _log(board) == ["board-on", "net-on"]  # the console's outlet was on already
+
+        _wait_for_log(board, ["board-off", "net-off"])
+        assert lab.console_send(TARGET, "version").ok and lab.console_expect(TARGET, r"fw=\S+", timeout=2).ok
+        assert _log(board)[4:] == ["board-on"]  # only what the console needs
+
+        # switched off on purpose: no operation switches it on again
+        assert lab.power(TARGET, "off").ok
+        assert not lab.console_send(TARGET, "version").ok
+        assert not lab.device_call(TARGET, "get_version", via="rest").ok
+        assert _log(board)[5:] == ["board-off"]
+        assert lab.power(TARGET, "on").ok and lab.device_call(TARGET, "get_version", via="rest").ok
+        assert _log(board)[6:] == ["board-on", "net-on"]
+    finally:
+        lab.close()
+    assert sorted(_log(board)[8:]) == ["board-off", "net-off"]
+
+
+def test_a_board_stays_on_for_a_tool_outside(env, state_dir, tmp_path, board):
+    """``hold`` and the direct debug mode switch on what another program uses, and it stays on although
+    no operation runs."""
+    lab = Lab(board["root"], env=env, state_dir=state_dir, holder="test")
+    seen = tmp_path / "seen"
+    try:
+        assert lab.hold(TARGET, ["sh", "-c", f"sleep 1.5; cat {board['states']['board']} {board['states']['net']} > {seen}"]).ok
+        assert seen.read_text().split() == ["on", "on"] and sorted(_log(board)[2:]) == ["board-off", "net-off"]
+
+        assert lab.debug_mode(TARGET, "direct").ok
+        time.sleep(1.5)
+        assert _log(board)[4:] == ["board-on"]
+        assert lab.debug_mode(TARGET, "managed").ok
+        _wait_for_log(board, ["board-off"])
+    finally:
+        lab.close()
+
+
+def test_a_server_switches_off_what_nobody_uses(env, state_dir, tmp_path, board):
+    """An outlet left on by a server that was killed, or by a restart of the host."""
+    lab, other = (Lab(board["root"], env=env, state_dir=state_dir, holder=h) for h in ("server", "other"))
+    try:
+        assert other.console_send(TARGET, "version").ok
+        board["states"]["net"].write_text("on\n")
+        assert lab.switch_off_unused() == ([], [])  # both belong to the target that is leased
+        other.close()
+        board["states"]["net"].write_text("on\n")
+        assert lab.switch_off_unused() == (["net"], []) and _log(board)[-1] == "net-off"
+    finally:
+        lab.close()
+        other.close()

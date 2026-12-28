@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +23,8 @@ def used_resources(target: Target) -> list[str]:
     gdb = target.profile.gdb
     refs += [s.resource for s in ([gdb] if isinstance(gdb, GdbSpec) else list((gdb or {}).values()))]
     names = {target.resource(r)[0] for r in refs}
-    names |= {res.power.switch for n in names if (res := target.resource(n)[1]) is not None and res.power}
+    powered = [res.power for n in names if (res := target.resource(n)[1]) is not None and res.power]
+    names |= {switch for power in powered for switch in power.switches}
     return sorted(names)
 
 
@@ -40,13 +41,13 @@ def lease_keys(target: Target) -> list[str]:
 
 @dataclass
 class OnDemand:
-    """A bench resource this runtime switched on, or found on, and switches off (decision 0007)."""
+    """An outlet this runtime switched on, or found on, and switches off (decisions 0007, 0015)."""
 
-    outlet: str
+    resources: set[str]  # those that need it, of the ones used so far
     session: Any  # the outlet's backend session
     switch: Any  # its PowerSwitch
-    idle_off: float | None
-    last_used: float
+    idle_off: float | None  # the longest of the resources'
+    last_used: float = field(default_factory=time.monotonic)
 
 
 class TargetRuntime:
@@ -66,7 +67,9 @@ class TargetRuntime:
         self.event_end: dict[str, int] = {}  # interface -> cursor after the last device_events
         self.raw_end: dict[str, int] = {}  # interface -> cursor after the last iface_receive
         self.debug_mode = "managed"  # or "direct": the GDB servers are another debugger's (core.debug)
-        self.on_demand: dict[str, OnDemand] = {}  # bench resource -> its switched outlet
+        self.on_demand: dict[str, OnDemand] = {}  # outlet -> what needs it
+        self.present: set[str] = set()  # resources powered on demand that are on and were there
+        self.held_off: set[str] = set()  # outlets switched off by the ``power`` operation
 
     def close(self) -> list[str]:
         """Switch off what this runtime switched on, close every session, then release the
@@ -82,22 +85,22 @@ class TargetRuntime:
             entry.last_used = time.monotonic() if now is None else now
 
     def idle_on_demand(self, now: float) -> list[str]:
-        """The resources powered on demand that were not used for their ``idle_off``."""
+        """The outlets whose resources were not used for their ``idle_off``."""
         return [n for n, e in self.on_demand.items() if e.idle_off is not None and now - e.last_used >= e.idle_off]
 
     def power_off(self, name: str) -> list[str]:
-        """Close the sessions on a resource powered on demand and switch its outlet off;
-        return errors."""
+        """Close the sessions on what needs the outlet ``name`` and switch it off; return errors."""
         entry = self.on_demand.pop(name)
-        errors = self.close_sessions_on({name})
+        errors = self.close_sessions_on(entry.resources)
+        self.present -= entry.resources
         try:
             entry.switch.set(False)
         except Exception as exc:  # noqa: BLE001 - reported, the other outlets still go off
-            errors.append(f"switching {name} off at {entry.outlet}: {exc}")
+            errors.append(f"switching {name} off: {exc}")
         try:
             entry.session.close()
         except Exception as exc:  # noqa: BLE001
-            errors.append(f"{entry.outlet}: {exc}")
+            errors.append(f"{name}: {exc}")
         return errors
 
     def close_sessions_on(self, resources: Collection[str]) -> list[str]:
@@ -111,10 +114,15 @@ class TargetRuntime:
             base = caps.get(spec.via) if spec.via else spec
             if base is not None and base.resource and t.resource(base.resource)[0] in resources:
                 kinds.append(kind)
+        gdb = t.profile.gdb
+        servers = {"-": gdb} if isinstance(gdb, GdbSpec) else {core or "-": s for core, s in (gdb or {}).items()}
+        cores = {core for core, s in servers.items() if t.resource(s.resource)[0] in resources}
         ifaces = {n for n, i in t.profile.interfaces.items() if i.resource and t.resource(i.resource)[0] in resources}
 
         def on_them(key: Any) -> bool:
             kind, name = key
+            if kind == "debug":
+                return name in cores
             return name in ifaces if kind == "interface" else kind != "updater" and name in resources
 
         errors = self.sessions.close_where(on_them)
@@ -131,6 +139,6 @@ class TargetRuntime:
 
     def info(self) -> dict[str, Any]:
         now = time.monotonic()
-        powered = {n: {"outlet": e.outlet, "idle_s": round(now - e.last_used, 1), "idle_off_s": e.idle_off}
+        powered = {n: {"resources": sorted(e.resources), "idle_s": round(now - e.last_used, 1), "idle_off_s": e.idle_off}
                    for n, e in self.on_demand.items()}
         return {**self.lease.info(), "held_here": True, **({"powered_on_demand": powered} if powered else {})}

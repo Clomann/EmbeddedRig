@@ -264,6 +264,16 @@ switched. The result has the outlet's `state` when its switch can tell. Power sw
 gated as dangerous: cutting the power is a normal step on a bench, e.g. to check that an update
 survives it.
 
+A board or an instrument can also be **off while nobody uses it**: give its bench resources `power`, and
+EmbeddedRig switches the outlet on before an operation needs it, and off after `idle_off` seconds without one
+or when the lease ends ([decision 0015](doc/design_decisions/0015-everything-powered-on-demand.md)):
+
+```yaml
+uart-con: { type: serial_port, path: ..., power: { switch: dut-power, idle_off: 600 } }
+dut-net:  { type: network_endpoint, host: ..., port: 80,
+            power: { switch: [dut-power, net-power], idle_off: 600, timeout: 60 } }   # needs both
+```
+
 The `uhubctl` backend switches a port of a managed USB hub with
 [uhubctl](https://github.com/mvp/uhubctl), which has to be on `PATH`: `location` and `port`
 are its `-l` and `-p`; `exact: true` (`-e`) switches only that half of a USB3 hub, `repeat`

@@ -20,8 +20,9 @@ class _WithParams(BaseModel):
 
 
 class OnDemandPower(BaseModel):
-    """An instrument the bench switches on only while it is used (decision 0007). ``switch``
-    names the ``power_switch`` resource of its outlet, on the same bench; ``idle_off`` how long,
+    """A resource the bench switches on only while it is used (decisions 0007 and 0015). ``switch``
+    names the ``power_switch`` resource of its outlet, on the same bench, or several if it needs
+    more than one (e.g. a board and the network adapter it is reached through); ``idle_off`` how long,
     in seconds, it stays on after it was last used (``None``: until the lease that switched it
     on ends); ``settle`` how long to wait after switching it on before it counts as present, for
     an instrument that comes up in stages (a Saleae shows up, loads its firmware and reconnects);
@@ -29,10 +30,15 @@ class OnDemandPower(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    switch: str
+    switch: str | list[str] = Field(min_length=1)
     idle_off: float | None = Field(default=300.0, gt=0)
     settle: float = Field(default=0.0, ge=0)
     timeout: float = Field(default=30.0, gt=0)
+
+    @property
+    def switches(self) -> list[str]:
+        """The outlets, in the order they are switched on."""
+        return [self.switch] if isinstance(self.switch, str) else list(dict.fromkeys(self.switch))
 
 
 class Resource(_WithParams):
@@ -52,15 +58,14 @@ class BenchProfile(BaseModel):
     @model_validator(mode="after")
     def _check_outlets(self) -> BenchProfile:
         for name, res in self.resources.items():
-            if res.power is None:
-                continue
-            outlet = self.resources.get(res.power.switch)
-            if outlet is None or outlet.type != "power_switch":
-                raise ValueError(
-                    f"resource '{name}': power.switch '{res.power.switch}' is not a power_switch resource of this bench"
-                )
-            if outlet.power is not None:
-                raise ValueError(f"resource '{name}': its outlet '{res.power.switch}' can't be powered on demand itself")
+            for switch in res.power.switches if res.power else ():
+                outlet = self.resources.get(switch)
+                if outlet is None or outlet.type != "power_switch":
+                    raise ValueError(
+                        f"resource '{name}': power.switch '{switch}' is not a power_switch resource of this bench"
+                    )
+                if outlet.power is not None:
+                    raise ValueError(f"resource '{name}': its outlet '{switch}' can't be powered on demand itself")
         return self
 
 

@@ -88,6 +88,9 @@ def run(
     lab = Lab(profiles or default_profile_folders(), lease_idle_s=lease_idle_s)
     try:
         server = create_server(lab)
+        off, problems = lab.switch_off_unused()
+        for line in [f"switched off, as nobody uses it: {', '.join(off)}"] * bool(off) + problems:
+            print(line, file=sys.stderr)
         if transport == "stdio":
             server.run("stdio")
         else:

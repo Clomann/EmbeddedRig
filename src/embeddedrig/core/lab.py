@@ -58,6 +58,7 @@ from embeddedrig.core.progress import HEARTBEAT_S, Progress, heartbeat
 from embeddedrig.core.progress import report as report_progress
 from embeddedrig.core.resources import (
     config_mistake,
+    off_outlet,
     open_switch,
     probe_resource,
     wait_until_present,
@@ -234,7 +235,7 @@ class Lab:
             gdb = {core: self._describe_gdb(t, spec) for core, spec in t.profile.gdb.items()}
             warnings += [f"gdb '{core}': {d['problem']}" for core, d in gdb.items() if d.get("problem")]
 
-        n_caps = sum(1 for c in caps.values() if c["selected"])
+        n_caps = sum(1 for c in caps.values() if c["selected"] or c.get("off"))
         n_ifaces = sum(1 for i in ifaces.values() if i["usable"])
         data = {
             "name": t.name,
@@ -284,8 +285,7 @@ class Lab:
             if profile is None:  # a target's
                 raise ConfigError(f"bench '{b}' not found", available=sorted(benches))
             statuses = [
-                probe_resource(n, r, self.registry, self.ctx,
-                               outlet=profile.resources.get(r.power.switch) if r.power else None)
+                probe_resource(n, r, self.registry, self.ctx, outlets=profile.resources)
                 for n, r in profile.resources.items() if used is None or n in used
             ]
             out[b] = {s.name: s.to_dict() for s in statuses}
@@ -548,6 +548,8 @@ class Lab:
         console = t.profile.capabilities.get("console")
         console_powered = console is not None and console.resource and t.resource(console.resource)[0] in powered
         rt.state = None
+        if spec.resource:  # an outlet that resources powered on demand need: off means off
+            (rt.held_off.add if action == "off" else rt.held_off.discard)(t.resource(spec.resource)[0])
         warnings: list[str] = [f"power on will be refused: {mistakes}"] if mistakes else []
         if action != "on":
             warnings += [f"close: {e}" for e in rt.close_sessions_on(powered)]
@@ -1008,42 +1010,87 @@ class Lab:
         return capability
 
     def _power_on_demand(self, rt: TargetRuntime, ref: str) -> None:
-        """Switch on the outlet of a bench resource powered on demand (decision 0007), unless this
-        runtime did already, and wait until the resource is present; it goes off again after its
-        ``idle_off`` without use, or when the lease ends."""
+        """Switch on the outlets of a bench resource powered on demand (decisions 0007 and 0015),
+        unless this runtime did already, and wait until the resource is present; they go off again
+        after its ``idle_off`` without use, or when the lease ends. An outlet that the ``power``
+        operation switched off stays off."""
         name, res = rt.target.resource(ref)
-        if res is None or res.power is None or name in rt.on_demand:
+        if res is None or res.power is None or name in rt.present or rt.held_off.intersection(res.power.switches):
             return
         power = res.power
-        outlet = rt.target.bench.resources[power.switch]
-        session, switch = open_switch(power.switch, outlet, self.registry, self.ctx)
         started = time.monotonic()
+        opened: dict[str, tuple[Any, Any]] = {}
+        switched: list[str] = []  # these were off
+
+        def undo() -> None:
+            try:
+                for outlet in reversed(switched):
+                    opened[outlet][1].set(False)
+            finally:
+                for session, _ in opened.values():
+                    session.close()
+
         try:
-            was_on = switch.state() is True
-            if not was_on:
-                switch.set(True)
+            for outlet in power.switches:
+                if outlet in rt.on_demand:
+                    continue
+                opened[outlet] = open_switch(outlet, rt.target.bench.resources[outlet], self.registry, self.ctx)
+                switch = opened[outlet][1]
+                if switch.state() is not True:
+                    switched.append(outlet)
+                    switch.set(True)
+            if switched:
                 time.sleep(power.settle)
             back = wait_until_present({name: res}, self.registry, self.ctx, power.timeout)[name]
         except BaseException:
-            session.close()
+            undo()
             raise
+        outlets = " and ".join(switched or power.switches)
         if back["after_s"] is None:
-            try:
-                if not was_on:
-                    switch.set(False)
-            finally:
-                session.close()
+            undo()
             raise ResourceUnavailable(
-                f"{name}: switched on at {power.switch}, but not present within {power.timeout:g} s: {back['detail']}",
-                resource=name, outlet=power.switch,
+                f"{name}: switched on at {outlets}, but not present within {power.timeout:g} s: {back['detail']}",
+                resource=name, outlets=power.switches,
                 hint="check the outlet and the instrument; bench_status shows what is missing",
             )
-        rt.on_demand[name] = OnDemand(power.switch, session, switch, power.idle_off, time.monotonic())
-        if not was_on:
+        for outlet, (session, switch) in opened.items():
+            rt.on_demand[outlet] = OnDemand(set(), session, switch, power.idle_off)
+        for outlet in power.switches:
+            entry = rt.on_demand[outlet]
+            entry.resources.add(name)
+            entry.idle_off = max(entry.idle_off, power.idle_off) if entry.idle_off and power.idle_off else None
+        rt.present.add(name)
+        if switched:
             notes = getattr(self._local, "notes", None)
             if notes is not None:
-                notes.append(f"{name}: switched on at {power.switch}, present after {time.monotonic() - started:.1f} s")
+                notes.append(f"{name}: switched on at {outlets}, present after {time.monotonic() - started:.1f} s")
         self._start_reaper()
+
+    def switch_off_unused(self) -> tuple[list[str], list[str]]:
+        """Switch off the outlets of resources powered on demand that are on although no target that
+        needs them is leased, as after a restart of the server or of its host. For a server's start.
+        Returns the outlets switched off, and problems."""
+        done, problems = [], []
+        for bench in self.profiles.benches.values():
+            powered = [r.power for r in bench.resources.values() if r.power]
+            for outlet in dict.fromkeys(s for power in powered for s in power.switches):
+                try:
+                    lease = self.leases.acquire([f"resource:{bench.bench}/{outlet}"], self.holder)
+                except TargetBusy:
+                    continue
+                try:
+                    session, switch = open_switch(outlet, bench.resources[outlet], self.registry, self.ctx)
+                    try:
+                        if switch.state() is True:
+                            switch.set(False)
+                            done.append(outlet)
+                    finally:
+                        session.close()
+                except EmbeddedRigError as err:
+                    problems.append(f"{outlet}: {err}")
+                finally:
+                    lease.release()
+        return done, problems
 
     def _health_interface(self, rt: TargetRuntime, wait_s: float | None) -> str | None:
         """The interface to ask whether the device is up, looked up before anything is done to it;
@@ -1485,6 +1532,8 @@ class Lab:
                 raise
             return DeviceInterface(iface, transport, protocol)
 
+        if spec.resource:
+            self._power_on_demand(rt, spec.resource)
         return rt.sessions.get_or_create(("interface", iface), create)
 
     # -- tests -------------------------------------------------------------------------
@@ -1562,6 +1611,7 @@ class Lab:
         attached = rt.sessions.get(debug.key(core))
         verb = "already attached to"
         if attached is None:
+            self._power_on_demand(rt, debug.cores(rt.target)[core].resource)
             server, warnings = self._gdb_server(rt.target, core)
             debugger = self._capability(rt, "debug")
             allowed = list(rt.target.profile.safety.get("allow") or [])
@@ -1762,6 +1812,8 @@ class Lab:
         warnings: list[str] = []
         if mode == "direct":
             warnings += [f"detach: {e}" for e in rt.sessions.close_where(debug.is_session)]
+            for spec in servers.values():
+                self._power_on_demand(rt, spec.resource)
         before, rt.debug_mode = rt.debug_mode, mode
         rt.lease.annotate(debug_mode=mode)
         gdb = {core or "-": self._describe_gdb(rt.target, spec)["address"] for core, spec in servers.items()}
@@ -1807,13 +1859,16 @@ class Lab:
         """Keep the target's lease while ``command`` runs, then release it (if it wasn't held
         before): for a tool that reaches the target outside EmbeddedRig, such as a debugger on
         the GDB port. The command shares this process's stdin, stdout and stderr, so an MCP
-        server over stdio works through it. No port or probe is opened."""
+        server over stdio works through it. No port or probe is opened, but what the bench powers
+        on demand is switched on, as the command may use any of it."""
         if not command:
             raise InvalidArgument("hold needs a command to run")
         self.targets.get(name)
         held = name in self._runtimes
-        self._runtime(name)
+        rt = self._runtime(name)
         try:
+            for resource in used_resources(rt.target):
+                self._power_on_demand(rt, resource)
             code = run_attached(command)
         finally:
             if not held:
@@ -1897,8 +1952,8 @@ class Lab:
                     rt = self._runtimes[name]
                     if self._busy.get(name, 0):
                         continue
-                    for resource in rt.idle_on_demand(now):
-                        rt.power_off(resource)
+                    for outlet in rt.idle_on_demand(now) if rt.debug_mode == "managed" else ():
+                        rt.power_off(outlet)
                     idle = now - self._last_used.get(name, now)
                     if rt.debug_mode == "direct" or self.lease_idle_s is None:
                         continue  # another debugger works on it, outside EmbeddedRig
@@ -1943,6 +1998,8 @@ class Lab:
             base = self._select_capability(t, spec.via)
             impl = base.implementation
             out.update(via=spec.via, **base.describe())
+            if impl is None and (off := self._off_outlet(t, other.resource)):
+                out["off"] = off
             if impl is not None and kind not in impl.provides:
                 out["selected"] = None
                 out["problem"] = f"'{impl.name}' (used for {spec.via}) does not provide '{kind}'"
@@ -1956,8 +2013,17 @@ class Lab:
         if spec.slots:
             out["slots"] = {n: {"base_address": hex(s.base_address), "image": s.image} for n, s in spec.slots.items()}
         if not sel.ok:
-            out.setdefault("problem", "no implementation available")
+            if "problem" not in out and (off := self._off_outlet(t, spec.resource)):
+                out["off"] = off
+            else:
+                out.setdefault("problem", "no implementation available")
         return out
+
+    def _off_outlet(self, t: Target, ref: str | None) -> str | None:
+        """Why a resource powered on demand isn't there: its outlet is off until it is used."""
+        res = t.resource(ref)[1] if ref else None
+        off = off_outlet(res, t.bench.resources, self.registry, self.ctx) if res is not None and t.bench else None
+        return f"its outlet {off} is off; it is switched on when used" if off else None
 
     def _select_capability(self, t: Target, kind: str) -> Selection:
         """The profile's driver or ``prefer`` list; without them the backend its bench
@@ -2143,6 +2209,9 @@ class Lab:
                 out["shares_port_with"] = "console"
                 if conflict := _baud_conflict(t, spec):
                     problems.append(conflict)
+        if not (tr.ok and pr.ok) and (off := self._off_outlet(t, spec.resource)):
+            problems.clear()
+            out["off"] = off
         out["usable"] = not problems
         if problems:
             out["problem"] = "; ".join(problems)
