@@ -593,6 +593,21 @@ The order of M2–M6 is open; it follows what you need first. A real target can 
 milestone: write its profiles (bench resources, board, API bindings, `step-updater` phases) and
 run the same tools and tests against it.
 
+## Roadmap to 1.0
+
+The milestones say what EmbeddedRig can do; the versions say when it is ready to rely on. Up to 1.0,
+trying what exists on real hardware comes before new features.
+
+| Version | Goal | What goes in |
+|---|---|---|
+| **0.2** | More boards on one bench | Console and device interface on one serial port ([decision 0014](doc/design_decisions/0014-one-port-for-console-and-interface.md)); two ESP boards on a bench for good; a power cut during an update on a real board (`tests/hardware/test_update_power_cut.py`) |
+| **0.3** | Instruments on real signals | CAN with a real adapter, the Saleae on a board's signals, the RTT console and MCUmgr updates on a board |
+| **0.4** | New instruments | Oscilloscope, bench supply and multimeter (SCPI); driving GPIO pins |
+| **1.0** | Stable | Profile format and tool names don't change any more within a major version; a decision on a login for the server; every listed feature tried on real hardware or marked experimental |
+
+Later, when somebody needs it: Bluetooth, MCUmgr over UDP or Bluetooth, CAN signal names (DBC) and
+diagnostics (UDS).
+
 ## Open decisions
 
 - probe-rs vs OpenOCD as the default for `driver: auto` on STM32. Proposal: probe-rs (simpler, Rust-native RTT), OpenOCD as fallback.
