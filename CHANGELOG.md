@@ -7,7 +7,7 @@ profiles and interfaces; this file says so.
 
 - **Boards on the chip's own USB port**, such as an ESP32-S3: the console survives that its port disappears
   with a reset, and flash and reset wait until the port is back. Before, the console stayed dead until the
-  target was released. Tried on an ESP32-S3: reset and console.
+  target was released. Tried on an ESP32-S3: flash, reset and console.
 
 ## 0.1.0
 
