@@ -41,6 +41,8 @@ jobs:
     env:
       REGISTRY: ghcr.io
       VERSION: ${{ needs.version.outputs.version }}
+      # One upload per image, not three: the first creates the package, and the registry denied the next.
+      BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,7 +68,6 @@ jobs:
           build embeddedrig-openocd deploy/openocd
           build embeddedrig-tools --target base deploy/tools
           build embeddedrig-esp-tools --target esp deploy/tools
-          # A package's first upload creates it, and the registry may deny the rest of that upload for a moment.
           push() {
             local try
             for try in 1 2 3 4; do
