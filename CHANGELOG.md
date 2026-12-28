@@ -3,12 +3,23 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may change
 profiles and interfaces; this file says so.
 
-## Unreleased
+## 0.2.0
 
-- The console and a device interface (text commands or MCUmgr) can use the same serial port: give both the
-  same `resource`. Text commands tried on an ESP32-S3 and an ESP8266, MCUmgr against a model only.
-- `tests/hardware/test_update_power_cut.py` cuts a board's power during an update and checks that it comes
-  back. Tried in Renode.
+- **One serial port for the console and a device interface:** give both the same `resource`, and text
+  commands or MCUmgr work next to the console, also after the port was away for a reset
+  ([decision 0014](doc/design_decisions/0014-one-port-for-console-and-interface.md)). A `baud` at the
+  interface that differs from the console's is now a configuration error.
+- **Power cuts during an update:** `tests/hardware/test_update_power_cut.py` cuts a board's power during the
+  upload and while its bootloader copies, and checks that it comes back and takes the next update. It needs
+  `--run-hardware --run-power-cuts`.
+- A roadmap to 1.0 in [PLAN.md](PLAN.md#roadmap-to-10).
+
+Tried on real hardware:
+
+- Text commands on the console's port: MicroPython's prompt on an ESP32-S3, across restarts, and a status
+  command on an ESP8266. MCUmgr on the console's port was tried against a model only.
+- Power cuts during an update: an STM32H745 with MCUboot (overwrite only) recovered from one during the
+  upload and from two while MCUboot copied.
 
 ## 0.1.1
 
@@ -49,7 +60,7 @@ and stepping were tried on firmware in Renode.
 ### Known limits
 
 - No oscilloscope yet, and no way to drive GPIO pins.
-- The console and a text command interface can't share one serial port.
+- The console and a text command interface can't share one serial port (0.2.0 can).
 - The server has no login: publish it on localhost only and use an SSH tunnel.
 - Runs on Linux and macOS. Real boards in containers need Linux.
 - Images are for x86-64. They leave out what contains Saleae's software; build that part yourself.

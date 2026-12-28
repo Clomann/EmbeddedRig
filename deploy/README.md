@@ -28,7 +28,7 @@ into `.env`, and use `docker compose pull` and `docker compose up --no-build --w
 
 ```sh
 EMBEDDEDRIG_IMAGES=ghcr.io/clomann/
-EMBEDDEDRIG_VERSION=0.1.1
+EMBEDDEDRIG_VERSION=0.2.0
 ```
 
 The image of `logic2` isn't published, and the published `embeddedrig` can't drive a Saleae, because both
