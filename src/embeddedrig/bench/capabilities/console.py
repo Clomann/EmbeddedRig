@@ -7,6 +7,7 @@ lost between calls.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 
@@ -42,3 +43,25 @@ class Console(ABC):
     def cursor(self) -> int:
         """Cursor at the end of the output received so far."""
         return self.read().end
+
+
+class StreamConsole(Console):
+    """A console on a byte stream that a device interface can use as well (decision 0014)."""
+
+    @abstractmethod
+    def send_bytes(self, data: bytes) -> None: ...
+
+    @abstractmethod
+    def listen(self, listener: Callable[[bytes], None]) -> Callable[[], None]:
+        """Call ``listener`` with all bytes that arrive from now on, in order and from the reader's
+        thread; return a function that ends it."""
+
+    @property
+    @abstractmethod
+    def is_up(self) -> bool:
+        """Whether the port is there."""
+
+    @property
+    @abstractmethod
+    def quiet_s(self) -> float:
+        """Seconds since something was last received or sent."""

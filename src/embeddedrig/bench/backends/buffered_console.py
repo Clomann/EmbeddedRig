@@ -13,8 +13,9 @@ import re
 import threading
 import time
 from abc import abstractmethod
+from collections.abc import Callable
 
-from embeddedrig.bench.capabilities.console import Console, ConsoleChunk, ExpectMatch
+from embeddedrig.bench.capabilities.console import ConsoleChunk, ExpectMatch, StreamConsole
 from embeddedrig.core.errors import ExpectMismatch, InvalidArgument, ResourceUnavailable
 
 DEFAULT_BUFFER = 1_000_000  # characters
@@ -23,7 +24,7 @@ _RETRY_S = 0.05
 _TAIL = 1000
 
 
-class BufferedConsole(Console):
+class BufferedConsole(StreamConsole):
     CAN_REOPEN = False
 
     def _start(self, path: str, limit: int) -> None:
@@ -35,6 +36,8 @@ class BufferedConsole(Console):
         self._expect_pos = 0
         self._gone: str | None = None  # why the port is away, while it may still come back
         self._error: str | None = None
+        self._listeners: list[Callable[[bytes], None]] = []
+        self._active_at = time.monotonic()  # when something was last received or sent
         self._cond = threading.Condition()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._read_loop, daemon=True, name=f"console {path}")
@@ -59,11 +62,34 @@ class BufferedConsole(Console):
 
     # -- Console -----------------------------------------------------------------------
     def send(self, data: str) -> None:
+        self.send_bytes(data.encode())
+
+    def send_bytes(self, data: bytes) -> None:
         with self._cond:
             self._cond.wait_for(lambda: self._error or not self._gone)  # the reader ends either
             if self._error:
                 raise ResourceUnavailable(f"console {self.path} failed: {self._error}")
-        self._transmit(data.encode())
+        self._transmit(data)
+        self._active_at = time.monotonic()
+
+    def listen(self, listener: Callable[[bytes], None]) -> Callable[[], None]:
+        with self._cond:
+            self._listeners.append(listener)
+
+        def stop() -> None:
+            with self._cond:
+                self._listeners.remove(listener)
+
+        return stop
+
+    @property
+    def is_up(self) -> bool:
+        with self._cond:
+            return self._gone is None and not self._stop.is_set()
+
+    @property
+    def quiet_s(self) -> float:
+        return time.monotonic() - self._active_at
 
     def read(self, since: int | None = None) -> ConsoleChunk:
         with self._cond:
@@ -123,7 +149,10 @@ class BufferedConsole(Console):
             if not data:
                 continue
             text = self._decoder.decode(data)
+            self._active_at = time.monotonic()
             with self._cond:
+                for listener in self._listeners:
+                    listener(data)
                 self._text += text
                 excess = len(self._text) - self.limit
                 if excess > 0:
