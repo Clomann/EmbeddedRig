@@ -14,6 +14,11 @@ profiles and interfaces; this file says so.
 - **Pins:** `gpio_set` and `gpio_get` (`embeddedrig gpio`, and `gpio.set` as a step of a state) drive and read a
   boot pin, a button or a ready output by its signal name, also as a pulse. The adapter is any command line tool
   ([decision 0017](doc/design_decisions/0017-gpio-lines.md)). Not tried on real hardware yet.
+- **Bench supplies:** a supply that speaks SCPI over the network is an outlet (`backend: scpi`), with the voltage and
+  current limit from the bench profile. `power_measure` (`embeddedrig power TARGET measure`) reads voltage, current and
+  power, over a time as mean, min and max ([decision 0018](doc/design_decisions/0018-bench-supply-as-outlet.md)). Tried
+  with a simulated supply only.
+- The `supply` capability and its `PowerSupply` interface are gone; nothing implemented them.
 - **Typos in a profile are reported:** an unknown key in a bench or target profile, in `tests`, `gdb` or `safety`,
   and an unknown step of a state show up as a warning in `target_list` and `target_describe`. Before, they were
   ignored without a word. Unknown keys of a driver, a transport or a bench resource still aren't reported.

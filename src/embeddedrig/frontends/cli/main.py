@@ -123,7 +123,9 @@ def _parser() -> argparse.ArgumentParser:
     _expect_options(reset)
     power = sub.add_parser("power", help="switch the target's power, optionally wait for console output")
     power.add_argument("target")
-    power.add_argument("switch", choices=["on", "off", "cycle"], metavar="on|off|cycle")
+    power.add_argument("switch", choices=["on", "off", "cycle", "measure"], metavar="on|off|cycle|measure")
+    power.add_argument("--duration", type=float, default=0.0, metavar="SECONDS",
+                       help="for measure: how long; without it, one reading")
     power.add_argument("--off-time", type=float, default=1.0, metavar="SECONDS",
                        help="for cycle: how long the power stays off (default: 1)")
     _wait_option(power)
@@ -342,6 +344,8 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         )
     if args.command == "reset":
         return _then_expect(lab, args, lab.reset(args.target, args.kind, args.wait_s))
+    if args.command == "power" and args.switch == "measure":
+        return _print(lab.power_measure(args.target, args.duration), out)
     if args.command == "power":
         return _then_expect(lab, args, lab.power(args.target, args.switch, args.off_time, args.wait_s))
     if args.command == "gpio":

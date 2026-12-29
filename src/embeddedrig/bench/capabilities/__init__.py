@@ -10,7 +10,7 @@ from embeddedrig.bench.capabilities.debug import Debugger
 from embeddedrig.bench.capabilities.flash import Flasher
 from embeddedrig.bench.capabilities.gpio import Gpio
 from embeddedrig.bench.capabilities.logic import LogicAnalyzer
-from embeddedrig.bench.capabilities.power import PowerSupply, PowerSwitch
+from embeddedrig.bench.capabilities.power import PowerSwitch
 from embeddedrig.bench.capabilities.reset import Resetter
 from embeddedrig.bench.capabilities.scope import Oscilloscope
 
@@ -24,7 +24,6 @@ CAPABILITY_INTERFACES: dict[str, type] = {
     "logic": LogicAnalyzer,
     "scope": Oscilloscope,
     "power": PowerSwitch,
-    "supply": PowerSupply,
     "gpio": Gpio,
 }
 
@@ -38,7 +37,6 @@ __all__ = [
     "Gpio",
     "LogicAnalyzer",
     "Oscilloscope",
-    "PowerSupply",
     "PowerSwitch",
     "Resetter",
 ]

@@ -97,6 +97,7 @@ _LOG_TAIL_LINES = 30
 _MAX_CAPTURE_S = 60.0
 _POWER_ACTIONS = ("on", "off", "cycle")
 _MAX_OFF_S = 600.0
+_MAX_POWER_MEASURE_S = 600.0
 _GPIO_LEVELS = ("high", "low", "release")
 _MAX_PULSE_S = 60.0
 _MAX_CAN_S = 600.0
@@ -598,6 +599,27 @@ class Lab:
             data["up"] = self._wait_until_up(rt, iface, wait_s, switched, summary, progress)
             summary += f"; {iface} answers after {data['up']['after_s']:.1f} s"
         return Result.success(summary, data, warnings=warnings)
+
+    @_target_op
+    def power_measure(self, name: str, duration_s: float = 0.0, *, progress: Progress | None = None) -> Result:
+        """Voltage and current at the target's outlet, if its switch can measure (a bench supply): once, or
+        as often as it answers for ``duration_s`` seconds, then as mean, min and max. Switches nothing."""
+        if not 0 <= duration_s <= _MAX_POWER_MEASURE_S:
+            raise InvalidArgument(f"duration_s must be between 0 and {_MAX_POWER_MEASURE_S:g} s")
+        switch = self._capability(self._runtime(name), "power")
+        readings: list[tuple[float, float]] = []
+        end = time.monotonic() + duration_s
+        with heartbeat(progress, f"{name}: measuring voltage and current", interval=self.progress_interval):
+            while not readings or time.monotonic() < end:
+                reading = switch.measure()
+                if reading is None:
+                    raise NotSupported(f"{name}: its power switch can't measure")
+                readings.append(reading)
+        columns = {"volts": [r[0] for r in readings], "amps": [r[1] for r in readings], "watts": [r[0] * r[1] for r in readings]}
+        data: dict[str, Any] = {k: {"mean": sum(v) / len(v), "min": min(v), "max": max(v)} for k, v in columns.items()}
+        volts, amps = data["volts"]["mean"], data["amps"]
+        spread = f" (min {amps['min']:.4g}, max {amps['max']:.4g}, {len(readings)} readings)" if len(readings) > 1 else ""
+        return Result.success(f"{name}: {volts:.4g} V, {amps['mean']:.4g} A{spread}", {**data, "readings": len(readings)})
 
     # -- signals -----------------------------------------------------------------------
     @_target_op

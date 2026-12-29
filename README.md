@@ -288,6 +288,18 @@ package (`tapo` and `tplink`: `python-kasa`) or its login in environment variabl
 offers a console on labgrid's serial driver (`console: { driver: labgrid, ... }`), which also opens
 `rfc2217://host:port`.
 
+A bench supply that speaks SCPI over the network is an outlet that also measures:
+
+```yaml
+dut-power: { type: power_switch, backend: scpi, host: 192.0.2.8, voltage: 3.3, current: 0.5 }
+```
+
+Voltage and current limit are set from here before each switching on, never by an operation. `power_measure`, or
+`embeddedrig power TARGET measure --duration 10`, reads voltage, current and power as mean, min and max. For a supply
+with several outputs or other commands see the
+[backend's description](src/embeddedrig/bench/backends/scpi/__init__.py). It hasn't been tried with a real supply yet
+([decision 0018](doc/design_decisions/0018-bench-supply-as-outlet.md)).
+
 A Renode target switches its simulated machine with
 `power: { via: flash }`: off pauses it, on clears the board profile's RAM (`memory.ram`) and
 boots it from its flash, as `zephyr-shell-renode` does.

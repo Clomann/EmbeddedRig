@@ -74,3 +74,10 @@ def register(server: MCPServer, lab: Lab) -> None:
         device answers, as for reset. Cutting the power is a normal step on a bench, so it needs
         no confirmation."""
         return await with_progress(ctx, lab.power, target, action, off_time, wait_s)
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def power_measure(target: str, ctx: Context, duration_s: float = 0.0) -> dict[str, Any]:
+        """Measure voltage, current and power at the target's outlet, if it is a bench supply's: once, or
+        for ``duration_s`` seconds as mean, min and max, e.g. to compare the sleep current of two
+        firmware versions. Switches nothing."""
+        return await with_progress(ctx, lab.power_measure, target, duration_s)

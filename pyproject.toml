@@ -75,6 +75,7 @@ renode = "embeddedrig.bench.backends.renode:RenodeBackend"
 python-can = "embeddedrig.bench.backends.python_can:PythonCanBackend"
 labgrid = "embeddedrig.bench.backends.labgrid:LabgridBackend"
 uhubctl = "embeddedrig.bench.backends.uhubctl:UhubctlBackend"
+scpi = "embeddedrig.bench.backends.scpi:ScpiBackend"
 embedded-debugger-mcp = "embeddedrig.bench.backends.embedded_debugger_mcp:EmbeddedDebuggerMcpBackend"
 
 [project.entry-points."embeddedrig.transports"]
