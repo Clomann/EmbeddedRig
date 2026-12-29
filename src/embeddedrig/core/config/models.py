@@ -1,11 +1,13 @@
 """Pydantic models for the profile files.
 
-Unknown keys are kept as implementation parameters (``params``); they are validated by the
-implementation the factory selects, not here.
+Where a driver or a transport is configured, unknown keys are kept as its parameters (``params``);
+they are validated by the implementation the factory selects, not here. Elsewhere an unknown key
+is a mistake (``mistakes``), which the loader reports.
 """
 
 from __future__ import annotations
 
+import difflib
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -17,6 +19,22 @@ class _WithParams(BaseModel):
     @property
     def params(self) -> dict[str, Any]:
         return dict(self.model_extra or {})
+
+
+class _Known(BaseModel):
+    """All keys are EmbeddedRig's own, so any other is a mistake. It is reported and ignored, so that a
+    typo in one place doesn't take the whole profile away."""
+
+    model_config = ConfigDict(extra="allow")
+
+    @property
+    def mistakes(self) -> list[str]:
+        known = list(type(self).model_fields)
+        out = []
+        for key in self.model_extra or {}:
+            close = difflib.get_close_matches(key, known, n=1)
+            out.append(f"unknown key '{key}' is ignored" + (f", did you mean '{close[0]}'?" if close else ""))
+        return out
 
 
 class OnDemandPower(BaseModel):
@@ -50,7 +68,7 @@ class Resource(_WithParams):
     power: OnDemandPower | None = None
 
 
-class BenchProfile(BaseModel):
+class BenchProfile(_Known):
     bench: str
     description: str = ""
     resources: dict[str, Resource] = Field(default_factory=dict)
@@ -133,7 +151,7 @@ class ActionSpec(_WithParams):
     dangerous: bool = False
 
 
-class TestSuiteSpec(BaseModel):
+class TestSuiteSpec(_Known):
     """A pytest bench suite for ``test_run``: a directory or file (relative to the profiles
     root), extra pytest arguments, and how long a run may take."""
 
@@ -142,7 +160,7 @@ class TestSuiteSpec(BaseModel):
     timeout_s: float = 1800.0
 
 
-class GdbSpec(BaseModel):
+class GdbSpec(_Known):
     """Where an external debugger finds the target: the GDB server on a bench resource's host
     (e.g. OpenOCD's or Renode's) and the ELF with the symbols, as a build artifact name or a
     path. EmbeddedRig only reports them (``target_describe``); ``embeddedrig hold`` keeps the lease
@@ -154,7 +172,7 @@ class GdbSpec(BaseModel):
     elf: str | None = None
 
 
-class TargetProfile(BaseModel):
+class TargetProfile(_Known):
     target: str
     description: str = ""
     board: str

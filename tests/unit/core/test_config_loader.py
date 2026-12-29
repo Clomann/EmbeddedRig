@@ -141,3 +141,29 @@ def test_an_instrument_powered_on_demand_names_a_power_switch_of_its_bench():
     with pytest.raises(ValueError, match="greater than 0"):
         BenchProfile(bench="b", resources={"la": {**la, "power": {"switch": "la-power", "idle_off": 0}},
                                            "la-power": switch})
+
+
+def test_a_mistyped_key_is_reported_and_the_rest_still_works(tmp_path, registry):
+    write(tmp_path, "boards/board.yaml", "board: board\n")
+    write(tmp_path, "benches/b.yaml", "bench: b\nresource: {}\nresources: { probe: { type: debug_probe, any: 1 } }\n")
+    write(tmp_path, "targets/t.yaml", """
+        target: t
+        board: board
+        bench: b
+        capabilites: {}
+        capabilities: { flash: { driver: dummy, resource: probe, of_the_driver: 1 } }
+        gdb: { cm7: { resource: probe, prot: 3334 } }
+        safety: { alow: [flash.erase_all] }
+        states: { app: [reset.hard, reset.hrd] }
+        tests: { bench: { path: tests, timeout: 5 } }
+    """)
+    ps = load_profiles(tmp_path, registry, env={})
+    assert ps.errors == [] and ps.targets["t"].capabilities["flash"].params == {"of_the_driver": 1}
+    assert ps.warnings == ["benches/b.yaml: unknown key 'resource' is ignored, did you mean 'resources'?"]
+    assert ps.target_problems["t"] == [
+        "unknown key 'capabilites' is ignored, did you mean 'capabilities'?",
+        "tests.bench: unknown key 'timeout' is ignored, did you mean 'timeout_s'?",
+        "safety: unknown key 'alow' is ignored, only 'allow' is known",
+        "states.app: unknown state step 'reset.hrd'",
+        "gdb.cm7: unknown key 'prot' is ignored, did you mean 'port'?",
+    ]

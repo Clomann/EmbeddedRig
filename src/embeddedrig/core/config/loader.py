@@ -23,6 +23,7 @@ from pydantic import BaseModel, ValidationError
 from embeddedrig.core.config.models import BenchProfile, BoardProfile, TargetProfile
 from embeddedrig.core.errors import ConfigError, EmbeddedRigError
 from embeddedrig.core.factory.registry import Registry
+from embeddedrig.core.states import parse_step
 from embeddedrig.device.api.operations import ApiSpec
 
 _SINGULAR = {"benches": "bench", "boards": "board", "targets": "target", "apis": "api"}
@@ -106,6 +107,8 @@ def _load_folder(root: Path, registry: Registry, env: Mapping[str, str], ps: Pro
             except ValidationError as exc:
                 ps.errors.append(f"{_label(ps, root, path)}: {_short(exc)}")
                 continue
+            if isinstance(profile, BenchProfile):
+                ps.warnings += [f"{_label(ps, root, path)}: {m}" for m in profile.mistakes]
             _store(ps, folder, getattr(profile, key), profile, store, root, path)
 
     for path, data in _read_folder(root, "apis", env, ps):
@@ -119,8 +122,18 @@ def _load_folder(root: Path, registry: Registry, env: Mapping[str, str], ps: Pro
 
 
 def check_target(t: TargetProfile, ps: ProfileSet) -> list[str]:
-    """Cross-reference checks for one target."""
-    problems: list[str] = []
+    """Unknown keys, states that can't run and broken references of one target."""
+    problems = list(t.mistakes)
+    for name, suite in t.tests.items():
+        problems += [f"tests.{name}: {m}" for m in suite.mistakes]
+    if others := sorted(t.safety.keys() - {"allow"}):
+        problems.append(f"safety: unknown key '{others[0]}' is ignored, only 'allow' is known")
+    for name, steps in t.states.items():
+        for step in steps:
+            try:
+                parse_step(step)
+            except ConfigError as exc:
+                problems.append(f"states.{name}: {exc}")
     if t.board not in ps.boards:
         problems.append(f"board '{t.board}' not found")
     bench = ps.benches.get(t.bench)
@@ -162,7 +175,9 @@ def check_target(t: TargetProfile, ps: ProfileSet) -> list[str]:
             check_resource(iface.resource, f"interfaces.{name}")
     gdb = t.gdb if isinstance(t.gdb, dict) else ({"": t.gdb} if t.gdb else {})
     for core, spec in gdb.items():
-        check_resource(spec.resource, f"gdb.{core}" if core else "gdb")
+        where = f"gdb.{core}" if core else "gdb"
+        check_resource(spec.resource, where)
+        problems += [f"{where}: {m}" for m in spec.mistakes]
     if "debug" in t.capabilities and not gdb:
         problems.append("capabilities.debug: needs a gdb block (where the debugger connects)")
     if t.default_interface and t.default_interface not in t.interfaces:
