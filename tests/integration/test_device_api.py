@@ -47,7 +47,7 @@ def test_reads_and_commands_over_rest(mcp):
     status = result(mcp("device_call", target="dummy-device", op="get_status"))
     assert status["mode"] == "measure" and isinstance(status["uptime_s"], int)
 
-    ifaces = mcp("device_interfaces", target="dummy-device")["data"]["interfaces"]
+    ifaces = mcp("iface_list", target="dummy-device")["data"]["interfaces"]
     assert ifaces["rest"]["reachable"] is True
 
     # raw access reaches what the profile does not declare, including device errors
@@ -70,7 +70,7 @@ def test_rejected_arguments_device_errors_and_a_down_device(mcp):
     mcp("reset", target="dummy-device", kind="halt")
     down = mcp("device_call", target="dummy-device", op="get_version")
     assert down["error"]["code"] == "resource_unavailable" and "no answer from the device" in down["summary"]
-    assert mcp("device_interfaces", target="dummy-device")["data"]["interfaces"]["rest"]["reachable"] is False
+    assert mcp("iface_list", target="dummy-device")["data"]["interfaces"]["rest"]["reachable"] is False
 
 
 def test_wait_until_the_device_answers(mcp, sim):
@@ -143,7 +143,7 @@ def test_rest_and_serial_test_api_agree(mcp):
         assert a.pop("uptime_s") <= b.pop("uptime_s")
         assert a == b == {"mode": mode, "temp_c": 21, "hum_pct": 40}
 
-    ifaces = mcp("device_interfaces", target="dummy-device")["data"]["interfaces"]
+    ifaces = mcp("iface_list", target="dummy-device")["data"]["interfaces"]
     assert ifaces["rest"]["reachable"] is True and ifaces["test_api"]["open"] is True
 
 
@@ -198,7 +198,7 @@ def test_console_and_commands_on_one_port(driver, env, state_dir, tmp_path):
 
         cables[0].unplug()
         time.sleep(0.2)  # the console notices
-        assert lab.device_interfaces("dummy-device").data["interfaces"]["test_api"]["reachable"] is False
+        assert lab.iface_list("dummy-device").data["interfaces"]["test_api"]["reachable"] is False
         replug = threading.Timer(0.5, lambda: cables.append(Cable(env["DUMMY_DEVICE_API_PTY"], port)))
         replug.start()
         mode("idle")  # waits for the port

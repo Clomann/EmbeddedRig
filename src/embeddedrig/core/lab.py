@@ -1479,7 +1479,7 @@ class Lab:
         return updater, str(iface)
 
     @_target_op
-    def device_interfaces(self, name: str) -> Result:
+    def iface_list(self, name: str) -> Result:
         """Open every device interface and report whether the device answers on it
         (``reachable``: ``None`` when the interface has no way to tell)."""
         rt = self._runtime(name)

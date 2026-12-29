@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp_types import CallToolResult, InputRequiredResult, TextContent
 
 from embeddedrig import __version__
+from embeddedrig.core import renamed
 from embeddedrig.core.config.loader import default_profile_folders
 from embeddedrig.core.lab import Lab
 from embeddedrig.frontends.mcp_server import resources
@@ -51,8 +54,22 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 
 
+class _Server(MCPServer):
+    """Takes calls with an old name too. ``list_tools`` has the new ones only."""
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        name, notes = renamed.operation(name)
+        result = await super().call_tool(name, arguments, context)
+        if notes and isinstance(result, CallToolResult) and isinstance(result.structured_content, dict):
+            result.structured_content["warnings"] = [*notes, *result.structured_content.get("warnings", [])]
+            result.content = [TextContent(type="text", text=json.dumps(result.structured_content, indent=2))]
+        return result
+
+
 def create_server(lab: Lab) -> MCPServer:
-    server = MCPServer(name="embeddedrig", version=__version__, instructions=INSTRUCTIONS)
+    server = _Server(name="embeddedrig", version=__version__, instructions=INSTRUCTIONS)
     target_tools.register(server, lab)
     build_flash.register(server, lab)
     console.register(server, lab)

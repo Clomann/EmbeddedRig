@@ -344,7 +344,7 @@ safety:
 | Control | `reset(hard\|soft\|halt, wait_s?)`, `power(on\|off\|cycle, wait_s?)` (when a PowerSwitch exists); `wait_s` waits until the device answers its interface's health request |
 | Console | `console_send`, `console_read(since_cursor)`, `console_expect(pattern, timeout)`. A background reader keeps a ring buffer, so no output is lost between calls |
 | CAN | `can_send(frames, count?, interval_ms?)`, `can_read(since_cursor, match?)`, `can_expect(frame, timeout)`; frames as text like `cansend`'s ([decision 0011](doc/design_decisions/0011-can-bus.md)) |
-| Device API | `device_call(op, args, via?)` for commands and reads (arguments validated against the operation's schema; `target_describe` lists operations with their schemas). `device_wait(op, args, via?, timeout)` repeats one until the device answers (after a boot; also a state step, `device.wait`). `device_events(op?, since_cursor)` reads buffered notifications. `device_interfaces` shows connection state per interface |
+| Device API | `device_call(op, args, via?)` for commands and reads (arguments validated against the operation's schema; `target_describe` lists operations with their schemas). `device_wait(op, args, via?, timeout)` repeats one until the device answers (after a boot; also a state step, `device.wait`). `device_events(op?, since_cursor)` reads buffered notifications. `iface_list` shows connection state per interface |
 | Update | `device_update(image, via?, confirm?)` runs the update steps with progress. `update_status` reports the running version and the update state the device reports (e.g. pending image, last error) |
 | Raw access (exploration) | `http_request(iface, method, path, body?)`, `iface_send_raw(iface, hex\|text)`, `iface_receive(iface, timeout)`; later `ble_scan`, `ble_gatt_dump`. Used to discover undocumented behaviour; the findings then go into the API declaration. Writes through raw access are journaled like everything else |
 | Debug | Through embedded-debugger-mcp as the debug backend ([decision 0006](doc/design_decisions/0006-embedded-debugger-mcp-as-the-debug-backend.md)): `debug_attach`, `debug_status`, `debug_halt`, `debug_resume`, `debug_step`, `debug_breakpoint(at, set\|clear\|list)`, `debug_wait`, `debug_registers`, `debug_read_memory`, `debug_fault`, `debug_call` (its other tools), `debug_detach`, and `debug_mode` to hand the GDB ports to another debugger |
@@ -456,7 +456,7 @@ tests/
   `7aabc75` `ef8360e`, probe-rs and OpenOCD backends `eb113fc`. Follow-ups: CLI target commands
   `8b8adfa`, MCP progress `3a6eefc`, idle lease release `c672225`.
 - **M2** done: simulator REST API and test API `46b8ba1`, `device_call` over REST with schema
-  checks plus `device_interfaces` and `http_request` `607a333`, serial `text-commands` with
+  checks plus `iface_list` and `http_request` `607a333`, serial `text-commands` with
   events, `device_events`, `iface_send`/`iface_receive` and the REST/serial A/B test `c86eff4`.
   OpenAPI import (`provider: openapi`): an API profile names the document and adds or changes
   operations; checked on a description of the dummy device's API. Open: a real device's document.

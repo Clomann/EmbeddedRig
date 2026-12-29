@@ -24,6 +24,8 @@ import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from embeddedrig.core import renamed
+
 # Failures that say something about the bench or the call, not about the device.
 NOT_DEVICE_RESULTS = frozenset(
     {
@@ -77,8 +79,8 @@ def to_pytest(
     holders: list[str] = []
     sessions: set[str] = set()  # debug session variables of the replay so far
     for entry in entries:
-        op = entry.get("op", "")
-        reason = _skip_reason(entry, signature_of)
+        op, _ = renamed.operation(entry.get("op", ""))
+        reason = _skip_reason(entry, op, signature_of)
         if reason:
             skipped.append({"op": op, "time": entry.get("time"), "reason": reason})
             continue
@@ -91,8 +93,9 @@ def to_pytest(
     return _module(target, steps, holders, first, last), len(steps), skipped
 
 
-def _skip_reason(entry: dict[str, Any], signature_of: Callable[[str], inspect.Signature | None]) -> str | None:
-    op = entry.get("op", "")
+def _skip_reason(
+    entry: dict[str, Any], op: str, signature_of: Callable[[str], inspect.Signature | None]
+) -> str | None:
     if op in NOT_REPLAYED:
         return NOT_REPLAYED[op]
     if signature_of(op) is None:

@@ -7,10 +7,17 @@ from __future__ import annotations
 from typing import Any
 
 BACKENDS = {"serial_console": "serial-console"}
+OPERATIONS = {"device_interfaces": "iface_list"}  # MCP tools and the core's operations
 
 
 def note(old: str, new: str) -> str:
     return f"'{old}' is called '{new}' now; the old name works until 1.0"
+
+
+def operation(name: str) -> tuple[str, list[str]]:
+    """The operation's name now, and what to tell a caller who used the old one."""
+    new = OPERATIONS.get(name, name)
+    return new, [note(name, new)] if new != name else []
 
 
 def update_target(data: dict[str, Any]) -> list[str]:

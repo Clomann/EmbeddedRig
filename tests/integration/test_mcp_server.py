@@ -53,3 +53,11 @@ def test_bench_status_sees_the_simulator(mcp, sim):
     assert res["dut-net"]["status"] == "unavailable"
     flash = mcp("target_describe", target="dummy-device")["data"]["capabilities"]["flash"]
     assert flash["selected"] is None and "not reachable" in flash["rejected"][0]["reason"]
+
+
+def test_an_old_tool_name_still_works_and_says_the_new_one(mcp):
+    assert "device_interfaces" not in {t.name for t in asyncio.run(mcp.server.list_tools())}
+    new = mcp("iface_list", target="dummy-device")
+    old = mcp("device_interfaces", target="dummy-device")
+    assert old["ok"] and list(old["data"]["interfaces"]) == list(new["data"]["interfaces"])
+    assert old["warnings"] == ["'device_interfaces' is called 'iface_list' now; the old name works until 1.0", *new["warnings"]]

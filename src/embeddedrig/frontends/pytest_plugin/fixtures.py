@@ -9,11 +9,13 @@ hint. Tests check expected failures with ``pytest.raises(OperationFailed)``.
 from __future__ import annotations
 
 import os
+import warnings
 from pathlib import Path
 from typing import Any, Self
 
 import pytest
 
+from embeddedrig.core import renamed
 from embeddedrig.core.config.loader import profile_folders
 from embeddedrig.core.lab import Lab
 from embeddedrig.core.results import Result
@@ -99,6 +101,8 @@ class BenchTarget:
     def run(self, op: str, **args: Any) -> Any:
         """Any other operation on the target, by its core name (``console_expect``,
         ``signal_capture``, ...), as ``journal_export`` writes them; its data."""
+        op, notes = renamed.operation(op)
+        _warn(notes)
         fn = getattr(self.lab, op, None)
         if not getattr(fn, "journaled", False):
             raise ValueError(f"'{op}' is not an operation on a target")
@@ -166,6 +170,12 @@ class BenchDebugger:
 
 def _path(image: str | Path | None) -> str | None:
     return None if image is None else str(image)
+
+
+def _warn(notes: list[str]) -> None:
+    """pytest lists these at the end of a run, with the line of the test."""
+    for text in notes:
+        warnings.warn(text, DeprecationWarning, stacklevel=3)
 
 
 def _data(result: Result) -> Any:

@@ -57,10 +57,10 @@ def register(server: MCPServer, lab: Lab) -> None:
         return lab.iface_receive(target, iface, timeout, since).to_dict()
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
-    def device_interfaces(target: str) -> dict[str, Any]:
+    def iface_list(target: str) -> dict[str, Any]:
         """Open the target's device interfaces and report for each whether the device answers
         (health check for HTTP, an open port for serial)."""
-        return lab.device_interfaces(target).to_dict()
+        return lab.iface_list(target).to_dict()
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
     def http_request(target: str, iface: str, method: str, path: str, body: Any = None) -> dict[str, Any]:
