@@ -145,12 +145,12 @@ class DummyDevice:
             return
         if not say(f"[app] starting dummy-device fw {image.version}"):
             return
-        if not say(f"dummy-device ready (fw {image.version})"):
-            return
+        time.sleep(self.boot_delay)
         with self._lock:
             if generation == self._generation:
                 self.image, self.boot_error = image, None
                 self.mode = "idle"
                 self.state = "running"
                 self._booted_at = time.monotonic()
-                self._write("> ")
+                # in one step with the state: a command sent right after "ready" is answered
+                self._write(f"dummy-device ready (fw {image.version})\r\n> ")
