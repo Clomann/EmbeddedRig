@@ -72,6 +72,7 @@ from embeddedrig.core.signals import (
     Recording,
     describe,
     describe_measure,
+    gpio_line,
     logic_channels,
     measure,
     read_capture,
@@ -96,6 +97,8 @@ _LOG_TAIL_LINES = 30
 _MAX_CAPTURE_S = 60.0
 _POWER_ACTIONS = ("on", "off", "cycle")
 _MAX_OFF_S = 600.0
+_GPIO_LEVELS = ("high", "low", "release")
+_MAX_PULSE_S = 60.0
 _MAX_CAN_S = 600.0
 _HEALTH_INTERVAL_S = 0.2
 _PORT_BACK_S = 10.0  # for a serial port that a flash or reset takes away
@@ -829,6 +832,52 @@ class Lab:
             f"{name}: matched {m.text.strip()[:80]!r}", {"match": m.text, "groups": m.groups, "end": m.end}
         )
 
+    # -- GPIO --------------------------------------------------------------------------
+    @_target_op
+    def gpio_set(self, name: str, signal: str, level: str, pulse_s: float | None = None) -> Result:
+        """Drive a wired signal ``high`` or ``low``, or ``release`` it. It stays driven until it is
+        released or the lease ends. ``pulse_s``: only for that long, e.g. to press a button; then it is
+        released, or gets the other level if its adapter can't release a line."""
+        if level not in _GPIO_LEVELS:
+            raise InvalidArgument(f"unknown level '{level}'", available=list(_GPIO_LEVELS))
+        if pulse_s is not None and (level == "release" or not 0 < pulse_s <= _MAX_PULSE_S):
+            raise InvalidArgument(f"pulse_s goes with high or low and must be above 0 and at most {_MAX_PULSE_S:g} s")
+        rt = self._runtime(name)
+        line = gpio_line(rt.target, signal)
+        gpio = self._capability(rt, "gpio")
+        rt.state = None
+        warnings = self._mark_outputs(rt)  # it may start the target
+        high = level == "high"
+        data = {"signal": signal, "line": line, "level": level, "pulse_s": pulse_s, "console_cursor": rt.console_mark}
+        if level == "release":
+            if not gpio.release(line):
+                raise NotSupported(f"{signal}: its adapter can't release a line; set it high or low")
+            return Result.success(f"{name}: {signal} released", data, warnings=warnings)
+        if pulse_s is None:
+            gpio.drive(line, high)
+            return Result.success(f"{name}: {signal} driven {level}", data, warnings=warnings)
+        try:
+            gpio.drive(line, high)
+            time.sleep(pulse_s)
+        finally:
+            released = gpio.release(line)
+            if not released:
+                gpio.drive(line, not high)
+        after = "released" if released else ("low" if high else "high")
+        return Result.success(f"{name}: {signal} {level} for {pulse_s:g} s, then {after}", {**data, "then": after},
+                              warnings=warnings)
+
+    @_target_op
+    def gpio_get(self, name: str, signal: str) -> Result:
+        """Whether a wired signal is ``high`` or ``low`` right now."""
+        rt = self._runtime(name)
+        line = gpio_line(rt.target, signal)
+        high = self._capability(rt, "gpio").read(line)
+        if high is None:
+            raise NotSupported(f"{signal}: its adapter can't read a line")
+        level = "high" if high else "low"
+        return Result.success(f"{name}: {signal} is {level}", {"signal": signal, "line": line, "level": level})
+
     # -- CAN ---------------------------------------------------------------------------
     @_target_op
     def can_send(
@@ -965,6 +1014,11 @@ class Lab:
         if step == "console.expect":
             pattern = args if isinstance(args, str) else str(opts.get("pattern", ""))
             return self.console_expect(name, pattern, float(opts.get("timeout", 5.0)))
+        if step == "gpio.set":
+            if not opts.get("signal") or not opts.get("level"):
+                raise ConfigError(f"{name}: state step gpio.set needs a signal and a level")
+            pulse = opts.get("pulse_s")
+            return self.gpio_set(name, str(opts["signal"]), str(opts["level"]), None if pulse is None else float(pulse))
         if step == "device.wait":
             op = args if isinstance(args, str) else opts.get("op")
             if not op:

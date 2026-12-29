@@ -20,6 +20,7 @@ from embeddedrig.frontends.mcp_server.tools import (
     console,
     debug,
     device,
+    gpio,
     signals,
     tests,
     update,
@@ -56,6 +57,7 @@ def create_server(lab: Lab) -> MCPServer:
     build_flash.register(server, lab)
     console.register(server, lab)
     can.register(server, lab)
+    gpio.register(server, lab)
     device.register(server, lab)
     signals.register(server, lab)
     update.register(server, lab)

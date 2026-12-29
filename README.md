@@ -464,6 +464,22 @@ Decoding runs in EmbeddedRig on the samples, so it is the same with every analyz
 ([decision 0005](doc/design_decisions/0005-protocol-decoders-in-the-core.md)). The dummy
 device's PWM in `measure` mode (1 kHz, 50 %) reads as 'U' after 'U' at 2000 baud.
 
+Single pins, such as a boot pin or a button, are lines of a `gpio` resource. Any command line tool can drive them:
+
+```yaml
+# bench: {line} is the name in the wiring, {level} is 1 or 0; release and get are optional
+pins: { type: gpio, backend: command, set: "relayctl {line} {level}", release: "relayctl {line} off", get: "relayctl {line}" }
+# target
+capabilities: { gpio: { resource: pins } }
+wiring: { BOOT0: { gpio: pins.4 } }
+states: { bootloader: [ { gpio.set: { signal: BOOT0, level: high } }, reset.hard ] }
+```
+
+`gpio_set` drives a signal `high` or `low` until it is released or the lease ends, or with `pulse_s` only for that
+long; `gpio_get` reads it. On the command line the lease ends with the command, so press a button with
+`embeddedrig gpio TARGET BUTTON low --pulse 0.1`. It hasn't been tried with a real adapter yet
+([decision 0017](doc/design_decisions/0017-gpio-lines.md)).
+
 A CAN bus is a bench resource with `backend: python-can` (`pip install 'embeddedrig[can]'`). `interface`,
 `channel` and any further key are [python-can's](https://python-can.readthedocs.io/en/stable/interfaces.html):
 

@@ -9,6 +9,7 @@ A step is ``"<capability>.<op>"`` or ``{"<capability>.<op>": args}``, for exampl
         - reset.hard
         - console.expect: { pattern: 'ready', timeout: 5 }
         - device.wait: { op: get_status, via: rest, timeout: 20 }   # until REST answers too
+        - gpio.set: { signal: BOOT0, level: low }
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ STEPS = (
     "console.send",
     "console.expect",
     "device.wait",
+    "gpio.set",
 )
 
 

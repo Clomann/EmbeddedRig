@@ -181,6 +181,13 @@ def _parser() -> argparse.ArgumentParser:
     read = actions.add_parser("read", help="print what the console sends during a while")
     read.add_argument("--duration", type=float, default=1.0)
 
+    gpio = sub.add_parser("gpio", help="press a button, read or set a pin that is wired to the target")
+    gpio.add_argument("target")
+    gpio.add_argument("signal", help="its name in the target's wiring")
+    gpio.add_argument("level", nargs="?", choices=["high", "low", "release"], help="without it, the level is read")
+    gpio.add_argument("--pulse", type=float, metavar="SECONDS", help="only for this long; without it, a line that can be "
+                      "released goes back when this command ends")
+
     can = sub.add_parser("can", help="send, read or wait for frames on the target's CAN bus")
     can.add_argument("target")
     actions = can.add_subparsers(dest="action", required=True)
@@ -337,6 +344,10 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _then_expect(lab, args, lab.reset(args.target, args.kind, args.wait_s))
     if args.command == "power":
         return _then_expect(lab, args, lab.power(args.target, args.switch, args.off_time, args.wait_s))
+    if args.command == "gpio":
+        if args.level is None:
+            return _print(lab.gpio_get(args.target, args.signal), out)
+        return _print(lab.gpio_set(args.target, args.signal, args.level, args.pulse), out)
     if args.command == "can":
         return _can(lab, args)
     if args.action == "send":

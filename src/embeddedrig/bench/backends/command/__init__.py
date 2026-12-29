@@ -1,4 +1,5 @@
-"""Generic shell-command backend: a build, or a power switch with on and off commands.
+"""Generic shell-command backend: a build, a power switch with on and off commands, or GPIO lines
+(see ``gpio``).
 
 Build parameters (all optional except ``cmd``)::
 
@@ -41,6 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from embeddedrig.bench.backends.base import Backend
+from embeddedrig.bench.backends.command.gpio import GPIO_COMMANDS, CommandGpio
 from embeddedrig.bench.capabilities.build import BuildReport, BuildSystem
 from embeddedrig.bench.capabilities.power import PowerSwitch
 from embeddedrig.bench.tool_host import tool_host
@@ -68,22 +70,27 @@ def _cwd(config: dict[str, Any]) -> Path:
     return Path(str(config.get("cwd") or ".")).expanduser().resolve()
 
 
-def _power_commands(config: dict[str, Any]) -> dict[str, Any]:
-    """``on``, ``off`` and ``state`` from the capability, else from its bench resource."""
+def _commands(config: dict[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
+    """These commands from the capability, else from its bench resource."""
     resource = config.get("resource") or {}
-    return {k: config.get(k, resource.get(k)) for k in POWER_COMMANDS}
+    return {k: config.get(k, resource.get(k)) for k in names}
+
+
+def _is_gpio(config: dict[str, Any]) -> bool:
+    return (config.get("resource") or {}).get("type") == "gpio"
 
 
 class CommandBackend(Backend, BuildSystem, PowerSwitch):
-    PROVIDES = frozenset({"build", "power"})
+    PROVIDES = frozenset({"build", "power", "gpio"})
     RUNS_ON = True
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)
         self.cmd = config.get("cmd")
-        self.power_commands = _power_commands(config)
-        if _executable(self.cmd) is None and self.power_commands["on"] is None:
-            raise ConfigError("command backend needs 'cmd' (a build) or 'on' and 'off' (a power switch)")
+        self.power_commands = _commands(config, POWER_COMMANDS)
+        self.gpio = CommandGpio(_commands(config, GPIO_COMMANDS), self._gpio) if _is_gpio(config) else None
+        if reason := self._missing_command(config):
+            raise ConfigError(f"command backend {reason}")
         self.cwd = _cwd(config)
         self.host = tool_host(config)
         self.env = {str(k): str(v) for k, v in (config.get("env") or {}).items()}
@@ -93,11 +100,11 @@ class CommandBackend(Backend, BuildSystem, PowerSwitch):
 
     @classmethod
     def check_available(cls, ctx: HostContext, config: dict[str, Any]) -> str | None:
-        power = _power_commands(config)
-        if config.get("cmd") is None and (power["on"] is None or power["off"] is None):
-            return "needs 'cmd' (a build) or 'on' and 'off' commands (a power switch)"
+        if reason := cls._missing_command(config):
+            return reason
         host = tool_host(config)
-        for cmd in (config.get("cmd"), *power.values()):
+        names = GPIO_COMMANDS if _is_gpio(config) else POWER_COMMANDS
+        for cmd in (config.get("cmd"), *_commands(config, names).values()):
             if cmd is None:
                 continue
             exe = _executable(cmd)
@@ -113,6 +120,25 @@ class CommandBackend(Backend, BuildSystem, PowerSwitch):
             elif ctx.which(exe) is None and shutil.which(exe, path=_search_path()) is None:
                 return f"executable '{exe}' not found on PATH"
         return None
+
+    @staticmethod
+    def _missing_command(config: dict[str, Any]) -> str | None:
+        if _is_gpio(config):
+            commands = _commands(config, GPIO_COMMANDS)
+            return None if commands["set"] or commands["get"] else "needs a 'set' or a 'get' command for its lines"
+        power = _commands(config, POWER_COMMANDS)
+        if config.get("cmd") is None and (power["on"] is None or power["off"] is None):
+            return "needs 'cmd' (a build) or 'on' and 'off' commands (a power switch)"
+        return None
+
+    def capability(self, kind: str) -> Any:
+        if kind == "gpio" and self.gpio is not None:
+            return self.gpio
+        return super().capability(kind)
+
+    def close(self) -> None:
+        if self.gpio is not None:
+            self.gpio.close()
 
     def _run(self, cmd: list[str] | str, env: dict[str, str], timeout: float) -> subprocess.CompletedProcess[str]:
         if self.host:
@@ -172,16 +198,23 @@ class CommandBackend(Backend, BuildSystem, PowerSwitch):
         cmd = self.power_commands[name]
         if _executable(cmd) is None:
             raise ConfigError(f"command backend has no '{name}' command for the power switch")
+        return self._checked("power", name, cmd, ok)
+
+    # -- Gpio --------------------------------------------------------------------------
+    def _gpio(self, name: str, cmd: list[str] | str) -> str:
+        return self._checked("gpio", name, cmd, ok=(0,)).stdout
+
+    def _checked(self, what: str, name: str, cmd: Any, ok: tuple[int, ...]) -> subprocess.CompletedProcess[str]:
         try:
             proc = self._run(cmd, self.env, self.power_timeout)
         except subprocess.TimeoutExpired as exc:
-            raise OperationTimeout(f"power '{name}' command timed out after {self.power_timeout:g} s", command=cmd) from exc
+            raise OperationTimeout(f"{what} '{name}' command timed out after {self.power_timeout:g} s", command=cmd) from exc
         except OSError as exc:
-            raise ToolFailed(f"cannot run the power '{name}' command: {exc.strerror or exc}", command=cmd) from exc
+            raise ToolFailed(f"cannot run the {what} '{name}' command: {exc.strerror or exc}", command=cmd) from exc
         if proc.returncode not in ok:
             tail = "\n".join(proc.stdout.strip().splitlines()[-15:])
             last = tail.splitlines()[-1] if tail else f"exit code {proc.returncode}"
             raise ToolFailed(
-                f"power '{name}' command failed: {last}", command=cmd, exit_code=proc.returncode, output=tail
+                f"{what} '{name}' command failed: {last}", command=cmd, exit_code=proc.returncode, output=tail
             )
         return proc

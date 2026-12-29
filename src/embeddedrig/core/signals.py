@@ -45,6 +45,22 @@ def logic_channels(target: Target, signals: list[str]) -> list[int]:
     return channels
 
 
+def gpio_line(target: Target, signal: str) -> str:
+    """The adapter's name for the signal's line, as the target's ``wiring`` gives it
+    (``BOOT0: {gpio: pins.17}``): the resource must be the one of the ``gpio`` capability."""
+    profile = target.profile
+    ref = profile.wiring.get(signal, {}).get("gpio")
+    if ref is None:
+        wired = sorted(s for s, w in profile.wiring.items() if "gpio" in w)
+        raise InvalidArgument(f"signal '{signal}' is not wired to a gpio line", available=wired)
+    resource, _, line = ref.partition(".")
+    spec = profile.capabilities.get("gpio")
+    adapter = profile.resource_name(spec.resource) if spec and spec.resource else None
+    if not line or (adapter is not None and profile.resource_name(resource) != adapter):
+        raise ConfigError(f"{target.name}: wiring of '{signal}' must look like '{adapter or resource}.LINE', got '{ref}'")
+    return line
+
+
 def read_capture(capture: Capture) -> Rows:
     """Rows of (time, levels) from the capture's CSV, one level per channel."""
     with Path(capture.path).open(newline="") as f:
