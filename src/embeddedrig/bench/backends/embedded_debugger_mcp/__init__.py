@@ -115,6 +115,7 @@ def _toml_string(value: str) -> str:
 class EmbeddedDebuggerMcpBackend(Backend, Debugger):
     PROVIDES = frozenset({"debug"})
     PRIORITY = 20
+    SETTINGS = frozenset({"exe", "timeout", "connect_timeout", "chip"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

@@ -39,6 +39,16 @@ class Implementation:
         return None if types is None else frozenset(types)
 
     @property
+    def settings(self) -> frozenset[str] | None:
+        """The keys it reads from a target profile; ``None`` if it doesn't say."""
+        return self._attr("SETTINGS", None)
+
+    @property
+    def resource_settings(self) -> frozenset[str] | None:
+        """The keys it reads from a bench resource that names it as its backend."""
+        return self._attr("RESOURCE_SETTINGS", None)
+
+    @property
     def runs_on(self) -> bool:
         return bool(self._attr("RUNS_ON", False))
 

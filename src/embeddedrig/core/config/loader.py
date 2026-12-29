@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -20,9 +20,16 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from embeddedrig.core.config.models import BenchProfile, BoardProfile, TargetProfile
+from embeddedrig.core.config.models import (
+    BenchProfile,
+    BoardProfile,
+    CapabilitySpec,
+    InterfaceSpec,
+    TargetProfile,
+    unknown_key,
+)
 from embeddedrig.core.errors import ConfigError, EmbeddedRigError
-from embeddedrig.core.factory.registry import Registry
+from embeddedrig.core.factory.registry import Implementation, Registry
 from embeddedrig.core.states import parse_step
 from embeddedrig.device.api.operations import ApiSpec
 
@@ -89,7 +96,7 @@ def load_profiles(
         else:
             ps.errors.append(f"profiles directory not found: {root}")
     for name, target in ps.targets.items():
-        problems = check_target(target, ps)
+        problems = check_target(target, ps, registry)
         if problems:
             ps.target_problems[name] = problems
     return ps
@@ -108,7 +115,8 @@ def _load_folder(root: Path, registry: Registry, env: Mapping[str, str], ps: Pro
                 ps.errors.append(f"{_label(ps, root, path)}: {_short(exc)}")
                 continue
             if isinstance(profile, BenchProfile):
-                ps.warnings += [f"{_label(ps, root, path)}: {m}" for m in profile.mistakes]
+                mistakes = profile.mistakes + _resource_mistakes(profile, registry)
+                ps.warnings += [f"{_label(ps, root, path)}: {m}" for m in mistakes]
             _store(ps, folder, getattr(profile, key), profile, store, root, path)
 
     for path, data in _read_folder(root, "apis", env, ps):
@@ -121,7 +129,7 @@ def _load_folder(root: Path, registry: Registry, env: Mapping[str, str], ps: Pro
         _store(ps, "apis", spec.name, spec, ps.apis, root, path)
 
 
-def check_target(t: TargetProfile, ps: ProfileSet) -> list[str]:
+def check_target(t: TargetProfile, ps: ProfileSet, registry: Registry) -> list[str]:
     """Unknown keys, states that can't run and broken references of one target."""
     problems = list(t.mistakes)
     for name, suite in t.tests.items():
@@ -170,9 +178,13 @@ def check_target(t: TargetProfile, ps: ProfileSet) -> list[str]:
                 problems.append(f"capabilities.{kind}: via '{cap.via}' is not a capability of this target")
             elif other.via:
                 problems.append(f"capabilities.{kind}: via '{cap.via}' must name a capability with a driver")
+        mistakes = _setting_mistakes(_users(t, kind, cap, bench, registry), cap, _CORE_SETTINGS.get(kind, ()))
+        problems += [f"capabilities.{kind}: {m}" for m in mistakes]
     for name, iface in t.interfaces.items():
         if iface.resource:
             check_resource(iface.resource, f"interfaces.{name}")
+        users = [registry.get("transports", iface.transport), registry.get("protocols", iface.protocol)]
+        problems += [f"interfaces.{name}: {m}" for m in _setting_mistakes(users, iface)]
     gdb = t.gdb if isinstance(t.gdb, dict) else ({"": t.gdb} if t.gdb else {})
     for core, spec in gdb.items():
         where = f"gdb.{core}" if core else "gdb"
@@ -186,6 +198,43 @@ def check_target(t: TargetProfile, ps: ProfileSet) -> list[str]:
         for instrument, channel in channels.items():
             check_resource(channel.split(".", 1)[0], f"wiring.{signal}.{instrument}")
     return problems
+
+
+# What the core itself reads from a capability's block, next to its driver
+_CORE_SETTINGS = {"console": {"eol", "baud"}, "update": {"interface", "image"}}
+
+
+def _users(
+    t: TargetProfile, kind: str, cap: CapabilitySpec, bench: BenchProfile | None, registry: Registry
+) -> list[Implementation | None]:
+    """The implementation that reads the capability's keys, if the profile says which one it is."""
+    if cap.via:
+        return [None]
+    if cap.driver and cap.driver != "auto":
+        return [registry.get("updaters" if kind == "update" else "backends", cap.driver)]
+    res = bench.resources.get(t.resource_name(cap.resource)) if bench and cap.resource else None
+    return [registry.get("backends", res.backend) if res and res.backend and not cap.driver else None]
+
+
+def _setting_mistakes(
+    users: list[Implementation | None], spec: CapabilitySpec | InterfaceSpec, core: Collection[str] = ()
+) -> list[str]:
+    """Keys that none of the implementations reads; nothing if one of them doesn't say what it reads."""
+    if any(user is None or user.settings is None for user in users):
+        return []
+    known = set(core).union(*(user.settings for user in users))
+    names = " and ".join(user.name for user in users)
+    return [unknown_key(k, known, f"isn't one of {names}") for k in spec.params if k not in known]
+
+
+def _resource_mistakes(bench: BenchProfile, registry: Registry) -> list[str]:
+    out = []
+    for name, res in bench.resources.items():
+        impl = registry.get("backends", res.backend) if res.backend else None
+        if impl is not None and impl.resource_settings is not None:
+            out += [f"resources.{name}: " + unknown_key(k, impl.resource_settings, f"isn't one of {impl.name}")
+                    for k in res.params if k not in impl.resource_settings]
+    return out
 
 
 def _read_folder(root: Path, folder: str, env: Mapping[str, str], ps: ProfileSet):

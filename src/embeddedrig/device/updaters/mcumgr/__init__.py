@@ -66,6 +66,8 @@ class _PhaseFailed(Exception):
 
 
 class McumgrUpdater(Updater):
+    SETTINGS = frozenset({"image_number", "confirm", "chunk", "erase_timeout", "restart_timeout"})
+
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)
         self.number = int(config.get("image_number", 0))

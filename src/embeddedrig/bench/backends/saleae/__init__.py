@@ -72,6 +72,8 @@ def _ui_open(config: dict[str, Any]) -> str | None:
 class SaleaeBackend(Backend, LogicAnalyzer):
     PROVIDES = frozenset({"logic"})
     RESOURCE_TYPES = frozenset({"logic_analyzer"})
+    SETTINGS = frozenset()
+    RESOURCE_SETTINGS = frozenset({"host", "port", "ui_port", "device_id", "sample_rate_hz", "export_dir"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

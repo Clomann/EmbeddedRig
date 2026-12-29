@@ -8,6 +8,7 @@ is a mistake (``mistakes``), which the loader reports.
 from __future__ import annotations
 
 import difflib
+from collections.abc import Iterable
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -21,6 +22,11 @@ class _WithParams(BaseModel):
         return dict(self.model_extra or {})
 
 
+def unknown_key(key: str, known: Iterable[str], where: str = "is ignored") -> str:
+    close = difflib.get_close_matches(key, list(known), n=1)
+    return f"unknown key '{key}' {where}" + (f", did you mean '{close[0]}'?" if close else "")
+
+
 class _Known(BaseModel):
     """All keys are EmbeddedRig's own, so any other is a mistake. It is reported and ignored, so that a
     typo in one place doesn't take the whole profile away."""
@@ -29,12 +35,7 @@ class _Known(BaseModel):
 
     @property
     def mistakes(self) -> list[str]:
-        known = list(type(self).model_fields)
-        out = []
-        for key in self.model_extra or {}:
-            close = difflib.get_close_matches(key, known, n=1)
-            out.append(f"unknown key '{key}' is ignored" + (f", did you mean '{close[0]}'?" if close else ""))
-        return out
+        return [unknown_key(key, type(self).model_fields) for key in self.model_extra or {}]
 
 
 class OnDemandPower(BaseModel):

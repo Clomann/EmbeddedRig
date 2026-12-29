@@ -40,6 +40,9 @@ COMMANDS: dict[str, str | None] = {
 def _problem(params: dict[str, Any]) -> str | None:
     if not params.get("host"):
         return "needs 'host'"
+    if unknown := sorted(set(params) - ScpiBackend.RESOURCE_SETTINGS - {"type", "backend", "power"}):
+        # not only a warning: with a mistyped voltage the one from the front panel would go to the board
+        return f"doesn't know '{unknown[0]}' (known: {', '.join(sorted(ScpiBackend.RESOURCE_SETTINGS))})"
     if unknown := sorted(set(params.get("commands") or {}) - set(COMMANDS)):
         return f"has no command '{unknown[0]}' to replace (known: {', '.join(COMMANDS)})"
     for key in ("voltage", "current"):
@@ -54,6 +57,8 @@ def _problem(params: dict[str, Any]) -> str | None:
 class ScpiBackend(Backend, PowerSwitch):
     PROVIDES = frozenset({"power"})
     RESOURCE_TYPES = frozenset({"power_switch"})
+    SETTINGS = frozenset()
+    RESOURCE_SETTINGS = frozenset({"host", "port", "timeout", "voltage", "current", "select", "commands"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

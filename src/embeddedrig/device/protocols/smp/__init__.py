@@ -45,6 +45,7 @@ _HEADER = 8  # operation and version, flags, length (2), group (2), sequence, co
 
 class SmpProtocol(DeviceProtocol):
     REQUIRES_TRANSPORT = "stream"
+    SETTINGS = frozenset({"timeout", "retries", "line_length"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

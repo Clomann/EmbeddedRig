@@ -59,6 +59,8 @@ def port_state(output: str, port: int) -> bool | None:
 class UhubctlBackend(Backend, PowerSwitch):
     PROVIDES = frozenset({"power"})
     RESOURCE_TYPES = frozenset({"power_switch"})
+    SETTINGS = frozenset({"location", "port", "exe", "exact", "repeat", "args", "timeout"})
+    RESOURCE_SETTINGS = frozenset({"location", "port", "exe", "exact", "repeat", "args", "timeout"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

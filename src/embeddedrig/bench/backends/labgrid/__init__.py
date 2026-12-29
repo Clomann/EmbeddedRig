@@ -30,6 +30,8 @@ class LabgridBackend(Backend):
     RESOURCE_TYPES = frozenset(_PARTS)
     HOSTS = frozenset({"linux", "darwin"})  # labgrid needs fcntl
     PRIORITY = 110  # ``auto`` prefers serial_console until the migration is done
+    SETTINGS = frozenset({"baud", "buffer", "model", "host", "index", "timeout"})
+    RESOURCE_SETTINGS = frozenset({"path", "match", "model", "host", "index", "timeout"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

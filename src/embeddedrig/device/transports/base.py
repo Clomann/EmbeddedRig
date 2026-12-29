@@ -28,6 +28,7 @@ class Transport(ABC):
     HOSTS: ClassVar[frozenset[str] | None] = None
     REQUIRES_EXE: ClassVar[tuple[str, ...]] = ()
     RESOURCE_TYPES: ClassVar[frozenset[str] | None] = None
+    SETTINGS: ClassVar[frozenset[str] | None] = None  # the keys it reads; ``None``: it doesn't say
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         self.config = config

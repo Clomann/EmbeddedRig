@@ -25,6 +25,7 @@ class Event:
 
 class DeviceProtocol(ABC):
     REQUIRES_TRANSPORT: ClassVar[str]
+    SETTINGS: ClassVar[frozenset[str] | None] = None  # the keys it reads; ``None``: it doesn't say
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         self.config = config

@@ -118,6 +118,8 @@ class _PhaseFailed(Exception):
 
 
 class StepUpdater(Updater):
+    SETTINGS = frozenset({"phases", "image_version", "image_check", "status"})
+
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)
         self.phases: dict[str, dict[str, Any]] = dict(config.get("phases") or {})

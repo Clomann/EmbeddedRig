@@ -50,7 +50,7 @@ nothing of a particular bench goes into it. Rules (enforced by
 - Interfaces are ABCs at the top of each layer (`bench/capabilities/`, `device/*/base.py`).
 - Implementations are registered through entry points in `pyproject.toml`
   (`embeddedrig.backends`, `.transports`, `.protocols`, `.api_providers`, `.updaters`) and declare
-  their metadata as class attributes (`PROVIDES`, `HOSTS`, `REQUIRES_EXE`, ...), not via core
+  their metadata as class attributes (`PROVIDES`, `HOSTS`, `REQUIRES_EXE`, `SETTINGS`, ...), not via core
   imports. Optional `check_available(ctx, config) -> str | None` returns a reason when unusable;
   optional `check_present` the same for the instrument itself (bench status, decision 0007).
 - Front-end-facing operations return `core.results.Result`; failures raise subclasses of

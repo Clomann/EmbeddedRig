@@ -28,6 +28,7 @@ from embeddedrig.device.transports.base import RequestTransport, TransferProgres
 
 class RestJsonProtocol(DeviceProtocol):
     REQUIRES_TRANSPORT = "request"
+    SETTINGS = frozenset()
 
     def bind(self, transport: RequestTransport) -> None:
         self.transport = transport

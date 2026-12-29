@@ -23,6 +23,7 @@ from embeddedrig.core.host import HostContext, find_serial_port, open_serial_por
 class SerialConsoleBackend(BufferedConsole, Backend):
     PROVIDES = frozenset({"console"})
     RESOURCE_TYPES = frozenset({"serial_port"})
+    SETTINGS = frozenset({"baud", "buffer"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

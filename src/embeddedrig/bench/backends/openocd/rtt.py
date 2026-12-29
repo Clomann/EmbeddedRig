@@ -69,6 +69,7 @@ _DOWN = re.compile(r"Down-channels:\s*\n(.*)", re.DOTALL)
 class OpenOcdRttBackend(BufferedConsole, Backend):
     PROVIDES = frozenset({"console"})
     RESOURCE_TYPES = frozenset({"debug_probe"})
+    SETTINGS = frozenset({"channel", "rtt_port", "id", "target", "timeout", "buffer", "ram"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

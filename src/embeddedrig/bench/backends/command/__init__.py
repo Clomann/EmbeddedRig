@@ -83,6 +83,11 @@ def _is_gpio(config: dict[str, Any]) -> bool:
 class CommandBackend(Backend, BuildSystem, PowerSwitch):
     PROVIDES = frozenset({"build", "power", "gpio"})
     RUNS_ON = True
+    SETTINGS = frozenset(
+        {"cmd", "cwd", "env", "artifacts", "variants", "timeout", "on",
+         "off", "state", "set", "release", "get"}
+    )
+    RESOURCE_SETTINGS = frozenset({"timeout", "on", "off", "state", "set", "release", "get"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

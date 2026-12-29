@@ -65,6 +65,7 @@ class DeviceAccess(ABC):
 class Updater(ABC):
     HOSTS = None
     REQUIRES_EXE: tuple[str, ...] = ()
+    SETTINGS: frozenset[str] | None = None  # the keys it reads; ``None``: it doesn't say
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         self.config = config

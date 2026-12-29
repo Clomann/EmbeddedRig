@@ -167,3 +167,37 @@ def test_a_mistyped_key_is_reported_and_the_rest_still_works(tmp_path, registry)
         "states.app: unknown state step 'reset.hrd'",
         "gdb.cm7: unknown key 'prot' is ignored, did you mean 'port'?",
     ]
+
+
+def test_a_setting_its_driver_doesnt_know_is_reported(tmp_path, registry):
+    says = type("Says", (), {"SETTINGS": frozenset({"baud"}), "RESOURCE_SETTINGS": frozenset({"device_id"})})
+    registry.register("backends", "says", says)
+    registry.register("backends", "silent", type("Silent", (), {}))
+    registry.register("transports", "serial", type("Serial", (), {"SETTINGS": frozenset({"baud"})}))
+    registry.register("protocols", "text", type("Text", (), {"SETTINGS": frozenset({"timeout"})}))
+    write(tmp_path, "boards/board.yaml", "board: board\n")
+    write(tmp_path, "benches/b.yaml", """
+        bench: b
+        resources:
+          la: { type: logic_analyzer, backend: says, device: 7 }
+          any: { type: logic_analyzer, backend: silent, device: 7 }
+    """)
+    write(tmp_path, "targets/t.yaml", """
+        target: t
+        board: board
+        bench: b
+        capabilities:
+          console: { driver: says, baudrate: 9600, eol: "\\n" }     # eol is the core's
+          logic: { resource: la, rate: 5 }                         # its resource's backend
+          flash: { driver: silent, baudrate: 9600 }
+          power: { driver: not-installed, baudrate: 9600 }
+        interfaces:
+          cmd: { transport: serial, protocol: text, baud: 9600, timeout: 1, time_out: 2 }
+    """)
+    ps = load_profiles(tmp_path, registry, env={})
+    assert ps.warnings == ["benches/b.yaml: resources.la: unknown key 'device' isn't one of says, did you mean 'device_id'?"]
+    assert ps.target_problems["t"] == [
+        "capabilities.console: unknown key 'baudrate' isn't one of says, did you mean 'baud'?",
+        "capabilities.logic: unknown key 'rate' isn't one of says",
+        "interfaces.cmd: unknown key 'time_out' isn't one of serial and text, did you mean 'timeout'?",
+    ]

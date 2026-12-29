@@ -9,6 +9,9 @@ Metadata is declared as class attributes, read by the core's registry:
 - ``RESOURCE_TYPES``: bench resource types it can drive (``None``: any)
 - ``RUNS_ON``: whether it can run its tool on another host (a capability's ``runs_on``, given to
   it as ``tool_host``; see ``bench/tool_host.py``)
+- ``SETTINGS``: the keys it reads from the capability's block in a target profile, and
+  ``RESOURCE_SETTINGS`` those from a bench resource that names it as ``backend``. Others are reported
+  as mistakes. ``None``: any key can have a meaning, so nothing is reported
 - ``PRIORITY``: order for ``driver: auto`` without ``prefer`` (lower first)
 """
 
@@ -27,6 +30,8 @@ class Backend:
     RESOURCE_TYPES: ClassVar[frozenset[str] | None] = None
     RUNS_ON: ClassVar[bool] = False
     PRIORITY: ClassVar[int] = 100
+    SETTINGS: ClassVar[frozenset[str] | None] = None
+    RESOURCE_SETTINGS: ClassVar[frozenset[str] | None] = None
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         self.config = config

@@ -35,6 +35,7 @@ _BUSY = (409, 503)  # the device is busy: a read may be repeated
 
 class HttpTransport(RequestTransport):
     RESOURCE_TYPES = frozenset({"network_endpoint"})
+    SETTINGS = frozenset({"scheme", "timeout", "retries", "headers", "token", "health", "verify_tls"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

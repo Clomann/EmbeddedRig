@@ -15,6 +15,7 @@ from embeddedrig.device.transports.base import StreamTransport
 
 class SerialTransport(StreamTransport):
     RESOURCE_TYPES = frozenset({"serial_port"})
+    SETTINGS = frozenset({"baud"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

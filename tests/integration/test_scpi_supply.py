@@ -108,6 +108,14 @@ def test_a_refused_voltage_never_reaches_the_target(mcp, supply):
     assert not supply.on and "OUTP ON" not in supply.log
 
 
+@pytest.mark.parametrize("psu", [{"volatge": 3.3}])
+def test_a_mistyped_voltage_is_refused(mcp, supply):
+    """It would switch on with the 12 V somebody left at the front panel."""
+    refused = mcp("power", target=TARGET, action="on")
+    assert not refused["ok"] and "doesn't know 'volatge'" in str(refused), refused
+    assert not supply.on and supply.log == []
+
+
 def test_a_supply_that_is_away(mcp, supply):
     supply.shutdown()
     supply.server_close()

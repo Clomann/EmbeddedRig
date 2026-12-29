@@ -41,6 +41,7 @@ _KEY_VALUE = re.compile(r"(\w+)=(\S+)")
 
 class TextCommandsProtocol(DeviceProtocol):
     REQUIRES_TRANSPORT = "stream"
+    SETTINGS = frozenset({"eol", "echo", "end", "error", "timeout"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)

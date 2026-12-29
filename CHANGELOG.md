@@ -23,7 +23,8 @@ profiles and interfaces; this file says so.
 - The `supply` capability and its `PowerSupply` interface are gone; nothing implemented them.
 - **Typos in a profile are reported:** an unknown key in a bench or target profile, in `tests`, `gdb` or `safety`,
   and an unknown step of a state show up as a warning in `target_list` and `target_describe`. Before, they were
-  ignored without a word. Unknown keys of a driver, a transport or a bench resource still aren't reported.
+  ignored without a word. So are settings that a driver, transport, protocol or updater doesn't know. Plugins take part
+  by declaring theirs as `SETTINGS` and `RESOURCE_SETTINGS`; `openocd`, `probe-rs`, `cli-tool` and `python-can` take any.
 
 Tried on real hardware, on a managed USB hub with a port for each device:
 

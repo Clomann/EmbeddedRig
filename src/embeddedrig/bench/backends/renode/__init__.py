@@ -104,6 +104,8 @@ def monitor_address(config: dict[str, Any]) -> tuple[str, int] | None:
 
 class RenodeBackend(Backend, Flasher, Resetter, PowerSwitch):
     PROVIDES = frozenset({"flash", "reset", "power"})
+    SETTINGS = frozenset({"machine", "script", "setup", "timeout"})
+    RESOURCE_SETTINGS = frozenset({"host", "port"})
     RESOURCE_TYPES = frozenset({"simulator"})
     PRIORITY = 30
 
