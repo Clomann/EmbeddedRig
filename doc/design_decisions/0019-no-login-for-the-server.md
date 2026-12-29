@@ -1,6 +1,6 @@
 # 0019: No login for the server in 1.0
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-29
 
 ## Context
