@@ -1338,6 +1338,12 @@ class Lab:
         preview = preview if len(preview) <= 120 else preview[:117] + "..."
         return Result.success(f"{name}: {op} via {iface}: {preview}", {"op": op, "via": iface, "result": result})
 
+    def operation_args(self, name: str, op: str) -> dict[str, dict[str, Any]]:
+        """The schema of each argument of a device API operation; empty for one the target doesn't have."""
+        api = self.targets.get(name).api if name in self.targets.names() else None
+        operation = api.operations.get(op) if api else None
+        return dict(operation.args) if operation else {}
+
     @_target_op
     def device_wait(
         self,

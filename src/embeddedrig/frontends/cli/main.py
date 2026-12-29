@@ -190,6 +190,13 @@ def _parser() -> argparse.ArgumentParser:
     gpio.add_argument("--pulse", type=float, metavar="SECONDS", help="only for this long; without it, a line that can be "
                       "released goes back when this command ends")
 
+    call = sub.add_parser("call", help="run an operation of the device API: call TARGET set_rate hz=10")
+    call.add_argument("target")
+    call.add_argument("op", metavar="OPERATION", help="describe TARGET lists them")
+    call.add_argument("args", nargs="*", metavar="NAME=VALUE", help="its arguments")
+    call.add_argument("--via", metavar="INTERFACE", help="default: the target's default interface")
+    call.add_argument("--wait", type=float, metavar="SECONDS", help="repeat until the device answers, at most this long")
+
     can = sub.add_parser("can", help="send, read or wait for frames on the target's CAN bus")
     can.add_argument("target")
     actions = can.add_subparsers(dest="action", required=True)
@@ -348,6 +355,8 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(lab.power_measure(args.target, args.duration), out)
     if args.command == "power":
         return _then_expect(lab, args, lab.power(args.target, args.switch, args.off_time, args.wait_s))
+    if args.command == "call":
+        return _call(lab, args)
     if args.command == "gpio":
         if args.level is None:
             return _print(lab.gpio_get(args.target, args.signal), out)
@@ -368,6 +377,20 @@ def _run(lab: Lab, args: argparse.Namespace) -> int:
         return _print(result, out)
     print(str(first.data["text"]) + str(result.data["text"]), end="")
     return 0
+
+
+def _call(lab: Lab, args: argparse.Namespace) -> int:
+    """An argument declared as a string stays one, e.g. a Wi-Fi password of digits."""
+    declared = lab.operation_args(args.target, args.op)
+    values: dict[str, object] = {}
+    for text in args.args:
+        key, value = _setting(text)
+        values[key] = text.partition("=")[2] if declared.get(key, {}).get("type") == "string" else value
+    if args.wait is None:
+        result = lab.device_call(args.target, args.op, values, args.via)
+    else:
+        result = lab.device_wait(args.target, args.op, values, args.via, args.wait)
+    return _print(result, args.json)
 
 
 def _can(lab: Lab, args: argparse.Namespace) -> int:

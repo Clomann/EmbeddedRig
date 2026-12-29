@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import shutil
+
 import pytest
 from helpers import REPO_PROFILES
 
@@ -88,3 +91,23 @@ def test_measure_and_decode(cli):
     assert code == 0 and out.startswith("dummy-device: uart 10 frame(s), 10 with errors"), out
     code, out = cli("decode", "dummy-device", "uart", "rx=PWM_OUT", "baud=fast")
     assert code == 1 and "baud must be an integer" in out
+
+
+def test_call_an_operation_of_the_device_api(cli, tmp_path, env, monkeypatch, capsys, state_dir):
+    code, out = cli("call", "dummy-device", "set_mode", "mode=measure", "--via", "test_api")
+    assert code == 0, out
+    code, out = cli("--json", "call", "dummy-device", "get_status", "--wait", "3")
+    assert code == 0 and json.loads(out)["data"]["result"]["mode"] == "measure", out  # over REST
+    code, out = cli("call", "dummy-device", "set_mode", "mode=fast")
+    assert code == 1 and out.startswith("error: "), out
+    code, out = cli("call", "dummy-device", "no_such_op")
+    assert code == 1 and "no_such_op" in out
+    assert cli("call", "no-such-target", "get_status")[0] == 1
+
+    # an argument declared as a string stays one, also if it looks like a number
+    root = tmp_path / "profiles"
+    shutil.copytree(REPO_PROFILES, root)
+    api = root / "apis" / "dummy-device.yaml"
+    api.write_text(api.read_text().replace("args: { mode: { enum: [idle, measure, sleep] } }", "args: { mode: { type: string } }"))
+    main(["--profiles", str(root), "call", "dummy-device", "set_mode", "mode=123", "--via", "test_api"])
+    assert "mode 123" in capsys.readouterr().out  # sent as text; the device then refuses it

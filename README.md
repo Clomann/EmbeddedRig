@@ -150,6 +150,7 @@ embeddedrig flash dummy-device                                # the last build's
 embeddedrig reset dummy-device --expect 'ready \(fw 2\.0\.0\)'
 embeddedrig reset dummy-device --wait 20                      # until the device answers over its network interface
 embeddedrig console dummy-device read --duration 2
+embeddedrig call dummy-device set_mode mode=measure --via test_api  # an operation of the device API
 embeddedrig capture dummy-device PWM_OUT --duration 0.02       # logic analyzer: frequency, duty cycle
 embeddedrig measure dummy-device PWM_OUT --duration 0.02       # periods, pulse widths, edges, levels
 embeddedrig decode dummy-device uart rx=PWM_OUT baud=2000      # protocol frames: uart, spi, i2c, can

@@ -5,6 +5,8 @@ profiles and interfaces; this file says so.
 
 ## Unreleased
 
+- **The device API on the command line:** `embeddedrig call TARGET OPERATION name=value`, with `--via` for another
+  interface and `--wait SECONDS` to repeat it until the device answers.
 - **Boards that are off while nobody uses them:** `power` on a bench resource now also works for serial ports,
   probes and network endpoints, and can name several outlets
   ([decision 0015](doc/design_decisions/0015-everything-powered-on-demand.md)). A server that starts switches
