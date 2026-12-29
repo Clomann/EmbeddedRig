@@ -38,10 +38,10 @@ Early (0.2.0, see the [changelog](CHANGELOG.md)), and in use on one lab bench.
 - **Tried on a real board** (dual-core STM32H745 over ST-LINK and OpenOCD): flashing each core,
   reset, power cuts through a USB hub, REST, the firmware's own update over HTTP, and debugging. An
   ESP8266 over its serial port: build and flash with tools in a container of their own, console. An
-  ESP32-S3 on its own USB port: flash, reset, console.
+  ESP32-S3 on its own USB port: flash, reset, console, and with Zephyr and MCUboot updates through MCUmgr.
 - **Tested in simulation only:** probe-rs, the serial test API, CAN, smart plugs, a power cut
-  during an update, the RTT console (against a model of OpenOCD's RTT), updates through MCUmgr
-  (against a model of a Zephyr board), and the logic analyzer (against Saleae's simulated devices).
+  during an update, the RTT console (against a model of OpenOCD's RTT), and the logic analyzer
+  (against Saleae's simulated devices).
 - **Not there yet:** oscilloscopes. See the milestones in [PLAN.md](PLAN.md).
 
 The profiles in this repo describe a simulated dummy device and firmware running in Renode, so
@@ -394,7 +394,8 @@ capabilities:
 It searches the RAM in the board profile's `memory` for RTT's control block and finds it again
 after a reset or a flash; `ram: { base: 0x24000000, size: 512K }` narrows the search. If OpenOCD runs on
 another host, its `bindto` must let the RTT port (`rtt_port`, default 9090) through. Tested
-against a model of OpenOCD's RTT only, not yet on a board.
+against a model of OpenOCD's RTT only, not yet on a board. It needs a chip whose memory the probe can
+read while it runs, such as a Cortex-M; OpenOCD reads an ESP32-S3's only while it is halted.
 
 The simulator also serves the dummy device API: REST on `$DUMMY_DEVICE_HTTP_PORT` and a
 text-command test API on `$DUMMY_DEVICE_API_PTY`. Through MCP, `device_call` runs an
@@ -423,8 +424,12 @@ interfaces:
 It boots the new image on trial and confirms it once the device answers with it. Firmware that
 crashes or can't be reached is undone by MCUboot at the next reset, and the update says so. The
 `smp` protocol also carries MCUmgr's other commands as device operations, e.g. an echo as
-`{ group: 0, id: 0, op: write, data: { d: "{text}" }, result: $.r }`. Tested against a model of
-such a board only; SMP over UDP or Bluetooth isn't there yet.
+`{ group: 0, id: 0, op: write, data: { d: "{text}" }, result: $.r }`. Tried on an ESP32-S3 with its
+shell and MCUmgr on one USB port; SMP over UDP or Bluetooth isn't there yet.
+
+The first answer confirms the new image. Firmware that crashes only after that has been confirmed
+already, and MCUboot keeps it. With `confirm: false` it stays on trial, and the next reset brings the old
+one back unless something confirms it before.
 
 A board with a single serial line has its console and its device interface on the same port: give both
 the same `resource`, and the interface works through the console

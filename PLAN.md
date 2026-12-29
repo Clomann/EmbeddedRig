@@ -475,7 +475,7 @@ tests/
   address, a reset, a power cycle and the encrypted update over REST, each waiting until the
   device answers; the wrong update image is refused before the upload.
   `mcumgr` updater for MCUboot devices, on the `smp` protocol over a serial line, tested against
-  a model of a Zephyr board. Open: a real board; SMP over UDP and BLE.
+  a model of a Zephyr board and on an ESP32-S3 with Zephyr (2026-12-29). Open: SMP over UDP and BLE.
 - **M4** in progress: `signal_capture` over the wiring map `e4dba2e`, simulator PWM output
   that follows the device mode `3e7f6ba`, Saleae backend (Logic 2 automation API, headless
   server) with the dummy/Saleae A/B test `a33af74`. `signal_measure` on fresh and recorded

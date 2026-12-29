@@ -34,6 +34,8 @@ Tried on real hardware, on a managed USB hub with a port for each device:
   and go off when the lease ends; the ESP32-S3 also after its idle time.
 - An ESP-01S on a programmer that holds GPIO0 low starts in its bootloader after power on: it needs a reset first,
   e.g. by a state.
+- Updates through MCUmgr on an ESP32-S3 with Zephyr 4.5 and MCUboot, its shell on the same USB port: to another
+  version and back, the same image again, and firmware that crashes at its start, which MCUboot undid.
 
 ## 0.2.0
 
