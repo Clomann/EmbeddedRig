@@ -14,6 +14,8 @@ import pytest
 import yaml
 from helpers import REPO_PROFILES
 
+from embeddedrig.bench.backends.base import Backend
+from embeddedrig.bench.capabilities.power import PowerSwitch
 from embeddedrig.simulators.dummy_device.console import ConsoleShell
 from embeddedrig.simulators.dummy_device.fake_tools import ToolError
 from embeddedrig.simulators.dummy_device.openocd_server import OpenOcdServer
@@ -287,6 +289,33 @@ def test_console_over_rtt(lab, sim, firmware, openocd):
     silent = lab.console_expect(name, "dummy-device ready", 0.2)
     assert "no RTT control block ('SEGGER RTT') in RAM at 0x20000000" in silent.error["details"]["hint"], silent
     assert lab.console_send(name, "version").error["code"] == "resource_unavailable"
+
+
+def test_the_boot_after_a_power_cycle(lab, sim, firmware, openocd, profiles):
+    """The target has booted before the probe is back and the console opens: what it wrote is still in
+    its buffer and counts as output of the power cycle."""
+
+    class Outlet(Backend, PowerSwitch):
+        PROVIDES = frozenset({"power"})
+
+        def set(self, on: bool) -> None:
+            firmware.powered = on
+            if on:
+                sim.device.reset("hard")
+                while not sim.device.running:
+                    time.sleep(0.01)
+
+        def state(self) -> bool:
+            return firmware.powered
+
+    lab.registry.register("backends", "outlet", Outlet)
+    target = profiles / "targets" / "dummy-device.yaml"
+    data = yaml.safe_load(target.read_text())
+    data["capabilities"]["power"] = {"driver": "outlet", "powers": ["ocd"]}
+    target.write_text(yaml.safe_dump(data))
+    lab.reload()
+    assert lab.power("dummy-device", "cycle", 0.1).ok
+    _expect(lab, "dummy-device ready")
 
 
 def test_a_crashed_session_and_a_lost_openocd(lab, openocd, unused_tcp_port):

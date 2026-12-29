@@ -549,6 +549,7 @@ class Lab:
         console = t.profile.capabilities.get("console")
         console_powered = console is not None and console.resource and t.resource(console.resource)[0] in powered
         rt.state = None
+        was_off = action == "cycle" or (spec.resource and t.resource(spec.resource)[0] in rt.held_off)
         if spec.resource:  # an outlet that resources powered on demand need: off means off
             (rt.held_off.add if action == "off" else rt.held_off.discard)(t.resource(spec.resource)[0])
         warnings: list[str] = [f"power on will be refused: {mistakes}"] if mistakes else []
@@ -576,6 +577,8 @@ class Lab:
             )
         if action != "off" and console_powered:
             warnings += self._mark_outputs(rt)  # open again now that its port is back
+            if was_off:  # it may have read what the target wrote before (RTT): that is boot output too
+                rt.console_mark = 0
         state = switch.state()
         if state is not None and state != (action != "off"):
             warnings.append(f"the switch reports the outlet {'on' if state else 'off'} after '{action}'")
