@@ -60,18 +60,18 @@ def test_flash_and_boot(target, described, read_op, image):
     needs(described, "flash")
     target.flash(image)  # verifies what it wrote
     target.reset()
-    assert target.wait_for(read_op, timeout=BOOT_S) is not None
+    assert target.wait_for(read_op, timeout_s=BOOT_S) is not None
 
 
 def test_console_shows_the_boot(target, described):
     needs(described, "console")
     target.reset()
-    assert target.run("console_expect", pattern=r"\S.*\n", timeout=10.0)
+    assert target.run("console_expect", pattern=r"\S.*\n", timeout_s=10.0)
 
 
 def test_power_cut_and_cold_boot(target, described, read_op):
     needs(described, "power")
-    target.wait_for(read_op, timeout=BOOT_S)
+    target.wait_for(read_op, timeout_s=BOOT_S)
     target.power("off")
     try:
         time.sleep(1)
@@ -79,4 +79,4 @@ def test_power_cut_and_cold_boot(target, described, read_op):
             target.call(read_op, timeout=2.0)
     finally:
         target.power("on")
-    target.wait_for(read_op, timeout=BOOT_S)
+    target.wait_for(read_op, timeout_s=BOOT_S)

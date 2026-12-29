@@ -34,14 +34,14 @@ def test_session_becomes_a_replayable_test(mcp, lab, sim, env, state_dir, tmp_pa
     assert mcp("device_call", target=TARGET, op="get_version", via="rest")["ok"]
     assert mcp("device_call", target=TARGET, op="set_mode", args={"mode": "measure"}, via="test_api")["ok"]
     assert mcp("device_call", target=TARGET, op="get_status")["ok"]
-    assert mcp("device_wait", target=TARGET, op="get_status", via="rest", timeout=5)["ok"]
+    assert mcp("device_wait", target=TARGET, op="get_status", via="rest", timeout_s=5)["ok"]
     assert not mcp("device_call", target=TARGET, op="fly")["ok"]  # a bad call, left out
     assert mcp("device_call", target=TARGET, op="set_mode", args={"mode": "idle"})["ok"]
     assert mcp("console_send", target=TARGET, data="version")["ok"]
     assert mcp("console_expect", target=TARGET, pattern=r"fw=0\.9\.0 hw=1")["ok"]
     failed_update = mcp("device_update", target=TARGET, image=str(tmp_path / "corrupt.bin"))
     assert failed_update["error"]["code"] == "update_failed"
-    assert not mcp("console_expect", target=TARGET, pattern="never", timeout=0.3)["ok"]
+    assert not mcp("console_expect", target=TARGET, pattern="never", timeout_s=0.3)["ok"]
 
     exported = mcp("journal_export", target=TARGET, since=start)
     assert exported["ok"], exported["summary"]
@@ -52,7 +52,7 @@ def test_session_becomes_a_replayable_test(mcp, lab, sim, env, state_dir, tmp_pa
     ]
     code = data["code"]
     assert 'target.call("set_mode", via="test_api", mode="measure")' in code
-    assert 'target.wait_for("get_status", via="rest", timeout=5.0)' in code
+    assert 'target.wait_for("get_status", via="rest", timeout_s=5.0)' in code
     assert 'target.run("console_expect", pattern=r"fw=0\\.9\\.0 hw=1")' in code
     assert code.count("pytest.raises(OperationFailed)") == 2
 

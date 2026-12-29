@@ -91,7 +91,7 @@ def test_a_supply_switches_and_measures(mcp, lab, supply, profiles, env, state_d
     assert once["summary"] == f"{TARGET}: 3.3 V, 0.1 A" and once["data"]["watts"]["mean"] == pytest.approx(0.33)
     longer = mcp("power_measure", target=TARGET, duration_s=0.2)["data"]
     assert longer["readings"] > 1 and longer["amps"] == pytest.approx({"mean": 0.1, "min": 0.1, "max": 0.1})
-    assert mcp("power", target=TARGET, action="cycle", off_time=0.05)["ok"] and supply.on
+    assert mcp("power", target=TARGET, action="cycle", off_time_s=0.05)["ok"] and supply.on
     assert mcp("power", target=TARGET, action="off")["data"]["state"] == "off" and not supply.on
 
     assert mcp("target_release", target=TARGET)["ok"]

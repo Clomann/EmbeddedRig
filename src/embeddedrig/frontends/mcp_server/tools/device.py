@@ -27,13 +27,13 @@ def register(server: MCPServer, lab: Lab) -> None:
         op: str,
         args: dict[str, Any] | None = None,
         via: str | None = None,
-        timeout: float = 20.0,
-        interval: float = 0.5,
+        timeout_s: float = 20.0,
+        interval_s: float = 0.5,
     ) -> dict[str, Any]:
-        """Repeat a device API operation every ``interval`` seconds until the device answers it,
-        at most ``timeout`` seconds (code timeout after that): e.g. after a reset or a power cycle,
+        """Repeat a device API operation every ``interval_s`` seconds until the device answers it,
+        at most ``timeout_s`` seconds (code timeout after that): e.g. after a reset or a power cycle,
         before the first call. A bad operation or argument fails at once."""
-        return lab.device_wait(target, op, args, via, timeout, interval).to_dict()
+        return lab.device_wait(target, op, args, via, timeout_s, interval_s).to_dict()
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     def device_events(
@@ -51,10 +51,10 @@ def register(server: MCPServer, lab: Lab) -> None:
         return lab.iface_send(target, iface, data, hex).to_dict()
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
-    def iface_receive(target: str, iface: str, timeout: float = 1.0, since: int | None = None) -> dict[str, Any]:
+    def iface_receive(target: str, iface: str, timeout_s: float = 1.0, since: int | None = None) -> dict[str, Any]:
         """Read raw text from a stream interface: everything after cursor ``since`` (default:
-        since the previous receive), waiting up to ``timeout`` seconds for something."""
-        return lab.iface_receive(target, iface, timeout, since).to_dict()
+        since the previous receive), waiting up to ``timeout_s`` seconds for something."""
+        return lab.iface_receive(target, iface, timeout_s, since).to_dict()
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     def iface_list(target: str) -> dict[str, Any]:

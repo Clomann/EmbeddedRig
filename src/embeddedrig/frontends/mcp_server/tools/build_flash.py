@@ -63,17 +63,17 @@ def register(server: MCPServer, lab: Lab) -> None:
         target: str,
         action: Literal["on", "off", "cycle"],
         ctx: Context,
-        off_time: float = 1.0,
+        off_time_s: float = 1.0,
         wait_s: float | None = None,
     ) -> dict[str, Any]:
         """Switch the target's power through the outlet its profile names: ``on``, ``off``, or
-        ``cycle`` (off, ``off_time`` seconds, on). What loses power with it (e.g. a probe and
+        ``cycle`` (off, ``off_time_s`` seconds, on). What loses power with it (e.g. a probe and
         a USB-UART on the same cable) is closed first and waited for after power on; ``back``
         says when each was present again. ``state`` is the outlet's, if its switch can tell.
         Follow with console_expect to wait for the boot log, or give ``wait_s`` to wait until the
         device answers, as for reset. Cutting the power is a normal step on a bench, so it needs
         no confirmation."""
-        return await with_progress(ctx, lab.power, target, action, off_time, wait_s)
+        return await with_progress(ctx, lab.power, target, action, off_time_s, wait_s)
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     async def power_measure(target: str, ctx: Context, duration_s: float = 0.0) -> dict[str, Any]:

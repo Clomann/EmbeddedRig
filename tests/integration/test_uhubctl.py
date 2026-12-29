@@ -74,7 +74,7 @@ def test_power_through_a_managed_usb_hub(lab, hub, monkeypatch):
     assert _off(hub) == {"1-1": [3], "2-1": [3]}  # both halves of the USB3 hub
     on = lab.power("hub-port", "on")
     assert on.ok and on.data["state"] == "on" and _off(hub) == {"1-1": [], "2-1": []}
-    cycled = lab.power("hub-port", "cycle", off_time=0.2)
+    cycled = lab.power("hub-port", "cycle", off_time_s=0.2)
     assert cycled.ok and cycled.data["state"] == "on" and cycled.data["duration_s"] >= 0.2
 
     port = ["-l", "1-1", "-p", "3"]

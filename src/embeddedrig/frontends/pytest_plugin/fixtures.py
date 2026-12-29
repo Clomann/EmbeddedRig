@@ -8,8 +8,10 @@ hint. Tests check expected failures with ``pytest.raises(OperationFailed)``.
 
 from __future__ import annotations
 
+import functools
 import os
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Self
 
@@ -33,6 +35,21 @@ class OperationFailed(AssertionError):
         super().__init__(result.summary + (f" (hint: {hint})" if hint else ""))
 
 
+def _old_names(operation: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """The method takes the operation's arguments by their old names too, with a warning."""
+
+    def decorate(method: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(method)
+        def wrapper(self: Any, *args: Any, **given: Any) -> Any:
+            given, notes = renamed.arguments(operation, given)
+            _warn(notes)
+            return method(self, *args, **given)
+
+        return wrapper
+
+    return decorate
+
+
 class BenchTarget:
     """The target under test on its bench."""
 
@@ -42,16 +59,18 @@ class BenchTarget:
     def describe(self) -> dict[str, Any]:
         return _data(self.lab.describe_target(self.name))
 
-    def call(self, op: str, *, via: str | None = None, timeout: float | None = None, **args: Any) -> Any:
+    @_old_names("device_call")
+    def call(self, op: str, *, via: str | None = None, timeout_s: float | None = None, **args: Any) -> Any:
         """Run a device API operation; its result."""
-        return _data(self.lab.device_call(self.name, op, args or None, via, timeout))["result"]
+        return _data(self.lab.device_call(self.name, op, args or None, via, timeout_s))["result"]
 
+    @_old_names("device_wait")
     def wait_for(
-        self, op: str, timeout: float = 20.0, interval: float = 0.5, *, via: str | None = None, **args: Any
+        self, op: str, timeout_s: float = 20.0, interval_s: float = 0.5, *, via: str | None = None, **args: Any
     ) -> Any:
         """Repeat ``call(op)`` until the device answers it (e.g. after a reset); its result.
         Fails with code ``timeout``."""
-        return _data(self.lab.device_wait(self.name, op, args or None, via, timeout, interval))["result"]
+        return _data(self.lab.device_wait(self.name, op, args or None, via, timeout_s, interval_s))["result"]
 
     def flash(
         self,
@@ -69,10 +88,11 @@ class BenchTarget:
         interface's health request; ``up`` says after how long it did."""
         return _data(self.lab.reset(self.name, kind, wait_s))
 
-    def power(self, action: str, off_time: float = 1.0, wait_s: float | None = None) -> dict[str, Any]:
+    @_old_names("power")
+    def power(self, action: str, off_time_s: float = 1.0, wait_s: float | None = None) -> dict[str, Any]:
         """Switch the power: ``on``, ``off`` or ``cycle``; the outlet's ``state`` and when
         what loses power with the target was ``back``; ``wait_s`` as for ``reset``."""
-        return _data(self.lab.power(self.name, action, off_time, wait_s))
+        return _data(self.lab.power(self.name, action, off_time_s, wait_s))
 
     def update(self, image: str | Path | None = None, version: str | None = None) -> dict[str, Any]:
         """Update through the device's own update path; ``old_version``, ``new_version``, ..."""
@@ -102,7 +122,8 @@ class BenchTarget:
         """Any other operation on the target, by its core name (``console_expect``,
         ``signal_capture``, ...), as ``journal_export`` writes them; its data."""
         op, notes = renamed.operation(op)
-        _warn(notes)
+        args, old_names = renamed.arguments(op, args)
+        _warn(notes + old_names)
         fn = getattr(self.lab, op, None)
         if not getattr(fn, "journaled", False):
             raise ValueError(f"'{op}' is not an operation on a target")
@@ -144,10 +165,11 @@ class BenchDebugger:
         the session's ``breakpoints`` after it."""
         return _data(self.lab.debug_breakpoint(self.name, at, action, self.core))
 
-    def wait(self, timeout: float = 10.0) -> dict[str, Any]:
+    @_old_names("debug_wait")
+    def wait(self, timeout_s: float = 10.0) -> dict[str, Any]:
         """The status once the core halts (at a breakpoint); ``OperationFailed`` with code
-        ``timeout`` if it still runs after ``timeout`` seconds."""
-        return _data(self.lab.debug_wait(self.name, timeout, self.core))
+        ``timeout`` if it still runs after ``timeout_s`` seconds."""
+        return _data(self.lab.debug_wait(self.name, timeout_s, self.core))
 
     def registers(self) -> dict[str, int]:
         registers = _data(self.lab.debug_registers(self.name, self.core))["registers"]

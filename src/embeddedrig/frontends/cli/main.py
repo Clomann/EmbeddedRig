@@ -459,7 +459,7 @@ def _debug_steps(steps: list[str]) -> list[tuple[str, dict[str, object]]]:
         elif step == "wait" and words:
             seconds = words.pop(0)
             try:
-                out.append(("debug_wait", {"timeout": float(seconds)}))
+                out.append(("debug_wait", {"timeout_s": float(seconds)}))
             except ValueError:
                 raise SystemExit(f"error: wait SECONDS: {seconds!r} is not a number") from None
         elif step == "call" and words:

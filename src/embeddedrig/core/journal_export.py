@@ -88,7 +88,8 @@ def to_pytest(
         last = entry.get("time")
         if entry.get("holder") not in holders:
             holders.append(entry.get("holder"))
-        args = _explicit_args(op, entry.get("args") or {}, signature_of(op))
+        recorded, _ = renamed.arguments(op, entry.get("args") or {})
+        args = _explicit_args(op, recorded, signature_of(op))
         steps.append(_step(entry, op, args, target, sessions))
     return _module(target, steps, holders, first, last), len(steps), skipped
 

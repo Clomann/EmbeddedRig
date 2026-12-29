@@ -66,10 +66,10 @@ def register(server: MCPServer, lab: Lab) -> None:
         return lab.debug_breakpoint(target, at, action, core).to_dict()
 
     @server.tool(annotations=_READ)
-    def debug_wait(target: str, timeout: float = 10.0, core: str | None = None) -> dict[str, Any]:
-        """Wait until the core halts (at a breakpoint), at most ``timeout`` seconds; its status,
+    def debug_wait(target: str, timeout_s: float = 10.0, core: str | None = None) -> dict[str, Any]:
+        """Wait until the core halts (at a breakpoint), at most ``timeout_s`` seconds; its status,
         as debug_status. Fails with code timeout while it still runs."""
-        return lab.debug_wait(target, timeout, core).to_dict()
+        return lab.debug_wait(target, timeout_s, core).to_dict()
 
     @server.tool(annotations=_READ)
     def debug_registers(target: str, core: str | None = None) -> dict[str, Any]:

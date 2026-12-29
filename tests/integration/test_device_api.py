@@ -78,17 +78,17 @@ def test_wait_until_the_device_answers(mcp, sim):
     One that stays down fails with timeout; a bad call fails at once."""
     mcp("reset", target="dummy-device", kind="halt")
     threading.Timer(0.6, sim.device.reset, args=("hard",)).start()  # someone resets it later
-    back = mcp("device_wait", target="dummy-device", op="get_version", via="rest", timeout=5, interval=0.2)
+    back = mcp("device_wait", target="dummy-device", op="get_version", via="rest", timeout_s=5, interval_s=0.2)
     assert back["ok"], back
     assert back["data"]["result"] == {"fw": "0.9.0", "hw": 1} and back["data"]["attempts"] > 1
 
     mcp("reset", target="dummy-device", kind="halt")
     started = time.monotonic()
-    down = mcp("device_wait", target="dummy-device", op="get_version", via="rest", timeout=0.6, interval=0.2)
+    down = mcp("device_wait", target="dummy-device", op="get_version", via="rest", timeout_s=0.6, interval_s=0.2)
     assert down["error"]["code"] == "timeout", down
     assert down["error"]["details"]["last_error"] == "resource_unavailable"
     assert time.monotonic() - started < 2
-    bad = mcp("device_wait", target="dummy-device", op="set_mode", args={"mode": "turbo"}, timeout=5)
+    bad = mcp("device_wait", target="dummy-device", op="set_mode", args={"mode": "turbo"}, timeout_s=5)
     assert bad["error"]["code"] == "invalid_argument"
     assert time.monotonic() - started < 3  # not retried
 
@@ -166,11 +166,11 @@ def test_events_and_raw_serial_access(mcp):
     assert mcp("device_events", target="dummy-device")["data"]["events"] == []  # quiet in idle mode
 
     # raw access: try a command the profile does not declare
-    mcp("iface_receive", target="dummy-device", iface="test_api", timeout=0)
+    mcp("iface_receive", target="dummy-device", iface="test_api", timeout_s=0)
     sent = mcp("iface_send", target="dummy-device", iface="test_api", data="6d6f6465207475726266f0d0a", hex=True)
     assert sent["error"]["code"] == "invalid_argument"  # odd-length hex
     mcp("iface_send", target="dummy-device", iface="test_api", data="mode turbo\r\n")
-    got = mcp("iface_receive", target="dummy-device", iface="test_api", timeout=1)["data"]["text"]
+    got = mcp("iface_receive", target="dummy-device", iface="test_api", timeout_s=1)["data"]["text"]
     assert got.startswith("ERR 2 invalid mode 'turbo'\r\n")
     assert mcp("iface_send", target="dummy-device", iface="rest", data="x")["error"]["code"] == "not_supported"
 
@@ -194,7 +194,7 @@ def test_console_and_commands_on_one_port(driver, env, state_dir, tmp_path):
         for _ in range(20):  # the command goes out while the reply to the console's is on its way
             assert lab.console_send("dummy-device", "version").ok
             mode("sleep")
-        assert lab.console_expect("dummy-device", r"fw=0\.9\.0 hw=1\r\n> OK\r\n> ", timeout=2).ok
+        assert lab.console_expect("dummy-device", r"fw=0\.9\.0 hw=1\r\n> OK\r\n> ", timeout_s=2).ok
 
         cables[0].unplug()
         time.sleep(0.2)  # the console notices
@@ -203,7 +203,7 @@ def test_console_and_commands_on_one_port(driver, env, state_dir, tmp_path):
         replug.start()
         mode("idle")  # waits for the port
         assert lab.console_send("dummy-device", "status").ok
-        assert lab.console_expect("dummy-device", "mode=idle", timeout=2).ok
+        assert lab.console_expect("dummy-device", "mode=idle", timeout_s=2).ok
     finally:
         lab.close()
         for cable in cables:

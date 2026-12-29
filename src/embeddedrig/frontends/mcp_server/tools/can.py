@@ -36,9 +36,9 @@ def register(server: MCPServer, lab: Lab) -> None:
 
     @server.tool(annotations=_READS)
     async def can_expect(
-        target: str, frame: str, ctx: Context, timeout: float = 5.0, since: int | None = None
+        target: str, frame: str, ctx: Context, timeout_s: float = 5.0, since: int | None = None
     ) -> dict[str, Any]:
         """Wait for a CAN frame: ``7E8`` (any data), ``7E8#0162??`` (``?``: any hex digit) or
         ``7E8#0162*`` (any further data). By default only frames after the last send, reset, flash
         or match count. On timeout the error carries the last frames."""
-        return await with_progress(ctx, lab.can_expect, target, frame, timeout, since)
+        return await with_progress(ctx, lab.can_expect, target, frame, timeout_s, since)

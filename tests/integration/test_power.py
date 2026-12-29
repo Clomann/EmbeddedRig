@@ -107,7 +107,7 @@ def test_power_off_on_and_cycle(lab, profiles, env, state_dir, outlets):
     on = lab.power(TARGET, "on")
     assert on.ok and on.data["state"] == "on" and outlets["dut"].read_text().strip() == "on"
 
-    cycled = lab.power(TARGET, "cycle", off_time=0.3)
+    cycled = lab.power(TARGET, "cycle", off_time_s=0.3)
     assert cycled.ok and cycled.data["state"] == "on"
     assert cycled.data["off_time_s"] == 0.3 and cycled.data["duration_s"] >= 0.3
     assert _log(outlets) == ["dut-off", "dut-on", "dut-off", "dut-on"]
@@ -152,7 +152,7 @@ def test_power_off_on_and_cycle(lab, profiles, env, state_dir, outlets):
         ("no-power", "on", False, "not_supported"),
         (TARGET, "toggle", False, "invalid_argument"),
     ]
-    assert entries[2]["args"]["off_time"] == 0.3
+    assert entries[2]["args"]["off_time_s"] == 0.3
 
 
 def test_what_loses_power_with_the_target_comes_back(lab, outlets):
@@ -176,7 +176,7 @@ def test_what_loses_power_with_the_target_comes_back(lab, outlets):
     assert lab.console_send(TARGET, "version").ok
     assert lab.console_expect(TARGET, r"fw=\S+").ok
 
-    cycled = lab.power(TARGET, "cycle", off_time=0.1)
+    cycled = lab.power(TARGET, "cycle", off_time_s=0.1)
     assert cycled.ok and cycled.data["back"]["uart-con"]["after_s"] >= 0.3
     assert lab.console_send(TARGET, "version").ok and lab.console_expect(TARGET, r"fw=\S+").ok
 
@@ -209,7 +209,7 @@ def test_no_power_on_that_can_never_be_confirmed(lab, outlets):
 
 def test_power_through_mcp_the_cli_and_the_fixture(mcp, lab, profiles, env, state_dir, outlets, monkeypatch, capsys):
     start = lab.journal_read(limit=1).data["end"]
-    cycled = mcp("power", target=TARGET, action="cycle", off_time=0.1)
+    cycled = mcp("power", target=TARGET, action="cycle", off_time_s=0.1)
     assert cycled["ok"] and cycled["data"]["state"] == "on" and cycled["data"]["back"]["uart-con"]["status"] == "ok"
 
     target = BenchTarget(lab, TARGET)
@@ -228,7 +228,7 @@ def test_power_through_mcp_the_cli_and_the_fixture(mcp, lab, profiles, env, stat
 
     code = mcp("journal_export", target=TARGET, since=start)["data"]["code"]
     steps = [line.strip() for line in code.splitlines() if line.strip().startswith("target.power")]
-    assert steps == ['target.power("cycle", off_time=0.1)', 'target.power("off")', 'target.power("on")']
+    assert steps == ['target.power("cycle", off_time_s=0.1)', 'target.power("off")', 'target.power("on")']
 
 
 class SmartPlug(BaseHTTPRequestHandler):

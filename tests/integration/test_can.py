@@ -88,19 +88,19 @@ def test_request_and_response(mcp, ecu):
 
     sent = mcp("can_send", target=TARGET, frames=["7DF#020902"])
     assert sent["ok"] and sent["data"]["sent"] == 1, sent
-    first = mcp("can_expect", target=TARGET, frame="7E8#10??4902*", timeout=2)
+    first = mcp("can_expect", target=TARGET, frame="7E8#10??4902*", timeout_s=2)
     assert first["ok"] and first["data"]["frame"] == "7E8#10144902", first
-    second = mcp("can_expect", target=TARGET, frame="7E8", timeout=2)  # the match before is consumed
+    second = mcp("can_expect", target=TARGET, frame="7E8", timeout_s=2)  # the match before is consumed
     assert second["data"]["frame"] == "7E8#21314434"
 
-    missing = mcp("can_expect", target=TARGET, frame="7E8#30*", timeout=0.2, since=0)
+    missing = mcp("can_expect", target=TARGET, frame="7E8#30*", timeout_s=0.2, since=0)
     assert missing["error"]["code"] == "expect_mismatch"
     assert missing["error"]["details"]["tail"] == ["7E8#10144902", "7E8#21314434"]
 
     # unsolicited frames wait for the next read; ``match`` filters, ``counts`` has them all
     ecu.send(0x18FF50E5, b"\x01")
     ecu.send(0x123, b"")
-    mcp("can_expect", target=TARGET, frame="123#", timeout=2)
+    mcp("can_expect", target=TARGET, frame="123#", timeout_s=2)
     assert mcp("can_read", target=TARGET, match=["18FF"])["error"]["code"] == "invalid_argument"
     read = mcp("can_read", target=TARGET, match=["18FF??E5", "123"])
     assert [f["frame"] for f in read["data"]["frames"]] == ["18FF50E5#01", "123#"]
@@ -113,11 +113,11 @@ def test_a_reset_starts_the_search_anew(lab, ecu):
     """Like the console: what came before a reset doesn't count as the answer to it."""
     lab.can_read(TARGET)
     ecu.send(0x700, b"\x00")
-    assert lab.can_expect(TARGET, "700", timeout=2, since=0).ok
+    assert lab.can_expect(TARGET, "700", timeout_s=2, since=0).ok
     assert lab.ensure_state(TARGET, "app").ok and lab.reset(TARGET).ok
-    assert not lab.can_expect(TARGET, "700", timeout=0.2).ok
+    assert not lab.can_expect(TARGET, "700", timeout_s=0.2).ok
     ecu.send(0x700, b"\x05")
-    assert lab.can_expect(TARGET, "700", timeout=2).data["frame"] == "700#05"
+    assert lab.can_expect(TARGET, "700", timeout_s=2).data["frame"] == "700#05"
 
 
 def test_command_line(env, state_dir, profiles, ecu, monkeypatch, capsys):
@@ -171,12 +171,12 @@ def test_a_flood_is_read_without_gaps_and_an_overflow_is_reported(lab, ecu):
     lab.can_read(TARGET)
     for i in range(3000):
         ecu.send(0x300, i.to_bytes(2))
-    lab.can_expect(TARGET, "300#0BB7", timeout=5)
+    lab.can_expect(TARGET, "300#0BB7", timeout_s=5)
     read = lab.can_read(TARGET, max_frames=3000)
     assert [f["frame"] for f in read.data["frames"]] == [f"300#{i:04X}" for i in range(3000)]
     for i in range(6000):  # the profile's buffer holds 5000
         ecu.send(0x301, i.to_bytes(2))
-    lab.can_expect(TARGET, "301#176F", timeout=5)
+    lab.can_expect(TARGET, "301#176F", timeout_s=5)
     read = lab.can_read(TARGET)
     assert read.data["dropped"] == 1000 and "lost" in read.warnings[0]
     assert read.data["counts"] == {"301": 5000}

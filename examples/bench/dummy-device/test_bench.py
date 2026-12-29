@@ -61,4 +61,4 @@ def test_flash_baseline_and_boot(target, baseline_image):
     expected = target.image_info(baseline_image)["version"]
     target.flash(baseline_image)
     target.reset()
-    assert target.wait_for("get_version", timeout=10)["fw"] == expected
+    assert target.wait_for("get_version", timeout_s=10)["fw"] == expected

@@ -314,7 +314,7 @@ def test_run_control_through_mcp_the_fixture_and_the_cli(
     assert listed["summary"] == f"{TARGET}: 1 breakpoint(s): 0x08020e04", listed
     hit = _hit_when_running(debugger, here)
     assert mcp("debug_resume", target=TARGET)["ok"]
-    waited = mcp("debug_wait", target=TARGET, timeout=5)
+    waited = mcp("debug_wait", target=TARGET, timeout_s=5)
     hit.join()
     assert waited["summary"] == f"{TARGET}: halted at 0x08020e04, SIGTRAP (hardware breakpoint)", waited
     assert mcp("debug_step", target=TARGET)["data"]["pc"] == "0x08020e06"
@@ -324,7 +324,7 @@ def test_run_control_through_mcp_the_fixture_and_the_cli(
     assert mcp("debug_resume", target=TARGET)["ok"]
     for refused in (mcp("debug_step", target=TARGET), mcp("debug_breakpoint", target=TARGET, at=hex(here))):
         assert refused["error"]["code"] == "tool_failed" and "halt it first" in refused["summary"], refused
-    timeout = mcp("debug_wait", target=TARGET, timeout=0.3)
+    timeout = mcp("debug_wait", target=TARGET, timeout_s=0.3)
     assert timeout["error"]["code"] == "timeout", timeout
     assert timeout["summary"] == f"{TARGET}: the core still runs after 0.3 s"
     assert mcp("debug_halt", target=TARGET)["ok"] and mcp("debug_detach", target=TARGET)["ok"]
@@ -372,7 +372,7 @@ def test_run_control_through_mcp_the_fixture_and_the_cli(
         'debug.breakpoint("0x8020e04")',
         'debug.breakpoint(action="list")',
         "debug.resume()",
-        "debug.wait(timeout=5.0)",
+        "debug.wait(timeout_s=5.0)",
         "debug.step()",
         'debug.breakpoint(action="clear")',
         "debug.resume()",

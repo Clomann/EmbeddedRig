@@ -29,9 +29,9 @@ def register(server: MCPServer, lab: Lab) -> None:
 
     @server.tool(annotations=_READS)
     async def console_expect(
-        target: str, pattern: str, ctx: Context, timeout: float = 5.0, since: int | None = None
+        target: str, pattern: str, ctx: Context, timeout_s: float = 5.0, since: int | None = None
     ) -> dict[str, Any]:
         """Wait until a regex appears in the console output; named groups are returned. By
         default only output after the last reset, flash, send or match is searched. On timeout
         the error carries the output tail."""
-        return await with_progress(ctx, lab.console_expect, target, pattern, timeout, since)
+        return await with_progress(ctx, lab.console_expect, target, pattern, timeout_s, since)

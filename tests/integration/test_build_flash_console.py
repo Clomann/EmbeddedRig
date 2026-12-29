@@ -13,7 +13,7 @@ def boot(mcp, variant=None) -> dict:
     flashed = mcp("flash", target="dummy-device")
     assert flashed["ok"] and flashed["data"]["verified"], flashed
     assert mcp("reset", target="dummy-device")["ok"]
-    ready = mcp("console_expect", target="dummy-device", pattern=r"ready \(fw (?P<fw>\S+)\)", timeout=3)
+    ready = mcp("console_expect", target="dummy-device", pattern=r"ready \(fw (?P<fw>\S+)\)", timeout_s=3)
     assert ready["ok"], ready
     return ready
 
@@ -49,6 +49,6 @@ def test_failures_are_structured(mcp, tmp_path):
     corrupt.write_bytes(b"not firmware")
     assert mcp("flash", target="dummy-device", image=str(corrupt))["ok"]
     mcp("reset", target="dummy-device")
-    out = mcp("console_expect", target="dummy-device", pattern="ready", timeout=1)
+    out = mcp("console_expect", target="dummy-device", pattern="ready", timeout_s=1)
     assert out["error"]["code"] == "expect_mismatch"
     assert "no valid image: bad magic" in out["error"]["details"]["tail"]

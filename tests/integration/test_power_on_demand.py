@@ -232,11 +232,11 @@ def test_a_board_is_on_only_while_it_is_used(env, state_dir, tmp_path, board):
 
         first = lab.device_call(TARGET, "get_version", via="rest")
         assert first.ok and first.warnings[0].startswith("dut-net: switched on at board and net, present after"), first
-        assert lab.console_send(TARGET, "version").ok and lab.console_expect(TARGET, r"fw=\S+", timeout=2).ok
+        assert lab.console_send(TARGET, "version").ok and lab.console_expect(TARGET, r"fw=\S+", timeout_s=2).ok
         assert _log(board) == ["board-on", "net-on"]  # the console's outlet was on already
 
         _wait_for_log(board, ["board-off", "net-off"])
-        assert lab.console_send(TARGET, "version").ok and lab.console_expect(TARGET, r"fw=\S+", timeout=2).ok
+        assert lab.console_send(TARGET, "version").ok and lab.console_expect(TARGET, r"fw=\S+", timeout_s=2).ok
         assert _log(board)[4:] == ["board-on"]  # only what the console needs
 
         # switched off on purpose: no operation switches it on again

@@ -8,6 +8,16 @@ from typing import Any
 
 BACKENDS = {"serial_console": "serial-console"}
 OPERATIONS = {"device_interfaces": "iface_list"}  # MCP tools and the core's operations
+_TIMEOUT = {"timeout": "timeout_s"}
+ARGUMENTS = {
+    "console_expect": _TIMEOUT,
+    "can_expect": _TIMEOUT,
+    "device_call": _TIMEOUT,
+    "device_wait": _TIMEOUT | {"interval": "interval_s"},
+    "iface_receive": _TIMEOUT,
+    "debug_wait": _TIMEOUT,
+    "power": {"off_time": "off_time_s"},
+}
 
 
 def note(old: str, new: str) -> str:
@@ -18,6 +28,12 @@ def operation(name: str) -> tuple[str, list[str]]:
     """The operation's name now, and what to tell a caller who used the old one."""
     new = OPERATIONS.get(name, name)
     return new, [note(name, new)] if new != name else []
+
+
+def arguments(operation: str, given: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """The arguments of a call of the operation (its name now) with their names now, and the notes."""
+    names = {old: new for old, new in ARGUMENTS.get(operation, {}).items() if old in given and new not in given}
+    return {names.get(k, k): v for k, v in given.items()}, [note(old, new) for old, new in names.items()]
 
 
 def update_target(data: dict[str, Any]) -> list[str]:

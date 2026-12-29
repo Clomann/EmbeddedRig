@@ -59,4 +59,4 @@ def test_a_killed_holder_leaves_the_target_free(mcp, lab, env, state_dir):
     assert mcp("target_describe", target="dummy-device")["data"]["lease"] is None
     assert mcp("target_acquire", target="dummy-device")["ok"]
     assert mcp("reset", target="dummy-device")["ok"]
-    assert mcp("console_expect", target="dummy-device", pattern="dummy-device ready", timeout=3)["ok"]
+    assert mcp("console_expect", target="dummy-device", pattern="dummy-device ready", timeout_s=3)["ok"]

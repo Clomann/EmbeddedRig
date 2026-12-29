@@ -24,7 +24,7 @@ from embeddedrig.bench.capabilities.can import FrameFilter, parse_frame
 from embeddedrig.bench.capabilities.console import StreamConsole
 from embeddedrig.bench.capabilities.debug import GdbServer
 from embeddedrig.bench.capabilities.logic import Capture, Trigger
-from embeddedrig.core import debug
+from embeddedrig.core import debug, renamed
 from embeddedrig.core.config.loader import load_profiles
 from embeddedrig.core.config.models import CapabilitySpec, GdbSpec, InterfaceSpec
 from embeddedrig.core.cortex_m_fault import decode as decode_fault
@@ -128,6 +128,7 @@ def _target_op(fn: Callable[..., Result]) -> Callable[..., Result]:
         self._local.depth = depth + 1
         if depth == 0:
             self._local.notes = []  # what an operation did on its own, e.g. switch an analyzer on
+        kwargs, old_names = renamed.arguments(fn.__name__, kwargs)
         try:
             with self._activity(name):
                 try:
@@ -136,8 +137,8 @@ def _target_op(fn: Callable[..., Result]) -> Callable[..., Result]:
                     result = Result.failure(err)
         finally:
             self._local.depth = depth
-        if depth == 0 and self._local.notes:
-            result.warnings = self._local.notes + result.warnings
+        if depth == 0 and (self._local.notes or old_names):
+            result.warnings = old_names + self._local.notes + result.warnings
         if depth == 0:
             bound = signature.bind(self, name, *args, **kwargs)
             bound.apply_defaults()
@@ -513,13 +514,13 @@ class Lab:
         self,
         name: str,
         action: str,
-        off_time: float = 1.0,
+        off_time_s: float = 1.0,
         wait_s: float | None = None,
         *,
         progress: Progress | None = None,
     ) -> Result:
         """Switch the target's power through its outlet (the ``power`` capability): ``on``,
-        ``off``, or ``cycle`` (off, ``off_time`` seconds, on). Sessions on the bench resources
+        ``off``, or ``cycle`` (off, ``off_time_s`` seconds, on). Sessions on the bench resources
         that lose power with the target (``powers``, e.g. a probe and a USB-UART on the same
         cable) are closed before the power goes; once it is back, this waits until they are
         present again (``powers_timeout``) and reports when each was. One that never can be, as it
@@ -528,8 +529,8 @@ class Lab:
         as for ``reset``. Not gated: cutting the power is a normal step on a bench."""
         if action not in _POWER_ACTIONS:
             raise InvalidArgument(f"unknown power action '{action}'", available=list(_POWER_ACTIONS))
-        if not 0 <= off_time <= _MAX_OFF_S:
-            raise InvalidArgument(f"off_time must be between 0 and {_MAX_OFF_S:g} s")
+        if not 0 <= off_time_s <= _MAX_OFF_S:
+            raise InvalidArgument(f"off_time_s must be between 0 and {_MAX_OFF_S:g} s")
         if action == "off" and wait_s is not None:
             raise InvalidArgument("a target without power answers nothing: leave out wait_s")
         rt = self._runtime(name)
@@ -559,7 +560,7 @@ class Lab:
         back: dict[str, Any] = {}
         with heartbeat(progress, f"{name}: power {action}", interval=self.progress_interval):
             if action == "cycle":
-                switch.cycle(off_time)
+                switch.cycle(off_time_s)
             else:
                 switch.set(action == "on")
             switched = time.monotonic()
@@ -582,7 +583,7 @@ class Lab:
         data = {
             "action": action,
             "state": None if state is None else shown,
-            "off_time_s": off_time if action == "cycle" else None,
+            "off_time_s": off_time_s if action == "cycle" else None,
             "duration_s": round(took, 3),
             "powers": sorted(powered),
             "back": back,
@@ -833,7 +834,7 @@ class Lab:
         self,
         name: str,
         pattern: str,
-        timeout: float = 5.0,
+        timeout_s: float = 5.0,
         since: int | None = None,
         *,
         progress: Progress | None = None,
@@ -844,7 +845,7 @@ class Lab:
         console = self._capability(rt, "console")
         start = since if since is not None else max(rt.console_mark, rt.expect_end)
         with heartbeat(progress, f"{name}: waiting for {pattern!r}", interval=self.progress_interval):
-            m = console.expect(pattern, timeout, since=start)
+            m = console.expect(pattern, timeout_s, since=start)
         rt.expect_end = m.end
         return Result.success(
             f"{name}: matched {m.text.strip()[:80]!r}", {"match": m.text, "groups": m.groups, "end": m.end}
@@ -958,7 +959,7 @@ class Lab:
         self,
         name: str,
         frame: str,
-        timeout: float = 5.0,
+        timeout_s: float = 5.0,
         since: int | None = None,
         *,
         progress: Progress | None = None,
@@ -969,7 +970,7 @@ class Lab:
         rt = self._runtime(name)
         bus = self._capability(rt, "can")
         with heartbeat(progress, f"{name}: waiting for CAN frame {frame}", interval=self.progress_interval):
-            found, end = bus.expect(wanted, timeout, max(rt.can_mark, rt.can_expect_end) if since is None else since)
+            found, end = bus.expect(wanted, timeout_s, max(rt.can_mark, rt.can_expect_end) if since is None else since)
         rt.can_expect_end = end
         return Result.success(f"{name}: received {found}", {"frame": str(found), "t": round(found.t, 6), "end": end})
 
@@ -1325,11 +1326,11 @@ class Lab:
         op: str,
         args: dict[str, Any] | None = None,
         via: str | None = None,
-        timeout: float | None = None,
+        timeout_s: float | None = None,
     ) -> Result:
         """Run a command or read from the device API on one interface (default: the target's
         default interface). Arguments and the result are checked against the schemas."""
-        iface, result = self._call_operation(self._runtime(name), op, args, via, timeout)
+        iface, result = self._call_operation(self._runtime(name), op, args, via, timeout_s)
         preview = json.dumps(result, default=str)
         preview = preview if len(preview) <= 120 else preview[:117] + "..."
         return Result.success(f"{name}: {op} via {iface}: {preview}", {"op": op, "via": iface, "result": result})
@@ -1347,16 +1348,16 @@ class Lab:
         op: str,
         args: dict[str, Any] | None = None,
         via: str | None = None,
-        timeout: float = 20.0,
-        interval: float = 0.5,
+        timeout_s: float = 20.0,
+        interval_s: float = 0.5,
     ) -> Result:
-        """Repeat a device API read or command every ``interval`` seconds until the device
-        answers it, for at most ``timeout`` seconds: after a boot, say, when the console reports
+        """Repeat a device API read or command every ``interval_s`` seconds until the device
+        answers it, for at most ``timeout_s`` seconds: after a boot, say, when the console reports
         ready before the network is up. Retried are a device that isn't reachable, doesn't
         answer in time or reports an error; a bad operation or argument fails at once. The last
-        request can run over ``timeout`` by the interface's own timeout. Fails with ``timeout``."""
-        if timeout <= 0 or interval <= 0:
-            raise InvalidArgument("timeout and interval must be more than 0")
+        request can run over ``timeout_s`` by the interface's own timeout. Fails with ``timeout``."""
+        if timeout_s <= 0 or interval_s <= 0:
+            raise InvalidArgument("timeout_s and interval_s must be more than 0")
         rt = self._runtime(name)
         started = time.monotonic()
         attempts = 0
@@ -1366,12 +1367,12 @@ class Lab:
                 iface, result = self._call_operation(rt, op, args, via)
                 break
             except (ResourceUnavailable, OperationTimeout, DeviceError) as err:
-                if time.monotonic() - started + interval > timeout:
+                if time.monotonic() - started + interval_s > timeout_s:
                     raise OperationTimeout(
-                        f"{name}: {op} not answered within {timeout:g} s ({attempts} attempts): {err}",
+                        f"{name}: {op} not answered within {timeout_s:g} s ({attempts} attempts): {err}",
                         op=op, attempts=attempts, last_error=err.code,
                     ) from None
-                time.sleep(interval)
+                time.sleep(interval_s)
         waited = round(time.monotonic() - started, 3)
         return Result.success(
             f"{name}: {op} via {iface} answered after {waited:g} s ({attempts} attempt{'s' * (attempts > 1)})",
@@ -1542,12 +1543,12 @@ class Lab:
         return Result.success(f"{name}: sent {len(payload)} byte(s) on {iface}", {"bytes": len(payload)})
 
     @_target_op
-    def iface_receive(self, name: str, iface: str, timeout: float = 1.0, since: int | None = None) -> Result:
+    def iface_receive(self, name: str, iface: str, timeout_s: float = 1.0, since: int | None = None) -> Result:
         """Raw text received on a stream interface after cursor ``since`` (default: since the
-        previous receive); waits up to ``timeout`` for something to arrive."""
+        previous receive); waits up to ``timeout_s`` for something to arrive."""
         rt = self._runtime(name)
         protocol = self._stream_protocol(rt, iface)
-        text, start, end = protocol.raw_read(rt.raw_end.get(iface) if since is None else since, timeout)
+        text, start, end = protocol.raw_read(rt.raw_end.get(iface) if since is None else since, timeout_s)
         rt.raw_end[iface] = end
         return Result.success(f"{name}: {len(text)} character(s) on {iface}", {"text": text, "start": start, "end": end})
 
@@ -1799,15 +1800,15 @@ class Lab:
         return Result.success(f"{name}: {summary}", data, warnings=attached.warnings)
 
     @_target_op
-    def debug_wait(self, name: str, timeout: float = 10.0, core: str | None = None) -> Result:
+    def debug_wait(self, name: str, timeout_s: float = 10.0, core: str | None = None) -> Result:
         """Wait until the core halts (at a breakpoint, in a fault handler that halts it), at most
-        ``timeout`` seconds; its status, as ``debug_status``. Fails with ``timeout`` while it
+        ``timeout_s`` seconds; its status, as ``debug_status``. Fails with ``timeout`` while it
         still runs."""
-        if not 0 < timeout <= debug.MAX_WAIT:
-            raise InvalidArgument(f"timeout must be more than 0 and at most {debug.MAX_WAIT:g} s")
+        if not 0 < timeout_s <= debug.MAX_WAIT:
+            raise InvalidArgument(f"timeout_s must be more than 0 and at most {debug.MAX_WAIT:g} s")
         rt = self._runtime(name)
         attached = debug.session(rt, debug.core_name(rt.target, core))
-        status = debug.wait_halted(attached, timeout, name)
+        status = debug.wait_halted(attached, timeout_s, name)
         rt.state = None
         summary, data = debug.status_data(attached, status)
         return Result.success(f"{name}: {summary}", data, warnings=attached.warnings)

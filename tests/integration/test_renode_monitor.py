@@ -97,7 +97,7 @@ def test_sessions_share_one_monitor_connection(fake, monkeypatch, state_dir):
         # describe (the availability checks), reset, power cycle, describe: one connection
         assert lab.describe_target(TARGET).data["capabilities"]["flash"]["selected"] == "renode"
         assert lab.reset(TARGET, "hard").ok
-        assert lab.power(TARGET, "cycle", off_time=0).ok
+        assert lab.power(TARGET, "cycle", off_time_s=0).ok
         assert lab.describe_target(TARGET).ok
         assert fake.connections == 1 and fake.open == 1
         assert fake.commands.count('mach set "STM32L072"') == 1  # the machine stays selected

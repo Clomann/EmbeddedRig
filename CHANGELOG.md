@@ -27,6 +27,9 @@ profiles and interfaces; this file says so.
   state step `gpio.set` is `pulse`. The old names work until 1.0, with a warning in `target_describe`.
 - **New names of tools:** `device_interfaces` is `iface_list`, next to `iface_send` and `iface_receive`. The old name works
   until 1.0, with a warning.
+- **Times have their unit in the name** in the MCP tools and the pytest plugin: `timeout_s` in `console_expect`,
+  `can_expect`, `iface_receive`, `debug_wait`, `device_wait` and `target.call`, `interval_s` in `device_wait`, `off_time_s`
+  in `power`. The old names work until 1.0, with a warning.
 - **Typos in a profile are reported:** an unknown key in a bench or target profile, in `tests`, `gdb` or `safety`,
   and an unknown step of a state show up as a warning in `target_list` and `target_describe`. Before, they were
   ignored without a word. So are settings that a driver, transport, protocol or updater doesn't know. Plugins take part

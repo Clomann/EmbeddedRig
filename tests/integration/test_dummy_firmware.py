@@ -149,7 +149,7 @@ def firmware_lab(state_dir, firmware_image):
     flashed = lab.flash(FIRMWARE, image=str(firmware_image))
     assert flashed.ok and not flashed.warnings, flashed
     # the console's banner can come before the HTTP server listens: wait until REST answers
-    ready = lab.device_wait(FIRMWARE, "get_status", via="rest", timeout=30)
+    ready = lab.device_wait(FIRMWARE, "get_status", via="rest", timeout_s=30)
     assert ready.ok, ready.summary
     yield lab
     lab.close()
@@ -234,12 +234,12 @@ def scenario(lab: Lab, target: str, url: str) -> dict[str, Any]:
     time.sleep(0.5)
     seen["events_idle"] = lab.device_events(target, "measurement").data["events"]
 
-    lab.iface_receive(target, "test_api", timeout=0)
+    lab.iface_receive(target, "test_api", timeout_s=0)
     assert lab.iface_send(target, "test_api", "mode turbo\r\nfly\r\n\r\n").ok
     raw = ""
     deadline = time.monotonic() + 3
     while raw.count("> ") < 3 and time.monotonic() < deadline:
-        raw += lab.iface_receive(target, "test_api", timeout=0.5).data["text"]
+        raw += lab.iface_receive(target, "test_api", timeout_s=0.5).data["text"]
     seen["raw_errors"] = raw
 
     seen["rest_version"] = _call(lab, target, "get_version", via="rest")
@@ -556,7 +556,7 @@ def test_debug_the_firmware_through_embedded_debugger_mcp(firmware_lab, firmware
     request = threading.Thread(target=lambda: answer.update(reply=_http(firmware_url, "GET", "/api/version")))
     assert lab.debug_resume(FIRMWARE).ok
     request.start()
-    hit = lab.debug_wait(FIRMWARE, timeout=10)
+    hit = lab.debug_wait(FIRMWARE, timeout_s=10)
     assert hit.ok and hit.data["pc"] == at.data["address"], hit
     assert hit.data["pc_location"]["file"].endswith("rest.c"), hit
     stepped = lab.debug_step(FIRMWARE)

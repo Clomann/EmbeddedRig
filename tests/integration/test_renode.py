@@ -160,7 +160,7 @@ def test_power_off_and_on_over_renode(renode_lab, image):
     assert lab.reset(TARGET, "hard").ok
     _shell(lab, "kernel version", VERSION)
     assert _ram(f"sysbus ReadDoubleWord {UNUSED_RAM:#x}") == "0xC0FFEE01"
-    cycled = lab.power(TARGET, "cycle", off_time=0.5)
+    cycled = lab.power(TARGET, "cycle", off_time_s=0.5)
     assert cycled.ok and cycled.data["state"] == "on", cycled.summary
     assert lab.console_expect(TARGET, PROMPT, 10).ok
     _shell(lab, "kernel version", VERSION)

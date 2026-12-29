@@ -3,6 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
+import time
+
+import pytest
+
+from embeddedrig.core.journal_export import to_pytest
+from embeddedrig.core.lab import Lab
+from embeddedrig.frontends.pytest_plugin.fixtures import BenchTarget
 
 
 def test_discovery_tools_are_read_only(mcp):
@@ -61,3 +69,17 @@ def test_an_old_tool_name_still_works_and_says_the_new_one(mcp):
     old = mcp("device_interfaces", target="dummy-device")
     assert old["ok"] and list(old["data"]["interfaces"]) == list(new["data"]["interfaces"])
     assert old["warnings"] == ["'device_interfaces' is called 'iface_list' now; the old name works until 1.0", *new["warnings"]]
+
+
+def test_old_argument_names_still_work_and_are_not_ignored(mcp, lab):
+    note = "'timeout' is called 'timeout_s' now; the old name works until 1.0"
+    started = time.monotonic()
+    old = mcp("console_expect", target="dummy-device", pattern="never", timeout=0.2)
+    assert old["error"]["code"] == "expect_mismatch" and old["warnings"][0] == note
+    assert time.monotonic() - started < 4  # the default is 5 s
+    with pytest.warns(DeprecationWarning, match="'interval' is called 'interval_s' now"):
+        BenchTarget(lab, "dummy-device").wait_for("get_version", timeout=5, interval=0.1)
+    # recorded before the rename: the export has the new names
+    entry = {"op": "power", "ok": True, "args": {"action": "cycle", "off_time": 0.3}}
+    code, steps, _ = to_pytest([entry], "dummy-device", lambda op: inspect.signature(getattr(Lab, op)))
+    assert steps == 1 and 'target.power("cycle", off_time_s=0.3)' in code

@@ -55,12 +55,14 @@ LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 
 
 class _Server(MCPServer):
-    """Takes calls with an old name too. ``list_tools`` has the new ones only."""
+    """Takes calls with old names of tools and arguments too. ``list_tools`` has the new ones only."""
 
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
     ) -> CallToolResult | InputRequiredResult:
         name, notes = renamed.operation(name)
+        arguments, old_names = renamed.arguments(name, arguments)
+        notes += old_names
         result = await super().call_tool(name, arguments, context)
         if notes and isinstance(result, CallToolResult) and isinstance(result.structured_content, dict):
             result.structured_content["warnings"] = [*notes, *result.structured_content.get("warnings", [])]

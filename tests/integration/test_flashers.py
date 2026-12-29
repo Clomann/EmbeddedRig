@@ -123,7 +123,7 @@ def test_flash_boot_and_update(mcp, profiles, fake_tools):
     flashed = mcp("flash", target="dummy-device")
     assert flashed["ok"] and flashed["data"]["running"] is True and flashed["data"]["verified"], flashed
     # it runs the new firmware without a reset by hand; OpenOCD's 'program' leaves it halted
-    assert mcp("console_expect", target="dummy-device", pattern=r"ready \(fw 2\.0\.0\)", timeout=3)["ok"]
+    assert mcp("console_expect", target="dummy-device", pattern=r"ready \(fw 2\.0\.0\)", timeout_s=3)["ok"]
 
     calls = tool_calls(fake_tools)
     if flasher["driver"] == "dummy" or flasher["resource"] == "ocd":
@@ -225,7 +225,7 @@ def test_a_failed_flash_lets_the_target_run(mcp, profiles, sim, tmp_path, monkey
     assert failed["summary"].startswith("openocd flash failed: no flash bank"), failed
     assert failed["summary"].endswith("(the target was reset and runs)")
     assert failed["error"]["details"]["running"] is True
-    assert mcp("device_wait", target="dummy-device", op="get_version", via="rest", timeout=5)["ok"]
+    assert mcp("device_wait", target="dummy-device", op="get_version", via="rest", timeout_s=5)["ok"]
 
     reset = sim.device.reset
 
@@ -335,7 +335,7 @@ os.execvp("probe-rs", ["probe-rs", *sys.argv[2:]])
 
     def port_works() -> bool:
         lab.console_send("dummy-device", "version")
-        return (lab.console_expect("dummy-device", r"fw=\S+", timeout=3).ok
+        return (lab.console_expect("dummy-device", r"fw=\S+", timeout_s=3).ok
                 and lab.device_call("dummy-device", "get_version", via="test_api").ok)
 
     try:
@@ -352,7 +352,7 @@ os.execvp("probe-rs", ["probe-rs", *sys.argv[2:]])
         corrupt = tmp_path / "corrupt.hex"
         corrupt.write_text(":00000001FF\n")
         assert lab.flash("dummy-device", str(corrupt)).error["code"] == "tool_failed"
-        assert lab.device_wait("dummy-device", "get_version", via="rest", timeout=5).ok  # it was reset
+        assert lab.device_wait("dummy-device", "get_version", via="rest", timeout_s=5).ok  # it was reset
         assert port_works()
     finally:
         lab.close()
