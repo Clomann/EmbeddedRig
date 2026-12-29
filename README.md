@@ -24,8 +24,8 @@ without an agent.
 
 ![Use case diagram: a developer or an AI agent turns a session into a test; they and CI run bench suites, which can compare two firmware builds, and test software updates, also with a corrupt image or a power cut](doc/images/use-cases-test.png)
 
-Not all of this has been tried on real hardware yet: signals, CAN traffic and a power cut during an
-update have only run in simulation. [Status](#status) has the details.
+Not all of this has been tried on real hardware yet: signals and CAN traffic have only run in
+simulation. [Status](#status) has the details.
 
 The diagrams' sources are [use-cases-develop.drawio](doc/images/use-cases-develop.drawio) and
 [use-cases-test.drawio](doc/images/use-cases-test.drawio), exported like the
@@ -36,12 +36,24 @@ The diagrams' sources are [use-cases-develop.drawio](doc/images/use-cases-develo
 Early (0.2.0, see the [changelog](CHANGELOG.md)), and in use on one lab bench.
 
 - **Tried on a real board** (dual-core STM32H745 over ST-LINK and OpenOCD): flashing each core,
-  reset, power cuts through a USB hub, REST, the firmware's own update over HTTP, and debugging. An
+  reset, power cuts through a USB hub, also during an update, REST, the firmware's own update over HTTP,
+  and debugging. An
   ESP8266 over its serial port: build and flash with tools in a container of their own, console. An
-  ESP32-S3 on its own USB port: flash, reset, console, and with Zephyr and MCUboot updates through MCUmgr.
+  ESP32-S3 on its own USB port: flash, reset, console, text commands on the console's port, and with Zephyr
+  and MCUboot updates through MCUmgr.
   The RTT console on the STM32H745, with Zephyr's shell.
-- **Tested in simulation only:** probe-rs, the serial test API, CAN, smart plugs, a power cut
-  during an update, and the logic analyzer (against Saleae's simulated devices).
+- **Experimental:** tested in simulation only, so it may not work on your hardware, and how it is configured
+  may still change (see [What stays the same](#what-stays-the-same)). Reports are welcome.
+
+  | Feature | Tested against |
+  |---|---|
+  | Flashing and RTT with probe-rs | a fake probe-rs |
+  | CAN (`python-can`) | python-can's virtual bus |
+  | Decoding and measuring what the logic analyzer captured | the dummy device and Saleae's simulated devices; a real Saleae captured, but not yet from wired signals |
+  | GPIO lines (`gpio_set`, `gpio_get`) | the dummy device |
+  | Bench supplies over SCPI, `power_measure` | a simulated supply |
+  | Smart plugs and network power strips through labgrid | a simulated plug |
+  | Operations imported from an OpenAPI description | the dummy device's description |
 - **Not there yet:** oscilloscopes. See the milestones in [PLAN.md](PLAN.md).
 
 The profiles in this repo describe a simulated dummy device and firmware running in Renode, so
@@ -299,7 +311,7 @@ dut-power: { type: power_switch, backend: scpi, host: 192.0.2.8, voltage: 3.3, c
 Voltage and current limit are set from here before each switching on, never by an operation. `power_measure`, or
 `embeddedrig power TARGET measure --duration 10`, reads voltage, current and power as mean, min and max. For a supply
 with several outputs or other commands see the
-[backend's description](src/embeddedrig/bench/backends/scpi/__init__.py). It hasn't been tried with a real supply yet
+[backend's description](src/embeddedrig/bench/backends/scpi/__init__.py). Experimental: no real supply has been tried
 ([decision 0018](doc/design_decisions/0018-bench-supply-as-outlet.md)).
 
 A Renode target switches its simulated machine with
@@ -503,7 +515,7 @@ states: { bootloader: [ { gpio.set: { signal: BOOT0, level: high } }, reset.hard
 
 `gpio_set` drives a signal `high` or `low` until it is released or the lease ends, or with `pulse_s` only for that
 long; `gpio_get` reads it. On the command line the lease ends with the command, so press a button with
-`embeddedrig gpio TARGET BUTTON low --pulse 0.1`. It hasn't been tried with a real adapter yet
+`embeddedrig gpio TARGET BUTTON low --pulse 0.1`. Experimental: no real adapter has been tried
 ([decision 0017](doc/design_decisions/0017-gpio-lines.md)).
 
 A CAN bus is a bench resource with `backend: python-can` (`pip install 'embeddedrig[can]'`). `interface`,
@@ -519,7 +531,7 @@ can: { resource: can0 }
 Frames are written as for `cansend`: `123#DEADBEEF`, `18DB33F1#0201` (29-bit identifier), `123#R` (remote),
 `123##1AABB` (CAN FD with bit rate switch). The bus listens from the first operation to the end of the
 lease, so `can_read` and `can_expect` see every frame
-([decision 0011](doc/design_decisions/0011-can-bus.md)). It hasn't been tried with a real adapter yet.
+([decision 0011](doc/design_decisions/0011-can-bus.md)). Experimental: no real adapter has been tried.
 
 ```sh
 embeddedrig can TARGET send 7DF#020902 --expect '7E8#10??4902*'       # ?: any digit, *: any further data
@@ -538,7 +550,10 @@ From 1.0 on, these don't change within a major version ([decision 0016](doc/desi
   that describe an implementation (`PROVIDES`, `SETTINGS`, ...), the names of the entry points, and `core.results`,
   `core.errors` and `core.host`. Everything else inside the package can change.
 
-Before 1.0 a minor version may change them; the [changelog](CHANGELOG.md) says so. Names that changed so far still
+This doesn't cover what is marked experimental under [Status](#status): there a minor version may change profile
+keys, arguments and plugin interfaces. The changelog says so, and when a feature is no longer experimental.
+
+Before 1.0 a minor version may change all of them; the [changelog](CHANGELOG.md) says so. Names that changed so far still
 work until 1.0, with a warning.
 
 In a profile, times are in seconds and have no unit in their name (`timeout: 5`); arguments of tools and fixtures
