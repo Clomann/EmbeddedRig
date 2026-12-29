@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import sys
 from collections.abc import Sequence
@@ -15,7 +16,9 @@ from mcp_types import CallToolResult, InputRequiredResult, TextContent
 from embeddedrig import __version__
 from embeddedrig.core import renamed
 from embeddedrig.core.config.loader import default_profile_folders
+from embeddedrig.core.errors import InvalidArgument
 from embeddedrig.core.lab import Lab
+from embeddedrig.core.results import Result
 from embeddedrig.frontends.mcp_server import resources
 from embeddedrig.frontends.mcp_server.tools import (
     build_flash,
@@ -56,7 +59,9 @@ LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 
 
 class _Server(MCPServer):
-    """Takes calls with old names of tools and arguments too. ``list_tools`` has the new ones only."""
+    """Takes calls with old names of tools and arguments too; ``list_tools`` has the new ones only.
+    An argument that a tool doesn't have is an error: the SDK would leave it out without a word, and
+    ``flash`` with a misspelt ``slot`` would flash another core."""
 
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
@@ -64,11 +69,25 @@ class _Server(MCPServer):
         name, notes = renamed.operation(name)
         arguments, old_names = renamed.arguments(name, arguments)
         notes += old_names
+        if problem := await self._unknown_argument(name, arguments):
+            failed = Result.failure(InvalidArgument(problem)).to_dict()
+            return CallToolResult(content=[TextContent(type="text", text=json.dumps(failed, indent=2))],
+                                  structured_content=failed)
         result = await super().call_tool(name, arguments, context)
         if notes and isinstance(result, CallToolResult) and isinstance(result.structured_content, dict):
             result.structured_content["warnings"] = [*notes, *result.structured_content.get("warnings", [])]
             result.content = [TextContent(type="text", text=json.dumps(result.structured_content, indent=2))]
         return result
+
+    async def _unknown_argument(self, name: str, arguments: dict[str, Any]) -> str | None:
+        tool = next((t for t in await self.list_tools() if t.name == name), None)
+        known = tool.input_schema.get("properties", {}) if tool else arguments  # an unknown tool: the SDK says so
+        for key in arguments:
+            if key not in known:
+                close = difflib.get_close_matches(key, known, 1)
+                hint = f", did you mean '{close[0]}'?" if close else f" (it has: {', '.join(known) or 'none'})"
+                return f"{name} has no argument '{key}'{hint}"
+        return None
 
 
 def create_server(lab: Lab) -> MCPServer:

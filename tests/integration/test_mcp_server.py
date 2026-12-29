@@ -63,6 +63,13 @@ def test_bench_status_sees_the_simulator(mcp, sim):
     assert flash["selected"] is None and "not reachable" in flash["rejected"][0]["reason"]
 
 
+def test_a_misspelt_argument_is_not_ignored(mcp, sim):
+    wrong = mcp("flash", target="dummy-device", slott="cm4")
+    assert wrong["error"]["code"] == "invalid_argument", wrong
+    assert wrong["summary"] == "flash has no argument 'slott', did you mean 'slot'?"
+    assert mcp("target_list", board="x")["summary"] == "target_list has no argument 'board' (it has: none)"
+
+
 def test_an_old_tool_name_still_works_and_says_the_new_one(mcp):
     assert "device_interfaces" not in {t.name for t in asyncio.run(mcp.server.list_tools())}
     new = mcp("iface_list", target="dummy-device")

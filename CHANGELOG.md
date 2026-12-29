@@ -36,6 +36,8 @@ profiles and interfaces; this file says so.
   and an unknown step of a state show up as a warning in `target_list` and `target_describe`. Before, they were
   ignored without a word. So are settings that a driver, transport, protocol or updater doesn't know. Plugins take part
   by declaring theirs as `SETTINGS` and `RESOURCE_SETTINGS`; `openocd`, `probe-rs`, `cli-tool` and `python-can` take any.
+- **Fixed: a misspelt argument of an MCP tool was ignored.** `flash` with `slott` flashed the default slot. Now the call
+  fails with `invalid_argument` and says what the argument is called.
 - **Fixed: web pages could reach a server in a container.** With `--host 0.0.0.0` the server took requests to any host
   name, so a page that points its own name at `127.0.0.1` could send it commands. Now it takes only local names,
   the address of `--host` and names given with `--allowed-host`. A client that uses another name needs that option.
