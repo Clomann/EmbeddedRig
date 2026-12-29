@@ -31,7 +31,7 @@ profiles and interfaces; this file says so.
   `can_expect`, `iface_receive`, `debug_wait`, `device_wait` and `target.call`, `interval_s` in `device_wait`, `off_time_s`
   in `power`. The old names work until 1.0, with a warning.
 - **Firmware that crashes soon after an update is undone:** with `confirm_after: SECONDS` the `mcumgr` updater
-  confirms a new image only if it still runs after that time. Off by default. Tried with a simulated device only.
+  confirms a new image only if it still runs after that time. Off by default.
 - **Typos in a profile are reported:** an unknown key in a bench or target profile, in `tests`, `gdb` or `safety`,
   and an unknown step of a state show up as a warning in `target_list` and `target_describe`. Before, they were
   ignored without a word. So are settings that a driver, transport, protocol or updater doesn't know. Plugins take part
@@ -58,7 +58,8 @@ Tried on real hardware, on a managed USB hub with a port for each device:
 - An ESP-01S on a programmer that holds GPIO0 low starts in its bootloader after power on: it needs a reset first,
   e.g. by a state.
 - Updates through MCUmgr on an ESP32-S3 with Zephyr 4.5 and MCUboot, its shell on the same USB port: to another
-  version and back, the same image again, and firmware that crashes at its start, which MCUboot undid.
+  version and back, the same image again, and firmware that crashes at its start, which MCUboot undid. With
+  `confirm_after` also firmware that crashes 2 s after its start.
 - The RTT console on an STM32H745 with Zephyr's shell: commands, resets, restarts, power cycles, other firmware with
   RTT elsewhere in RAM, and 2000 lines in 2 s.
 
