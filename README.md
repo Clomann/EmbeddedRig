@@ -433,8 +433,10 @@ crashes or can't be reached is undone by MCUboot at the next reset, and the upda
 shell and MCUmgr on one USB port; SMP over UDP or Bluetooth isn't there yet.
 
 The first answer confirms the new image. Firmware that crashes only after that has been confirmed
-already, and MCUboot keeps it. With `confirm: false` it stays on trial, and the next reset brings the old
-one back unless something confirms it before.
+already, and MCUboot keeps it. With `confirm_after: 10` it has to run for 10 seconds and still answer; if it
+crashes before that, the old one comes back and the update fails. Each update then takes that much longer.
+With `confirm: false` it stays on trial, and the next reset brings the old one back unless something confirms
+it before.
 
 A board with a single serial line has its console and its device interface on the same port: give both
 the same `resource`, and the interface works through the console

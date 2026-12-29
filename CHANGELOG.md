@@ -30,6 +30,8 @@ profiles and interfaces; this file says so.
 - **Times have their unit in the name** in the MCP tools and the pytest plugin: `timeout_s` in `console_expect`,
   `can_expect`, `iface_receive`, `debug_wait`, `device_wait` and `target.call`, `interval_s` in `device_wait`, `off_time_s`
   in `power`. The old names work until 1.0, with a warning.
+- **Firmware that crashes soon after an update is undone:** with `confirm_after: SECONDS` the `mcumgr` updater
+  confirms a new image only if it still runs after that time. Off by default. Tried with a simulated device only.
 - **Typos in a profile are reported:** an unknown key in a bench or target profile, in `tests`, `gdb` or `safety`,
   and an unknown step of a state show up as a warning in `target_list` and `target_describe`. Before, they were
   ignored without a word. So are settings that a driver, transport, protocol or updater doesn't know. Plugins take part

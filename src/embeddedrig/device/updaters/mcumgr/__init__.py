@@ -8,6 +8,7 @@ Capability parameters::
       image: signed_bin         # the build artifact: signed by imgtool (Zephyr: zephyr.signed.bin)
       image_number: 0           # which of MCUboot's images, for a device with several
       confirm: true             # keep the new image once it runs; false: leave it on trial
+      confirm_after: 0          # seconds it has to run before that; 0: its first answer is enough
       chunk: 256                # bytes per upload request; default: what the device's buffer takes
       erase_timeout: 40         # seconds for the first request, which may erase the slot
       restart_timeout: 120      # seconds for the restart, in which MCUboot swaps the images
@@ -17,7 +18,8 @@ free slot, from where the device says it is; ``verify`` finds the image in the l
 ``activate`` marks it for a test boot and resets the device; ``reconnect`` waits until the device
 runs it; ``check`` compares the version and confirms the image. Until then MCUboot goes back to the
 old image at the next reset, so firmware that doesn't start or can't be reached undoes itself, and
-``reconnect`` fails with that.
+``reconnect`` fails with that. With ``confirm_after`` so does firmware that crashes within that time,
+and ``check`` fails.
 
 The device identifies images by hash, so an update to the same version is told apart too. One that
 runs already isn't sent again.
@@ -67,12 +69,13 @@ class _PhaseFailed(Exception):
 
 
 class McumgrUpdater(Updater):
-    SETTINGS = frozenset({"image_number", "confirm", "chunk", "erase_timeout", "restart_timeout"})
+    SETTINGS = frozenset({"image_number", "confirm", "confirm_after", "chunk", "erase_timeout", "restart_timeout"})
 
     def __init__(self, config: dict[str, Any], ctx: HostContext) -> None:
         super().__init__(config, ctx)
         self.number = int(config.get("image_number", 0))
         self.confirm = bool(config.get("confirm", True))
+        self.confirm_after = float(config.get("confirm_after", 0))
         self.chunk = int(config["chunk"]) if config.get("chunk") else None
         self.erase_timeout = float(config.get("erase_timeout", 40))
         self.restart_timeout = float(config.get("restart_timeout", 120))
@@ -127,6 +130,14 @@ class McumgrUpdater(Updater):
                 raise _PhaseFailed(f"the device runs {running}, expected {expected}")
             if not active.get("confirmed"):
                 if self.confirm:
+                    if self.confirm_after > 0:
+                        active = self._watch(device, new, progress)
+                        running = active.get("version")
+                        if active.get("hash") != new.hash:
+                            raise _PhaseFailed(
+                                f"the new image ran, but restarted within {self.confirm_after:g} s: "
+                                f"MCUboot went back to the old one ({running})"
+                            )
                     self._write_state(device, {"confirm": True})
                 else:
                     warnings.append("the new image is on trial: the next reset brings the old one back")
@@ -216,6 +227,24 @@ class McumgrUpdater(Updater):
         raise _PhaseFailed(
             f"the device did not {'come back' if old is None else 'restart'} within {self.restart_timeout:g} s"
         )
+
+    def _watch(self, device: DeviceAccess, new: McubootImage, progress: ProgressCallback | None) -> dict[str, Any]:
+        """Let the new image run for ``confirm_after`` seconds. The slot that is active then, or
+        earlier the old image's: a restart undoes the new one."""
+        started = time.monotonic()
+        while True:
+            time.sleep(POLL_S)
+            try:
+                active = _active(self._slots(device, STATUS_TIMEOUT_S))
+            except EmbeddedRigError:
+                active = None  # busy, or it restarts: then MCUboot may need a while to swap the images
+            ran = time.monotonic() - started
+            if active and (active.get("hash") != new.hash or ran >= self.confirm_after):
+                return active
+            if ran >= self.confirm_after + self.restart_timeout:
+                raise _PhaseFailed("the new image ran, but stopped answering: it is not confirmed")
+            done = min(ran / self.confirm_after, 1.0)
+            _report(progress, "check", done, f"the new image has to run for {self.confirm_after:g} s")
 
 
 def parse_image(data: bytes) -> McubootImage | None:

@@ -61,6 +61,8 @@ class Board:
         self.late = b""
         self.params = True
         self.starts = True  # False: new firmware crashes, and the watchdog resets the board
+        self.fails_after: float | None = None  # seconds new firmware runs until ``failure``
+        self.failure = self.boot  # it crashes, and the watchdog resets the board
         self.crashes_at: int | None = None  # so far an upload gets before the board restarts, each time
         self.commands: list[tuple[int, int, int]] = []  # operation, group, command
         self.sizes: list[int] = []
@@ -150,6 +152,9 @@ class Board:
                 return {"off": len(self.upload["data"])}
         return {"rc": 8}  # not supported
 
+    def hang(self) -> None:
+        self.down_until = float("inf")
+
     def boot(self) -> None:
         """MCUboot: swap to an image on trial, back from one that wasn't confirmed."""
         self.down_until = time.monotonic() + 0.3
@@ -164,6 +169,8 @@ class Board:
             new["active"] = True
             if not self.starts:
                 self.boot()
+            elif self.fails_after is not None:
+                threading.Timer(self.fails_after, self.failure).start()
         elif not old.get("confirmed"):
             old.pop("active")
             self.slots = [new, old]
@@ -288,6 +295,34 @@ def test_updates_that_do_not_take(board, make_lab, tmp_path):
     board.slots[1]["pending"] = True
     pending = lab.device_update(TARGET, _write(tmp_path, "3.0.0"))
     assert pending.error["details"]["failed_phase"] == "upload" and "IMAGE_ALREADY_PENDING" in pending.summary, pending
+
+
+def test_firmware_that_fails_after_its_first_answer(board, make_lab, tmp_path):
+    """A/B: confirmed at once it stays, although it crashes; with ``confirm_after`` the old one comes back."""
+    board.fails_after = 1.5
+    at_once = make_lab()
+    kept = at_once.device_update(TARGET, _write(tmp_path, "2.0.0"))
+    assert kept.ok, kept.summary
+    time.sleep(2)
+    assert at_once.update_status(TARGET).data["version"] == "2.0.0"
+    at_once.close()
+
+    watched = make_lab(confirm_after=3, restart_timeout=3)
+    undone = watched.device_update(TARGET, _write(tmp_path, "3.0.0"))
+    details = undone.error["details"]
+    assert details["failed_phase"] == "check" and "went back to the old one (2.0.0)" in undone.summary, undone
+    assert details["device_state"][0]["version"] == "2.0.0"
+
+    board.fails_after = None
+    started = time.monotonic()
+    good = watched.device_update(TARGET, _write(tmp_path, "4.0.0"))
+    assert good.ok and time.monotonic() - started > 3, good
+    assert board.slots[0]["confirmed"] and board.slots[0]["version"] == "4.0.0"
+
+    board.fails_after, board.failure = 1.5, board.hang  # no watchdog
+    silent = watched.device_update(TARGET, _write(tmp_path, "5.0.0"))
+    assert silent.error["details"]["failed_phase"] == "check" and "stopped answering" in silent.summary, silent
+    assert not board.slots[0].get("confirmed")
 
 
 def test_upload_to_a_device_that_keeps_restarting(board, make_lab, tmp_path):
