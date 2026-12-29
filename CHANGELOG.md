@@ -21,6 +21,7 @@ profiles and interfaces; this file says so.
   power, over a time as mean, min and max ([decision 0018](doc/design_decisions/0018-bench-supply-as-outlet.md)). Tried
   with a simulated supply only.
 - The `supply` capability and its `PowerSupply` interface are gone; nothing implemented them.
+- `actions` in a target profile is gone: they were listed, but nothing could run one. Use a state or a bench suite.
 - **Typos in a profile are reported:** an unknown key in a bench or target profile, in `tests`, `gdb` or `safety`,
   and an unknown step of a state show up as a warning in `target_list` and `target_describe`. Before, they were
   ignored without a word. So are settings that a driver, transport, protocol or updater doesn't know. Plugins take part

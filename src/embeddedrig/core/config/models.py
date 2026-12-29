@@ -145,13 +145,6 @@ class InterfaceSpec(_WithParams):
     resource: str | None = None
 
 
-class ActionSpec(_WithParams):
-    description: str = ""
-    args: dict[str, dict[str, Any]] = Field(default_factory=dict)
-    steps: list[Any] = Field(default_factory=list)
-    dangerous: bool = False
-
-
 class TestSuiteSpec(_Known):
     """A pytest bench suite for ``test_run``: a directory or file (relative to the profiles
     root), extra pytest arguments, and how long a run may take."""
@@ -185,7 +178,6 @@ class TargetProfile(_Known):
     default_interface: str | None = None
     wiring: dict[str, dict[str, str]] = Field(default_factory=dict)  # signal -> {la: "res.ch0", ...}
     states: dict[str, list[Any]] = Field(default_factory=dict)
-    actions: dict[str, ActionSpec] = Field(default_factory=dict)
     safety: dict[str, Any] = Field(default_factory=dict)
     tests: dict[str, TestSuiteSpec] = Field(default_factory=dict)  # suite name -> spec
     gdb: GdbSpec | dict[str, GdbSpec] | None = None  # one server, or one per core

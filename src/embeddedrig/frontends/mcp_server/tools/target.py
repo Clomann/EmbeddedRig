@@ -22,8 +22,8 @@ def register(server: MCPServer, lab: Lab) -> None:
     @server.tool(annotations=_READ_ONLY)
     def target_describe(target: str) -> dict[str, Any]:
         """Describe a target: capabilities with the selected implementation (or why none
-        fits), device interfaces, device API operations with argument schemas, states,
-        actions and signal wiring."""
+        fits), device interfaces, device API operations with argument schemas, states
+        and signal wiring."""
         return lab.describe_target(target).to_dict()
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))

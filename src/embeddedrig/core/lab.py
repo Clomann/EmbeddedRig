@@ -213,7 +213,7 @@ class Lab:
 
     @_guarded
     def describe_target(self, name: str) -> Result:
-        """Capabilities with selected drivers, interfaces, operations, states, actions, signals."""
+        """Capabilities with selected drivers, interfaces, operations, states, signals."""
         t = self.targets.get(name)
         # The lease first: the checks below can take a while, longer than an idle release.
         lease = self._lease_info(t.name)
@@ -251,10 +251,6 @@ class Lab:
             "default_interface": t.profile.default_interface,
             "operations": ops,
             "states": {k: v for k, v in t.profile.states.items()},
-            "actions": {
-                k: {"description": a.description, "args": a.args, "dangerous": a.dangerous}
-                for k, a in t.profile.actions.items()
-            },
             "signals": t.profile.wiring,
             "gdb": gdb,
             "debug": debugging,

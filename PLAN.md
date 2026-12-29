@@ -18,7 +18,7 @@ generic interface and is created by a factory.
 1. **MCP is a front end, not the product.** The core library is driven by three thin front ends: the MCP server, a pytest plugin and a CLI. Anything an agent does through MCP can be replayed as a deterministic test without an LLM.
 2. **Interfaces first, implementations behind factories.** Front ends and tests only see capability interfaces. Concrete drivers are chosen by a factory from configuration, host platform and tool availability.
 3. **Signals, not channels.** The agent and tests refer to `I2C_SCL` or `PWM_OUT`. A wiring map resolves these names to `saleae.ch2` or `scope.ch1`.
-4. **Small, stable MCP tool surface.** Tools take a `target` parameter. Per-board tools are not generated; board-specific behaviour enters through *actions*, *states* and *device API operations* declared in config. Optional later: an opt-in flag that exposes selected operations as dedicated, namespaced MCP tools (`dummy_device__set_mode`) so the model sees their schema directly.
+4. **Small, stable MCP tool surface.** Tools take a `target` parameter. Per-board tools are not generated; board-specific behaviour enters through *states* and *device API operations* declared in config. Optional later: an opt-in flag that exposes selected operations as dedicated, namespaced MCP tools (`dummy_device__set_mode`) so the model sees their schema directly.
 5. **Safe by default.** Destructive operations are opt-in per profile and need explicit confirmation.
 
 ## Architecture
@@ -330,14 +330,6 @@ states:                       # state machine for ensure_state
     - reset.hard
     - console.expect: { pattern: '> ', timeout: 5 }
 
-actions:
-  set_pwm:
-    description: Set PWM duty cycle via shell
-    args: { duty: { type: integer, minimum: 0, maximum: 100 } }
-    steps:
-      - console.send: "pwm set {duty}\n"
-      - console.expect: { pattern: "ok", timeout: 2 }
-
 safety:
   allow: [flash.erase_all]    # opt-in for dangerous ops (option bytes, RDP, OTP stay forbidden)
 ```
@@ -346,7 +338,7 @@ safety:
 
 | Group | Tools |
 |---|---|
-| Discovery | `target_list`, `target_describe` (capabilities, chosen backends, actions, states, signals, lease holder, GDB address and ELF for an external debugger), `bench_status(bench or target?)` (which resources are connected or available) |
+| Discovery | `target_list`, `target_describe` (capabilities, chosen backends, states, signals, lease holder, GDB address and ELF for an external debugger), `bench_status(bench or target?)` (which resources are connected or available) |
 | Lifecycle | `target_acquire`, `target_release`, `ensure_state` |
 | Build / flash | `build`, `flash(image?, erase?, verify, confirm?, wait_s?, slot?)`: the target runs the image afterwards; `slot` for a target with an image per core. `erase` (gated) |
 | Control | `reset(hard\|soft\|halt, wait_s?)`, `power(on\|off\|cycle, wait_s?)` (when a PowerSwitch exists); `wait_s` waits until the device answers its interface's health request |
@@ -401,7 +393,7 @@ src/embeddedrig/
     pytest_plugin/                #    plugin.py, fixtures.py
     cli/                          #    main.py
   core/                           # ── Core library
-    target.py states.py actions.py safety.py leases.py sessions.py
+    target.py states.py safety.py leases.py sessions.py
     journal.py results.py errors.py host.py
     config/                       #    models.py (pydantic), loader.py
     factory/                      #    registry.py, factory.py, entrypoints.py
