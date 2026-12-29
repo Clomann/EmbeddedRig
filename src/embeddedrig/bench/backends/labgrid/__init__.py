@@ -29,7 +29,7 @@ class LabgridBackend(Backend):
     PROVIDES = frozenset({"console", "power"})
     RESOURCE_TYPES = frozenset(_PARTS)
     HOSTS = frozenset({"linux", "darwin"})  # labgrid needs fcntl
-    PRIORITY = 110  # ``auto`` prefers serial_console until the migration is done
+    PRIORITY = 110  # ``auto`` prefers serial-console until the migration is done
     SETTINGS = frozenset({"baud", "buffer", "model", "host", "index", "timeout"})
     RESOURCE_SETTINGS = frozenset({"path", "match", "model", "host", "index", "timeout"})
 

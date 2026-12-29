@@ -180,7 +180,7 @@ def board():
 @pytest.fixture
 def make_lab(board, tmp_path, request):
     labs = []
-    console = {"console": {"driver": "serial_console", "resource": "uart"}} if getattr(request, "param", False) else {}
+    console = {"console": {"driver": "serial-console", "resource": "uart"}} if getattr(request, "param", False) else {}
 
     def make(**update) -> Lab:
         root = tmp_path / f"profiles-{len(labs)}"

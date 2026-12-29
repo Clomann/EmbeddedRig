@@ -218,7 +218,7 @@ capabilities:
       flash:      ["{exe}", "--port", "{path}", "write-flash", "{base_address}", "{image}"]
       reset_hard: ["{exe}", "--port", "{path}", "--after", "hard-reset", "run"]
   reset:   { via: flash }
-  console: { driver: serial_console, resource: uart }
+  console: { driver: serial-console, resource: uart }
 ```
 
 A tool can also run on another host or in a container that has it, over SSH: `runs_on` names a bench
@@ -437,7 +437,7 @@ the same `resource`, and the interface works through the console
 
 ```yaml
 capabilities:
-  console: { driver: serial_console, resource: uart }
+  console: { driver: serial-console, resource: uart }
 interfaces:
   shell: { transport: serial, resource: uart, protocol: text-commands, echo: true, end: { prompt: "> " } }
 ```

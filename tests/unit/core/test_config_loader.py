@@ -61,7 +61,7 @@ def test_broken_references_are_reported_per_target(tmp_path, registry):
         api: missing-api
         uses: { console_port: uart }
         capabilities:
-          console: { driver: serial_console, resource: console_port }
+          console: { driver: serial-console, resource: console_port }
           flash:   { driver: dummy, resource: probe }
           reset:   { via: debug }
         interfaces:
@@ -155,14 +155,14 @@ def test_a_mistyped_key_is_reported_and_the_rest_still_works(tmp_path, registry)
         gdb: { cm7: { resource: probe, prot: 3334 } }
         safety: { alow: [flash.erase_all] }
         states: { app: [reset.hard, reset.hrd] }
-        tests: { bench: { path: tests, timeout: 5 } }
+        tests: { bench: { path: tests, timout: 5 } }
     """)
     ps = load_profiles(tmp_path, registry, env={})
     assert ps.errors == [] and ps.targets["t"].capabilities["flash"].params == {"of_the_driver": 1}
     assert ps.warnings == ["benches/b.yaml: unknown key 'resource' is ignored, did you mean 'resources'?"]
     assert ps.target_problems["t"] == [
         "unknown key 'capabilites' is ignored, did you mean 'capabilities'?",
-        "tests.bench: unknown key 'timeout' is ignored, did you mean 'timeout_s'?",
+        "tests.bench: unknown key 'timout' is ignored, did you mean 'timeout'?",
         "safety: unknown key 'alow' is ignored, only 'allow' is known",
         "states.app: unknown state step 'reset.hrd'",
         "gdb.cm7: unknown key 'prot' is ignored, did you mean 'port'?",
@@ -200,4 +200,32 @@ def test_a_setting_its_driver_doesnt_know_is_reported(tmp_path, registry):
         "capabilities.console: unknown key 'baudrate' isn't one of says, did you mean 'baud'?",
         "capabilities.logic: unknown key 'rate' isn't one of says",
         "interfaces.cmd: unknown key 'time_out' isn't one of serial and text, did you mean 'timeout'?",
+    ]
+
+
+def test_old_names_still_work_and_are_reported(tmp_path, registry):
+    write(tmp_path, "boards/board.yaml", "board: board\n")
+    write(tmp_path, "benches/b.yaml", "bench: b\n")
+    write(tmp_path, "targets/t.yaml", """
+        target: t
+        board: board
+        bench: b
+        capabilities:
+          console: { driver: serial_console }
+          reset: { prefer: [serial_console, other] }
+        states: { boot: [reset.hard, gpio.set: { signal: BOOT0, level: low, pulse_s: 0.1 }] }
+        tests: { bench: { path: tests, timeout_s: 5 } }
+    """)
+    ps = load_profiles(tmp_path, registry, env={})
+    t = ps.targets["t"]
+    assert t.capabilities["console"].driver == "serial-console"
+    assert t.capabilities["reset"].prefer == ["serial-console", "other"]
+    assert t.states["boot"][1] == {"gpio.set": {"signal": "BOOT0", "level": "low", "pulse": 0.1}}
+    assert t.tests["bench"].timeout == 5
+    old = "the old name works until 1.0"
+    assert ps.target_problems["t"] == [
+        f"capabilities.console.driver: 'serial_console' is called 'serial-console' now; {old}",
+        f"capabilities.reset.prefer: 'serial_console' is called 'serial-console' now; {old}",
+        f"tests.bench: 'timeout_s' is called 'timeout' now; {old}",
+        f"states.boot: gpio.set: 'pulse_s' is called 'pulse' now; {old}",
     ]

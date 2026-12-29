@@ -17,7 +17,7 @@ capabilities:
       - machine StartGdbServer ${RENODE_GDB_PORT:-3333}
   reset:   { via: flash }
   power:   { via: flash }         # off halts the machine's CPUs; on clears its RAM and boots it
-  console: { driver: serial_console, resource: uart, eol: "\r\n" }
+  console: { driver: serial-console, resource: uart, eol: "\r\n" }
   debug:   { driver: embedded-debugger-mcp }
 
 # Where the debugger connects (target_describe reports it): Renode's GDB server for this machine.

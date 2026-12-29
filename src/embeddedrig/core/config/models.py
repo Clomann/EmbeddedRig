@@ -151,7 +151,7 @@ class TestSuiteSpec(_Known):
 
     path: str
     args: list[str] = Field(default_factory=list)
-    timeout_s: float = 1800.0
+    timeout: float = 1800.0
 
 
 class GdbSpec(_Known):

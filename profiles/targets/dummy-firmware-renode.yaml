@@ -29,7 +29,7 @@ capabilities:
       - connector Connect host.dummy_tap dummy_switch
   reset:   { via: flash }
   power:   { via: flash }         # off halts the machine's CPUs; on clears its RAM and boots it
-  console: { driver: serial_console, resource: uart-con, eol: "\r\n" }
+  console: { driver: serial-console, resource: uart-con, eol: "\r\n" }
   debug:   { driver: embedded-debugger-mcp }
   update:                         # IAP over REST as on dummy-device; the image is MCUboot's
     driver: step-updater

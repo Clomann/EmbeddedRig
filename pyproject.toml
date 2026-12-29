@@ -65,7 +65,7 @@ embeddedrig = "embeddedrig.frontends.pytest_plugin.plugin"
 [project.entry-points."embeddedrig.backends"]
 dummy = "embeddedrig.bench.backends.dummy:DummyBackend"
 command = "embeddedrig.bench.backends.command:CommandBackend"
-serial_console = "embeddedrig.bench.backends.serial_console:SerialConsoleBackend"
+serial-console = "embeddedrig.bench.backends.serial_console:SerialConsoleBackend"
 cli-tool = "embeddedrig.bench.backends.custom_tool:CustomToolBackend"
 probe-rs = "embeddedrig.bench.backends.probe_rs:ProbeRsBackend"
 openocd = "embeddedrig.bench.backends.openocd:OpenOcdBackend"

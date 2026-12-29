@@ -1,4 +1,4 @@
-"""Console through labgrid's ``SerialDriver``, with the same parameters as the ``serial_console``
+"""Console through labgrid's ``SerialDriver``, with the same parameters as the ``serial-console``
 backend: a device path (or USB ``match``), ``socket://host:port`` or ``rfc2217://host:port``.
 
 labgrid isn't thread-safe: every public driver method puts itself on one stack per process

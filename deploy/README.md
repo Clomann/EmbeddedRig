@@ -106,7 +106,7 @@ This needs a Linux host: Docker on macOS and Windows can't hand a USB probe to a
    capabilities:
      flash:   { driver: openocd, resource: probe }
      reset:   { via: flash }
-     console: { driver: serial_console, resource: console, baud: 115200 }
+     console: { driver: serial-console, resource: console, baud: 115200 }
      debug:   { driver: embedded-debugger-mcp }
    gdb: { resource: probe, port: 3333 }
    ```
@@ -159,7 +159,7 @@ capabilities:
       flash:      ["{exe}", "--port", "{path}", "write-flash", "{base_address}", "{image}"]
       reset_hard: ["{exe}", "--port", "{path}", "--after", "hard-reset", "run"]
   reset:   { via: flash }
-  console: { driver: serial_console, resource: uart, baud: 115200 }
+  console: { driver: serial-console, resource: uart, baud: 115200 }
 ```
 
 **A chip's own USB port** (ESP32-S2, S3, C3 and others) disappears with each reset. The console takes it up again

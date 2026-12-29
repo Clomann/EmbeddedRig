@@ -16,7 +16,7 @@ capabilities:
       broken: { env: { DUMMY_FW_VERSION: not-a-version } }
   flash:   { driver: dummy, resource: probe }
   reset:   { via: flash }
-  console: { driver: "${DUMMY_DEVICE_CONSOLE_DRIVER:-serial_console}", resource: uart-con, baud: 115200 }
+  console: { driver: "${DUMMY_DEVICE_CONSOLE_DRIVER:-serial-console}", resource: uart-con, baud: 115200 }
   logic:   { driver: dummy, resource: la }
   debug:   { driver: embedded-debugger-mcp }   # in the tests: embeddedrig.testing.fake_embedded_debugger_mcp
   update:                         # IAP over REST, shaped like the CAN sniffer's endpoints

@@ -30,6 +30,7 @@ from embeddedrig.core.config.models import (
 )
 from embeddedrig.core.errors import ConfigError, EmbeddedRigError
 from embeddedrig.core.factory.registry import Implementation, Registry
+from embeddedrig.core.renamed import update_target
 from embeddedrig.core.states import parse_step
 from embeddedrig.device.api.operations import ApiSpec
 
@@ -47,6 +48,7 @@ class ProfileSet:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     target_problems: dict[str, list[str]] = field(default_factory=dict)
+    old_names: dict[str, list[str]] = field(default_factory=dict)  # target -> what it still uses
     sources: dict[str, str] = field(default_factory=dict)  # "targets/<name>" -> file in its folder
     origins: dict[str, Path] = field(default_factory=dict)  # "targets/<name>" -> that folder
 
@@ -96,7 +98,7 @@ def load_profiles(
         else:
             ps.errors.append(f"profiles directory not found: {root}")
     for name, target in ps.targets.items():
-        problems = check_target(target, ps, registry)
+        problems = check_target(target, ps, registry) + ps.old_names.get(name, [])
         if problems:
             ps.target_problems[name] = problems
     return ps
@@ -109,6 +111,7 @@ def _load_folder(root: Path, registry: Registry, env: Mapping[str, str], ps: Pro
         ("targets", TargetProfile, "target", ps.targets),
     ):
         for path, data in _read_folder(root, folder, env, ps):
+            old_names = update_target(data) if folder == "targets" else []
             try:
                 profile = model.model_validate(data)
             except ValidationError as exc:
@@ -118,6 +121,8 @@ def _load_folder(root: Path, registry: Registry, env: Mapping[str, str], ps: Pro
                 mistakes = profile.mistakes + _resource_mistakes(profile, registry)
                 ps.warnings += [f"{_label(ps, root, path)}: {m}" for m in mistakes]
             _store(ps, folder, getattr(profile, key), profile, store, root, path)
+            if old_names and store[getattr(profile, key)] is profile:
+                ps.old_names[getattr(profile, key)] = old_names
 
     for path, data in _read_folder(root, "apis", env, ps):
         try:

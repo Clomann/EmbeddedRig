@@ -15,7 +15,7 @@ from embeddedrig.bench.backends import buffered_console
 from embeddedrig.core.errors import ExpectMismatch, InvalidArgument, ResourceUnavailable
 
 
-@pytest.fixture(params=["serial_console", "labgrid"])
+@pytest.fixture(params=["serial-console", "labgrid"])
 def console(lab, request):
     """A/B: the same scenario on our own backend and on labgrid's serial driver (decision 0008)."""
     target = lab.targets.get("dummy-device")
@@ -84,7 +84,7 @@ class ChattyDevice:
         os.close(self._slave)
 
 
-@pytest.mark.parametrize("driver", ["serial_console", "labgrid"])
+@pytest.mark.parametrize("driver", ["serial-console", "labgrid"])
 def test_a_port_that_disappears_and_comes_back(driver, lab, tmp_path, monkeypatch):
     """A chip's own USB port goes away with each reset: the console keeps its output and takes the port
     up again, and what is sent meanwhile waits for it. Away for too long is an error, but not for good."""
@@ -135,7 +135,7 @@ def test_a_port_that_disappears_and_comes_back(driver, lab, tmp_path, monkeypatc
         device.close()
 
 
-@pytest.mark.parametrize("driver", ["serial_console", "labgrid"])
+@pytest.mark.parametrize("driver", ["serial-console", "labgrid"])
 def test_busy_consoles_lose_nothing(driver, lab):
     """Three consoles at once, each flooded while it is written to: every byte arrives, in order.
     labgrid keeps one call stack per process, so its driver calls must not overlap."""

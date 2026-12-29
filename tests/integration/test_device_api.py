@@ -175,7 +175,7 @@ def test_events_and_raw_serial_access(mcp):
     assert mcp("iface_send", target="dummy-device", iface="rest", data="x")["error"]["code"] == "not_supported"
 
 
-@pytest.mark.parametrize("driver", ["serial_console", "labgrid"])
+@pytest.mark.parametrize("driver", ["serial-console", "labgrid"])
 def test_console_and_commands_on_one_port(driver, env, state_dir, tmp_path):
     """The console sees the commands' replies, a console command's reply isn't taken for the next
     command's, and both work again after the port was away, as a chip's own USB port is after a reset."""

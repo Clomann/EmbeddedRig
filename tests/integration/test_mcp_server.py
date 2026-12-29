@@ -22,7 +22,7 @@ def test_describe_dummy_target(mcp, pytestconfig):
     assert caps["flash"]["selected"] == "dummy"
     assert caps["reset"]["via"] == "flash" and caps["reset"]["selected"] == "dummy"
     assert caps["build"]["selected"] == "command"
-    assert caps["console"]["selected"] == (pytestconfig.getoption("--console-driver") or "serial_console")
+    assert caps["console"]["selected"] == (pytestconfig.getoption("--console-driver") or "serial-console")
     assert caps["update"]["selected"] == "step-updater"
     assert d["interfaces"]["rest"]["usable"] and d["interfaces"]["test_api"]["usable"]
     assert {o["name"] for o in d["operations"]} == {"get_version", "get_status", "set_mode", "measurement"}

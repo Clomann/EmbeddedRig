@@ -61,7 +61,7 @@ A machine the session creates is off until it is flashed or powered on. While no
 emulation runs, the emulation is paused (its virtual time would run ahead of the host's, and
 then stand still once a CPU runs again), and started again with the first one.
 
-The console is the ``serial_console`` backend on that UART socket terminal, reached as
+The console is the ``serial-console`` backend on that UART socket terminal, reached as
 ``socket://host:port``.
 """
 

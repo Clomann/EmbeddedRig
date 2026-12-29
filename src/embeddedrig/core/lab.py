@@ -1035,7 +1035,7 @@ class Lab:
         if step == "gpio.set":
             if not opts.get("signal") or not opts.get("level"):
                 raise ConfigError(f"{name}: state step gpio.set needs a signal and a level")
-            pulse = opts.get("pulse_s")
+            pulse = opts.get("pulse")
             return self.gpio_set(name, str(opts["signal"]), str(opts["level"]), None if pulse is None else float(pulse))
         if step == "device.wait":
             op = args if isinstance(args, str) else opts.get("op")
@@ -1662,7 +1662,7 @@ class Lab:
             if rt_open is not None:
                 rt_open.close()
             with heartbeat(progress, f"{name}: running the suite '{suite}'", interval=self.progress_interval):
-                run = run_suite(path, run_dir, args + spec.args, env, spec.timeout_s)
+                run = run_suite(path, run_dir, args + spec.args, env, spec.timeout)
         finally:
             with self._lock:
                 self._testing.pop(name, None)
