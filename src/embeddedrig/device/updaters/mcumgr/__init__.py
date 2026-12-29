@@ -52,6 +52,7 @@ _BUFFER_SIZE = {"group": 0, "id": 6, "op": "read", "result": "$.buf_size"}
 _RESET = {"group": 0, "id": 5, "op": "write"}
 DEFAULT_BUFFER = 256  # for a device that doesn't tell: Zephyr's default is 384
 FIRST_OVERHEAD, OVERHEAD = 96, 40  # of a request's buffer: framing, header, CBOR keys (first: hash, size)
+MAX_LOST = 3  # times an upload starts over, as after a restart of the device
 POLL_S = 0.5
 STATUS_TIMEOUT_S = 2.0
 
@@ -165,7 +166,7 @@ class McumgrUpdater(Updater):
             return DEFAULT_BUFFER  # an optional command
 
     def _upload(self, device: DeviceAccess, data: bytes, buffer: int, progress: ProgressCallback | None) -> None:
-        total, offset, stuck = len(data), 0, 0
+        total, offset, stuck, lost = len(data), 0, 0, 0
         first = {"image": self.number, "len": total, "sha": hashlib.sha256(data).digest()}
         while offset < total:
             size = self.chunk or max(buffer - (OVERHEAD if offset else FIRST_OVERHEAD), 32)
@@ -176,6 +177,13 @@ class McumgrUpdater(Updater):
             stuck = 0 if reached > offset else stuck + 1
             if stuck > 5 or reached > total:
                 raise _PhaseFailed(f"the device stays at {reached} of {total} bytes")
+            if reached < offset:  # it starts over only if it forgot the upload
+                lost += 1
+                if lost > MAX_LOST:
+                    raise _PhaseFailed(
+                        f"the device lost the upload {lost} times, the last time after {offset} of {total} bytes: "
+                        "does it keep restarting?"
+                    )
             offset = reached
             _report(progress, "upload", offset / total, f"upload {offset // 1024}/{total // 1024} KiB received")
 

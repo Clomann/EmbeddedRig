@@ -25,6 +25,8 @@ profiles and interfaces; this file says so.
   and an unknown step of a state show up as a warning in `target_list` and `target_describe`. Before, they were
   ignored without a word. So are settings that a driver, transport, protocol or updater doesn't know. Plugins take part
   by declaring theirs as `SETTINGS` and `RESOURCE_SETTINGS`; `openocd`, `probe-rs`, `cli-tool` and `python-can` take any.
+- **Fixed: an upload that never ended.** A device that keeps restarting loses what it received each time, and the
+  `mcumgr` updater started over for ever. After the fourth loss it now fails and says so.
 
 Tried on real hardware, on a managed USB hub with a port for each device:
 

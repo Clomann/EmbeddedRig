@@ -61,6 +61,7 @@ class Board:
         self.late = b""
         self.params = True
         self.starts = True  # False: new firmware crashes, and the watchdog resets the board
+        self.crashes_at: int | None = None  # so far an upload gets before the board restarts, each time
         self.commands: list[tuple[int, int, int]] = []  # operation, group, command
         self.sizes: list[int] = []
         self._stop = threading.Event()
@@ -140,6 +141,9 @@ class Board:
                         self.upload = {"len": data["len"], "sha": data["sha"], "data": b""}
                 if data["off"] == len(self.upload["data"]):
                     self.upload["data"] += data["data"]
+                if self.crashes_at and len(self.upload["data"]) >= self.crashes_at:
+                    self.upload = {"len": 0, "sha": b"", "data": b""}
+                    return {"off": 0}
                 if len(self.upload["data"]) == self.upload["len"]:
                     assert hashlib.sha256(self.upload["data"]).digest() == self.upload["sha"]
                     self.slots[1] = Slot(self.upload["data"])
@@ -284,3 +288,11 @@ def test_updates_that_do_not_take(board, make_lab, tmp_path):
     board.slots[1]["pending"] = True
     pending = lab.device_update(TARGET, _write(tmp_path, "3.0.0"))
     assert pending.error["details"]["failed_phase"] == "upload" and "IMAGE_ALREADY_PENDING" in pending.summary, pending
+
+
+def test_upload_to_a_device_that_keeps_restarting(board, make_lab, tmp_path):
+    """It loses the upload each time, always after some progress: that has to end too."""
+    board.crashes_at = 2000
+    failed = make_lab().device_update(TARGET, _write(tmp_path, "2.0.0"))
+    assert failed.error["details"]["failed_phase"] == "upload" and "keep restarting" in failed.summary, failed
+    assert board.commands.count((2, 1, 1)) < 50
