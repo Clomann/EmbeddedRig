@@ -39,7 +39,15 @@ def serve(env, state_dir, monkeypatch):
         client.__exit__(None, None, None)
 
 
-def test_network_address_warns_and_can_be_limited_to_host_names(serve, capsys):
+@pytest.mark.parametrize("address, own", [("0.0.0.0", None), ("192.0.2.7", "192.0.2.7"), ("2001:db8::7", "[2001:db8::7]")])
+def test_no_address_accepts_foreign_names(serve, address, own):
+    """A web page can point its own name at this machine: such a request is refused on every address."""
+    status = serve("--host", address)
+    assert status("evil.example:8000") == 421
+    assert {status(f"{name}:8000") for name in ("127.0.0.1", "localhost", own or "localhost")} == {400}
+
+
+def test_network_address_warns_and_takes_further_names(serve, capsys):
     status = serve("--host", "0.0.0.0", "--allowed-host", "bench.example")
     assert "without a login" in capsys.readouterr().err
     assert status("evil.example:8000") == 421

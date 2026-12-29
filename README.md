@@ -135,9 +135,10 @@ cd deploy && docker compose up --build --wait && ./smoke-test.sh
 The HTTP server has no login: whoever reaches it can flash, reset and power the targets. It
 listens on `127.0.0.1` by default; from another machine use an SSH tunnel (`ssh -L
 8000:127.0.0.1:8000 lab-host`). `--host 0.0.0.0` opens it to the network, e.g. inside a container
-whose port is published on the host's loopback only, and prints a warning. `--allowed-host NAME`
-then accepts only requests to that host name, against web pages that reach the server through a
-browser.
+whose port is published on the host's loopback only, and prints a warning. Requests to a host name
+other than `localhost` or the server's own address are refused, against web pages that reach the server
+through a browser; `--allowed-host NAME` adds a name. Why there is no login:
+[decision 0019](doc/design_decisions/0019-no-login-for-the-server.md).
 
 Driving a target (here the dummy device; start `embeddedrig-dummy-device` and export what it
 prints first):

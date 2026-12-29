@@ -43,8 +43,8 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="127.0.0.1", help="for streamable-http (default: 127.0.0.1)")
     serve.add_argument("--port", type=int, default=8000, help="for streamable-http (default: 8000)")
     serve.add_argument("--allowed-host", action="append", default=[], metavar="NAME",
-                       help="for streamable-http on a network address: accept only requests to this host "
-                       "name (repeatable; local names always)")
+                       help="for streamable-http: also accept requests to this host name (repeatable; "
+                       "local names and the address of --host always)")
     sub.add_parser("targets", help="list targets")
     describe = sub.add_parser("describe", help="describe a target")
     describe.add_argument("target")

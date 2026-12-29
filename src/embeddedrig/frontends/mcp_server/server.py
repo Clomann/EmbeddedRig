@@ -51,6 +51,7 @@ embeddedrig://<target>/console (buffered output, without moving the console_read
 
 LEASE_IDLE_S = 300.0
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
+ALL_ADDRESSES = ("0.0.0.0", "::", "")
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 
 
@@ -87,13 +88,14 @@ def create_server(lab: Lab) -> MCPServer:
     return server
 
 
-def _security(host: str, allowed: Sequence[str]) -> TransportSecuritySettings | None:
+def _security(host: str, allowed: Sequence[str]) -> TransportSecuritySettings:
     """Which Host and Origin headers to accept, against web pages that reach the server through
-    the user's browser. ``None``: the SDK's default, local names on a loopback address and
-    everything on any other."""
-    if not allowed:
-        return None
+    the user's browser: local names, the address it listens on, and ``allowed``. The SDK's default
+    would take everything on an address that isn't local, also in a container whose port is
+    published on the host's loopback."""
     names = [*LOOPBACK_NAMES, *allowed]
+    if host not in (*LOOPBACK, *ALL_ADDRESSES):
+        names.append(f"[{host}]" if ":" in host else host)
     hosts = [h for name in names for h in (name, f"{name}:*")]
     return TransportSecuritySettings(allowed_hosts=hosts, allowed_origins=[f"http://{h}" for h in hosts])
 
@@ -118,7 +120,8 @@ def run(
             if host not in LOOPBACK:
                 print(
                     f"warning: serving on {host}:{port} without a login: whoever reaches it can flash and "
-                    "power the targets. Prefer 127.0.0.1 and an SSH tunnel.",
+                    "power the targets. Prefer 127.0.0.1 and an SSH tunnel. Clients that use another name for "
+                    "it than its address or localhost need --allowed-host NAME.",
                     file=sys.stderr,
                 )
             server.run(
