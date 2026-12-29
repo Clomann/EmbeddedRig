@@ -39,9 +39,9 @@ Early (0.2.0, see the [changelog](CHANGELOG.md)), and in use on one lab bench.
   reset, power cuts through a USB hub, REST, the firmware's own update over HTTP, and debugging. An
   ESP8266 over its serial port: build and flash with tools in a container of their own, console. An
   ESP32-S3 on its own USB port: flash, reset, console, and with Zephyr and MCUboot updates through MCUmgr.
+  The RTT console on the STM32H745, with Zephyr's shell.
 - **Tested in simulation only:** probe-rs, the serial test API, CAN, smart plugs, a power cut
-  during an update, the RTT console (against a model of OpenOCD's RTT), and the logic analyzer
-  (against Saleae's simulated devices).
+  during an update, and the logic analyzer (against Saleae's simulated devices).
 - **Not there yet:** oscilloscopes. See the milestones in [PLAN.md](PLAN.md).
 
 The profiles in this repo describe a simulated dummy device and firmware running in Renode, so
@@ -393,9 +393,14 @@ capabilities:
 
 It searches the RAM in the board profile's `memory` for RTT's control block and finds it again
 after a reset or a flash; `ram: { base: 0x24000000, size: 512K }` narrows the search. If OpenOCD runs on
-another host, its `bindto` must let the RTT port (`rtt_port`, default 9090) through. Tested
-against a model of OpenOCD's RTT only, not yet on a board. It needs a chip whose memory the probe can
-read while it runs, such as a Cortex-M; OpenOCD reads an ESP32-S3's only while it is halted.
+another host, its `bindto` must let the RTT port (`rtt_port`, default 9090) through. It needs a chip
+whose memory the probe can read while it runs, such as a Cortex-M; OpenOCD reads an ESP32-S3's only while
+it is halted. Tried on an STM32H745 with Zephyr's shell:
+
+- 20 KB/s arrived completely. Firmware that writes faster than the probe reads usually drops the rest.
+- On a chip with a data cache (Cortex-M7) the firmware must set up RTT at every start
+  (`CONFIG_SEGGER_RTT_INIT_MODE_ALWAYS=y`), or keep it in uncached memory. With Zephyr's default the console can
+  stay silent after a reset.
 
 The simulator also serves the dummy device API: REST on `$DUMMY_DEVICE_HTTP_PORT` and a
 text-command test API on `$DUMMY_DEVICE_API_PTY`. Through MCP, `device_call` runs an
@@ -518,6 +523,24 @@ embeddedrig can TARGET send 7DF#020902 --expect '7E8#10??4902*'       # ?: any d
 embeddedrig can TARGET send 100#01 101#02 --count 500 --interval 10   # one frame every 10 ms
 embeddedrig can TARGET read --duration 2 --match 7E8
 ```
+
+## What stays the same
+
+From 1.0 on, these don't change within a major version ([decision 0016](doc/design_decisions/0016-what-1.0-freezes.md)):
+
+- the keys of the profiles, the names of tools, commands and fixtures, and their arguments;
+- a result's frame (`ok`, `summary`, `data`, `artifacts`, `warnings`, `error`) and the error codes. `data` can get
+  new keys, but none goes away;
+- for plugins: the interfaces in `bench/capabilities` and in each `base.py` below `device/`, the class attributes
+  that describe an implementation (`PROVIDES`, `SETTINGS`, ...), the names of the entry points, and `core.results`,
+  `core.errors` and `core.host`. Everything else inside the package can change.
+
+Before 1.0 a minor version may change them; the [changelog](CHANGELOG.md) says so. Names that changed so far still
+work until 1.0, with a warning.
+
+In a profile, times are in seconds and have no unit in their name (`timeout: 5`); arguments of tools and fixtures
+have it (`timeout_s`). `default` can't be the name of an interface: `interfaces.default` names the one that is used
+without `via`.
 
 ## Connect an MCP client
 

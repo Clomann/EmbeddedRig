@@ -503,8 +503,8 @@ tests/
   addresses or symbols of the ELF, and `debug_wait` for the hit `7282a63`; on the firmware in
   Renode, a REST request stops at a breakpoint on its handler `39e1370`.
   On the CAN sniffer's board (2026-12-26), attach, status, registers, a memory read and detach
-  passed on both cores. RTT console through OpenOCD (`openocd-rtt`), tested against a model of
-  OpenOCD's RTT. Open: the RTT console on a board; RTT as a transport for device APIs.
+  passed on both cores. RTT console through OpenOCD (`openocd-rtt`), tried on the STM32H745 with
+  Zephyr's shell (2026-12-29). Open: RTT as a transport for device APIs.
 - **M7** started: erasing the whole flash needs the target profile's `safety.allow` and a
   confirmation (`confirm` in MCP, where the `flash` tool asks the user through elicitation;
   `--yes` in the CLI) `cbb51a0`. Power switches (decision 0004 `7d0baf6`): a target's outlet is
@@ -595,7 +595,7 @@ trying what exists on real hardware comes before new features.
 | **0.2** | More boards on one bench | Console and device interface on one serial port ([decision 0014](doc/design_decisions/0014-one-port-for-console-and-interface.md)); two ESP boards on a bench for good; a power cut during an update on a real board (`tests/hardware/test_update_power_cut.py`) |
 | **0.3** | Instruments on real signals | Boards and instruments that are off while nobody uses them ([decision 0015](doc/design_decisions/0015-everything-powered-on-demand.md)); CAN with a real adapter, the Saleae on a board's signals, the RTT console and MCUmgr updates on a board |
 | **0.4** | New instruments | Oscilloscope and multimeter (SCPI); bench supply ([decision 0018](doc/design_decisions/0018-bench-supply-as-outlet.md), built, not tried on hardware); driving GPIO pins ([decision 0017](doc/design_decisions/0017-gpio-lines.md), built, not tried on hardware) |
-| **1.0** | Stable | Profile format and tool names don't change any more within a major version; what to settle before is in [decision 0016](doc/design_decisions/0016-what-1.0-freezes.md) (proposed); a decision on a login for the server; every listed feature tried on real hardware or marked experimental |
+| **1.0** | Stable | Profile format and tool names don't change any more within a major version; what to settle before is in [decision 0016](doc/design_decisions/0016-what-1.0-freezes.md); a decision on a login for the server; every listed feature tried on real hardware or marked experimental |
 
 Later, when somebody needs it: Bluetooth, MCUmgr over UDP or Bluetooth, CAN signal names (DBC) and
 diagnostics (UDS).

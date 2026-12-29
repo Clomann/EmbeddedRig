@@ -37,6 +37,12 @@ profiles and interfaces; this file says so.
 - **Fixed: an upload that never ended.** A device that keeps restarting loses what it received each time, and the
   `mcumgr` updater started over for ever. After the fourth loss it now fails and says so.
 
+- **Fixed: the RTT console on a real chip.** The boot output after a power cycle is matched; input right after a flash
+  or together with a restart is no longer refused; output up to 20 KB/s arrives completely, as OpenOCD empties the
+  buffer every 10 ms instead of 100; and a search no longer blocks the probe for seconds.
+- **Fixed: no flashing while a second core sleeps.** `deploy/openocd/bench.cfg` leaves a core out of the reset that
+  the probe can't reach, such as an STM32H745's CM4 that the CM7 never woke.
+
 Tried on real hardware, on a managed USB hub with a port for each device:
 
 - An STM32 board with its probe and network adapter, an ESP32-S3 and a logic analyzer come on when they are used
@@ -45,6 +51,8 @@ Tried on real hardware, on a managed USB hub with a port for each device:
   e.g. by a state.
 - Updates through MCUmgr on an ESP32-S3 with Zephyr 4.5 and MCUboot, its shell on the same USB port: to another
   version and back, the same image again, and firmware that crashes at its start, which MCUboot undid.
+- The RTT console on an STM32H745 with Zephyr's shell: commands, resets, restarts, power cycles, other firmware with
+  RTT elsewhere in RAM, and 2000 lines in 2 s.
 
 ## 0.2.0
 
