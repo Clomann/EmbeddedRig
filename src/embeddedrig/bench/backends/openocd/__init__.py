@@ -130,7 +130,7 @@ class OpenOcdBackend(CliToolBackend):
         if address is None:
             return super().check_available(ctx, config)
         try:
-            with socket.create_connection(address, timeout=1):
+            with socket.create_connection(address, timeout=5):  # it may be busy, e.g. searching RTT's block
                 return None
         except OSError as exc:
             return f"OpenOCD not reachable at {address[0]}:{address[1]} ({exc.strerror or exc})"

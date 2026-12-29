@@ -25,13 +25,22 @@ Behaviour of OpenOCD 0.12 that this backend works around (``src/rtt/rtt.c``, ``s
   ``rtt start`` alone does nothing; and it looks for the control block only once. So every
   ``CHECK_S`` the block's identifier is read again: still there, polling is restarted; gone, as
   after flashing other firmware, the RAM is searched again.
+- It empties the target's buffer (1 KB by default) only every 100 ms, and firmware that fills it faster
+  usually drops the rest. So it is told to do so every ``POLL_MS``, but only once RTT has started:
+  before that the command crashes it.
 - It writes as much as fits into the target's down-buffer (16 bytes by default) and drops the
   rest without a word. So input is sent in pieces of what the buffer holds, each once the
   firmware has read the one before.
 
 Unlike a UART, RTT has a memory: what the firmware wrote before the console opened is still in its
 buffer. Opening the console waits for it, so the output of the reset or flash that follows starts
-after it.
+after it. A control block stays in the RAM as well: after flashing firmware without RTT, or with the
+block elsewhere, the old one may still be found, until something overwrites it or the power is cut.
+
+On a chip with a data cache (Cortex-M7) a reset can leave the block's name in RAM and garbage behind it.
+Firmware that only looks for the name at its start then stays silent: let it set the block up at every
+start (Zephyr: ``CONFIG_SEGGER_RTT_INIT_MODE_ALWAYS=y``) or place it in uncached memory. Tried on an
+STM32H745 with Zephyr 4.5.
 """
 
 from __future__ import annotations
@@ -58,8 +67,11 @@ from embeddedrig.core.host import HostContext
 
 RTT_PORT = 9090
 CHECK_S = 1.0  # how often the control block is looked at
+RETURN_S = 1.0  # how long the block may be away during a restart before it is searched elsewhere
+SEARCH_STEP = 0x10000  # a search blocks OpenOCD, about 0.5 s for this much: others get their turn in between
 SEARCH_MAX_S = 5.0  # a search reads the whole RAM through the probe: back off to this while it fails
-HISTORY_S = 0.3  # OpenOCD polls every 0.1 s: what was in the target's buffer has arrived by then
+POLL_MS = 10  # how often OpenOCD empties the target's buffer
+HISTORY_S = 0.3  # what was in the target's buffer has arrived by then
 INPUT_S = 2.0  # how long the firmware may take to read a piece of input
 _BUFFER = 24  # bytes of a buffer's description: name, address, size, write and read position, flags
 _FOUND = re.compile(r"[Cc]ontrol block found at (0x[0-9a-fA-F]+)")
@@ -125,8 +137,11 @@ class OpenOcdRttBackend(BufferedConsole, Backend):
 
     # -- Console -----------------------------------------------------------------------
     def send(self, data: str) -> None:
-        if self.block is None:
-            raise ResourceUnavailable(self._missing())
+        with self._lock:  # the watcher may be reading a block it has just found
+            if self.block is None:
+                self._look()  # the firmware may have started since the last search
+            if self.block is None:
+                raise ResourceUnavailable(self._missing())
         super().send(data)
 
     def expect(self, pattern: str, timeout: float, since: int | None = None) -> ExpectMatch:
@@ -172,14 +187,30 @@ class OpenOcdRttBackend(BufferedConsole, Backend):
         for at in range(0, len(data), step):
             piece = data[at : at + step]
             self._sock.sendall(piece)
-            end = (end + len(piece)) % self._down_size
-            deadline = time.monotonic() + INPUT_S
-            while self._positions() != (end, end):
-                if time.monotonic() > deadline:
-                    raise OperationTimeout(
-                        f"the firmware has not read its RTT input within {INPUT_S:g} s: is the core halted?",
-                        sent=at, bytes=len(data),
-                    )
+            start, end = end, (end + len(piece)) % self._down_size
+            if not self._wait_until_read(start, end, at, len(data)) and at + step < len(data):
+                raise ResourceUnavailable("the firmware restarted before it had read all its RTT input", sent=at)
+
+    def _wait_until_read(self, start: int, end: int, sent: int, total: int) -> bool:
+        """Wait until the firmware has read its input from ``start`` to ``end``. ``False`` if it restarted meanwhile,
+        as after a command that says so: the probe can't read for a moment, or the buffer is a new one."""
+        deadline = time.monotonic() + INPUT_S
+        failure: ResourceUnavailable | None = None
+        while time.monotonic() < deadline:
+            try:
+                written, read = self._positions()
+            except ResourceUnavailable as exc:
+                failure = exc
+                time.sleep(0.05)
+                continue
+            if (written, read) == (end, end):
+                return True
+            if failure or written not in (start, end):
+                return False
+        raise failure or OperationTimeout(
+            f"the firmware has not read its RTT input within {INPUT_S:g} s: is the core halted?",
+            sent=sent, bytes=total,
+        )
 
     def _positions(self) -> tuple[int, int]:
         """How far OpenOCD has written into the down-buffer and the firmware has read from it."""
@@ -218,18 +249,42 @@ class OpenOcdRttBackend(BufferedConsole, Backend):
     def _look(self) -> None:
         """Keep OpenOCD polling the control block: where it was, or wherever it is now."""
         with self._lock:
-            if self.block and self._ident_at(self.block):
+            if self.block and self._still_there(self.block):
                 self._tcl("rtt stop", check=False)
                 self._tcl("rtt start", check=False)
+                if not self._down_size:  # found while the firmware was still filling it in
+                    self._describe(self.block)
                 return
             self._tcl("rtt stop", check=False)
-            self._tcl(f'rtt setup {self.ram[0]:#x} {self.ram[1]:#x} "{self.ident}"')
-            found = _FOUND.search(self._tcl("rtt start", check=False))
-            self.block = found[1] if found else None
+            self.block = self._search()
             if self.block:
-                self._down_size = self._down_buffer()
-                up_channels = self._words(int(self.block, 0) + 16, 1)[0]
-                self._down_at = int(self.block, 0) + 24 + _BUFFER * (up_channels + self.channel)
+                self._tcl(f"rtt polling_interval {POLL_MS}")
+                self._describe(self.block)
+
+    def _still_there(self, address: str) -> bool:
+        """Whether the block is where it was, now or once the firmware has restarted."""
+        deadline = time.monotonic() + RETURN_S
+        while not self._ident_at(address):
+            if time.monotonic() > deadline or self._closing.is_set():
+                return False
+            time.sleep(0.05)
+        return True
+
+    def _search(self) -> str | None:
+        base, size = self.ram
+        for at in range(base, base + size, SEARCH_STEP):
+            length = min(SEARCH_STEP + len(self.ident), base + size - at)  # it may lie across two pieces
+            self._tcl(f'rtt setup {at:#x} {length:#x} "{self.ident}"')
+            if found := _FOUND.search(self._tcl("rtt start", check=False)):
+                return found[1]
+            if self._closing.is_set():
+                break
+        return None
+
+    def _describe(self, address: str) -> None:
+        self._down_size = self._down_buffer()
+        up_channels = self._words(int(address, 0) + 16, 1)[0]
+        self._down_at = int(address, 0) + 24 + _BUFFER * (up_channels + self.channel)
 
     def _ident_at(self, address: str) -> bool:
         ident = self.ident.encode()

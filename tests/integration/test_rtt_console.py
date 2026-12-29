@@ -15,6 +15,7 @@ import yaml
 from helpers import REPO_PROFILES
 
 from embeddedrig.bench.backends.base import Backend
+from embeddedrig.bench.backends.openocd import rtt
 from embeddedrig.bench.capabilities.power import PowerSwitch
 from embeddedrig.simulators.dummy_device.console import ConsoleShell
 from embeddedrig.simulators.dummy_device.fake_tools import ToolError
@@ -90,6 +91,7 @@ class RttOpenOcd(OpenOcdServer):
         self.servers: dict[int, socketserver.ThreadingTCPServer] = {}
         self.clients: list = []
         self.searches = 0
+        self.poll_s, self.polled_at = 0.1, 0.0
         self.done = threading.Event()
         threading.Thread(target=self._timer, daemon=True).start()
 
@@ -108,6 +110,10 @@ class RttOpenOcd(OpenOcdServer):
             return super()._command(words)
         args = words[2:]
         match words[1]:
+            case "polling_interval":
+                if not self.started:
+                    raise ToolError("OpenOCD 0.12 crashes here")
+                self.poll_s = int(args[0]) / 1000
             case "setup":
                 self.setup, self.changed = (int(args[0], 0), int(args[1], 0), args[2].encode()), True
             case "stop":
@@ -148,12 +154,13 @@ class RttOpenOcd(OpenOcdServer):
         self.started = self.polling = True
 
     def _timer(self) -> None:
-        while not self.done.wait(0.02):
+        while not self.done.wait(0.005):
             if self.fw.powered and time.monotonic() >= self.fw.reads_input_at:
                 self.fw.take_input()
                 self.fw.reads_input_at = time.monotonic() + self.fw.input_every
-            if not (self.polling and self.channels and self.clients):
+            if not (self.polling and self.channels and self.clients) or time.monotonic() < self.polled_at + self.poll_s:
                 continue
+            self.polled_at = time.monotonic()
             try:
                 self._memory(self.block, 24)
                 with self.fw.lock:
@@ -216,7 +223,8 @@ def openocd(sim, firmware):
 
 
 @pytest.fixture
-def profiles(tmp_path, openocd, unused_tcp_port):
+def profiles(tmp_path, openocd, unused_tcp_port, monkeypatch):
+    monkeypatch.setattr(rtt, "SEARCH_STEP", 0x1000)  # a quarter of the RAM here
     root = tmp_path / "profiles"
     shutil.copytree(REPO_PROFILES, root)
     path = root / "targets" / "dummy-device.yaml"
@@ -266,6 +274,13 @@ def test_console_over_rtt(lab, sim, firmware, openocd):
     assert lab.console_send(name, "version").error["code"] == "timeout"
     firmware.reads_input_at = 0.0
 
+    # a command that restarts the firmware: its buffers are new, and the input counts as sent
+    assert lab.console_send(name, "x").ok  # so that the positions aren't at 0, as they are in a new buffer
+    take_input = firmware.take_input
+    firmware.take_input = lambda: firmware.word(firmware.at + 60) != firmware.word(firmware.at + 64) and firmware.init()
+    assert lab.console_send(name, "version").ok
+    firmware.take_input = take_input
+
     # a power cut fails OpenOCD's polling, which it doesn't take up again by itself
     firmware.powered = False
     while openocd.polling:
@@ -274,8 +289,8 @@ def test_console_over_rtt(lab, sim, firmware, openocd):
     assert lab.reset(name, "hard").ok
     _expect(lab, "dummy-device ready")
 
-    # other firmware: its control block is somewhere else
-    firmware.at += 0x800
+    # other firmware: its control block is somewhere else, across two pieces of the search
+    firmware.at = RAM + 0x2000 - 8
     assert lab.reset(name, "hard").ok
     _expect(lab, "dummy-device ready")
     searches = openocd.searches
@@ -285,10 +300,16 @@ def test_console_over_rtt(lab, sim, firmware, openocd):
     # no RTT in the firmware: the error says so
     sim.device.halt()
     firmware.ram[:] = bytes(RAM_SIZE)
-    time.sleep(1.2)
+    time.sleep(2.5)
     silent = lab.console_expect(name, "dummy-device ready", 0.2)
     assert "no RTT control block ('SEGGER RTT') in RAM at 0x20000000" in silent.error["details"]["hint"], silent
     assert lab.console_send(name, "version").error["code"] == "resource_unavailable"
+
+    # the firmware is there again: input goes to it at once, without waiting for the next search
+    sim.device.reset("hard")
+    while not sim.device.running:
+        time.sleep(0.01)
+    assert lab.console_send(name, "version").ok
 
 
 def test_the_boot_after_a_power_cycle(lab, sim, firmware, openocd, profiles):
@@ -316,6 +337,18 @@ def test_the_boot_after_a_power_cycle(lab, sim, firmware, openocd, profiles):
     lab.reload()
     assert lab.power("dummy-device", "cycle", 0.1).ok
     _expect(lab, "dummy-device ready")
+
+
+def test_fast_output(lab, firmware, openocd):
+    """More than OpenOCD would read in time at its own pace."""
+    assert lab.reset("dummy-device", "hard").ok
+    _expect(lab, "dummy-device ready")
+    for i in range(100):  # 4 KB at 30 KB/s through a buffer of 1 KB
+        firmware.write(f"line {i:03d} of the measurement, padded out\r\n")
+        time.sleep(0.0013)
+    _expect(lab, "line 099")
+    text = lab.console_read("dummy-device", since=0, max_chars=100_000).data["text"]
+    assert text.count("of the measurement") == 100
 
 
 def test_a_crashed_session_and_a_lost_openocd(lab, openocd, unused_tcp_port):
