@@ -33,7 +33,7 @@ The diagrams' sources are [use-cases-develop.drawio](doc/images/use-cases-develo
 
 ## Status
 
-Early (0.2.0, see the [changelog](CHANGELOG.md)), and in use on one lab bench.
+Early (0.3.0, see the [changelog](CHANGELOG.md)), and in use on one lab bench.
 
 - **Tried on a real board** (dual-core STM32H745 over ST-LINK and OpenOCD): flashing each core,
   reset, power cuts through a USB hub, also during an update, REST, the firmware's own update over HTTP,
@@ -65,7 +65,7 @@ With Python 3.11 or newer, on Linux or macOS. The package has example profiles f
 
 ```sh
 python3 -m venv venv && . venv/bin/activate
-pip install 'embeddedrig[serial,http] @ https://github.com/Clomann/EmbeddedRig/releases/download/v0.2.0/embeddedrig-0.2.0-py3-none-any.whl'
+pip install 'embeddedrig[serial,http] @ https://github.com/Clomann/EmbeddedRig/releases/download/v0.3.0/embeddedrig-0.3.0-py3-none-any.whl'
 embeddedrig-dummy-device run --env-file device.env >/dev/null &     # the simulated device
 sleep 1; . ./device.env
 embeddedrig ensure-state dummy-device app                    # build, flash, reset, wait for the boot

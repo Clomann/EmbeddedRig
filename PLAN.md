@@ -593,8 +593,8 @@ trying what exists on real hardware comes before new features.
 | Version | Goal | What goes in |
 |---|---|---|
 | **0.2** | More boards on one bench | Console and device interface on one serial port ([decision 0014](doc/design_decisions/0014-one-port-for-console-and-interface.md)); two ESP boards on a bench for good; a power cut during an update on a real board (`tests/hardware/test_update_power_cut.py`) |
-| **0.3** | Instruments on real signals | Boards and instruments that are off while nobody uses them ([decision 0015](doc/design_decisions/0015-everything-powered-on-demand.md)); CAN with a real adapter, the Saleae on a board's signals, the RTT console and MCUmgr updates on a board |
-| **0.4** | New instruments | Oscilloscope and multimeter (SCPI); bench supply ([decision 0018](doc/design_decisions/0018-bench-supply-as-outlet.md), built, not tried on hardware); driving GPIO pins ([decision 0017](doc/design_decisions/0017-gpio-lines.md), built, not tried on hardware) |
+| **0.3** | Boards that wait switched off | Boards and instruments that are off while nobody uses them ([decision 0015](doc/design_decisions/0015-everything-powered-on-demand.md)); the RTT console and MCUmgr updates on a board; the names that 1.0 keeps, with the old ones still working ([decision 0016](doc/design_decisions/0016-what-1.0-freezes.md)); GPIO pins ([decision 0017](doc/design_decisions/0017-gpio-lines.md)) and bench supplies ([decision 0018](doc/design_decisions/0018-bench-supply-as-outlet.md)), not tried on hardware |
+| **0.4** | Instruments on real signals | CAN with a real adapter and the Saleae on a board's signals, once the bench has them; oscilloscope and multimeter (SCPI) |
 | **1.0** | Stable | Profile format and tool names don't change any more within a major version; what to settle before is in [decision 0016](doc/design_decisions/0016-what-1.0-freezes.md); a decision on a login for the server ([decision 0019](doc/design_decisions/0019-no-login-for-the-server.md), proposed); every listed feature tried on real hardware or marked experimental |
 
 Later, when somebody needs it: Bluetooth, MCUmgr over UDP or Bluetooth, CAN signal names (DBC) and

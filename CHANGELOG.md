@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may change
 profiles and interfaces; this file says so.
 
-## Unreleased
+## 0.3.0
 
 - **The device API on the command line:** `embeddedrig call TARGET OPERATION name=value`, with `--via` for another
   interface and `--wait SECONDS` to repeat it until the device answers.
@@ -43,12 +43,13 @@ profiles and interfaces; this file says so.
   the address of `--host` and names given with `--allowed-host`. A client that uses another name needs that option.
 - **Fixed: an upload that never ended.** A device that keeps restarting loses what it received each time, and the
   `mcumgr` updater started over for ever. After the fourth loss it now fails and says so.
-
 - **Fixed: the RTT console on a real chip.** The boot output after a power cycle is matched; input right after a flash
   or together with a restart is no longer refused; output up to 20 KB/s arrives completely, as OpenOCD empties the
   buffer every 10 ms instead of 100; and a search no longer blocks the probe for seconds.
 - **Fixed: no flashing while a second core sleeps.** `deploy/openocd/bench.cfg` leaves a core out of the reset that
   the probe can't reach, such as an STM32H745's CM4 that the CM7 never woke.
+
+What was never tried on hardware is marked as experimental in the [README](README.md#status).
 
 Tried on real hardware, on a managed USB hub with a port for each device:
 
