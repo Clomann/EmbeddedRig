@@ -76,7 +76,7 @@ def test_power_cut_and_cold_boot(target, described, read_op):
     try:
         time.sleep(1)
         with pytest.raises(OperationFailed):  # it is really off, not only the outlet's word for it
-            target.call(read_op, timeout=2.0)
+            target.call(read_op, timeout_s=2.0)
     finally:
         target.power("on")
     target.wait_for(read_op, timeout_s=BOOT_S)
